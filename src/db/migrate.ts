@@ -11,6 +11,7 @@
 // worker wait for it to finish successfully, so they never see a half-built database.
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { getDb, getPool } from "@/lib/db";
+import { HELLO_QUEUE, createBoss } from "@/lib/queue";
 
 async function main() {
   // Where the SQL files live. In Docker this is /app/drizzle (set by the image).
@@ -19,6 +20,15 @@ async function main() {
   console.log(`migrate: applying drizzle migrations from ${migrationsFolder}`);
   await migrate(getDb(), { migrationsFolder });
   console.log("migrate: drizzle migrations done");
+
+  // The job queue (pg-boss) has its own tables, created in the same database.
+  // Starting pg-boss in the "migrate" role installs or upgrades them. web and
+  // worker start with migrations switched off, so only this step ever changes them.
+  const boss = createBoss("migrate");
+  await boss.start();
+  await boss.createQueue(HELLO_QUEUE); // creating an existing queue is a no-op
+  await boss.stop({ graceful: true });
+  console.log("migrate: queue tables ready");
 
   await getPool().end();
 }
