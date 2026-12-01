@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+next-env.d.ts
+
+# secrets: NEVER commit. Copy .env.example to .env instead.
+.env
+.env.*
+!.env.example
+
+# logs, OS and editor noise
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# test / coverage output
+coverage/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

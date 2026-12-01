@@ -1,0 +1,4 @@
+# Always store and check out text files with LF line endings.
+# Why: this repo is edited on Windows but built inside Linux containers (and WSL).
+# CRLF in a shell script or Dockerfile breaks the Linux build in confusing ways.
+* text=auto eol=lf
