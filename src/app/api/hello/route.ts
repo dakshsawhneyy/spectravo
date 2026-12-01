@@ -16,9 +16,12 @@ export const dynamic = "force-dynamic";
 export async function POST() {
   try {
     const boss = await getQueueSender();
-    const data: HelloJobData = { message: `hello from web at ${new Date().toISOString()}` };
+    const data: HelloJobData = {
+      // The random id makes each message unique, so a test can tell "my" row from old ones.
+      message: `hello from web ${crypto.randomUUID()}`,
+    };
     const jobId = await boss.send(HELLO_QUEUE, data);
-    return Response.json({ queued: true, jobId }, { status: 202 });
+    return Response.json({ queued: true, jobId, message: data.message }, { status: 202 });
   } catch (err) {
     console.error("hello: could not enqueue:", (err as Error).message);
     return Response.json(
