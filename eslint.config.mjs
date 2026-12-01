@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated bundles (npm run build:worker). Not our code, so do not lint it.
+    "dist/**",
   ]),
 ]);
 

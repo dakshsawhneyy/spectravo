@@ -1,0 +1,86 @@
+# Spectravo: web + worker + Postgres, started with one command:
+#
+#   docker compose up --build
+#
+# Start order (enforced by depends_on):
+#   postgres (healthy) -> migrate (runs once, exits 0) -> web + worker
+# So web and worker never start against an empty or half-migrated database.
+
+name: spectravo
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: spectravo
+      # A default so a fresh clone works with no setup. Postgres is NOT published
+      # to your machine (no "ports:" below), only the other containers can reach it.
+      # Set POSTGRES_PASSWORD in .env if you change that. Use letters and digits only
+      # (it is placed inside a URL below).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: spectravo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spectravo -d spectravo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Runs the database migrations once, then exits. This is the only service
+  # with `build:`; web and worker reuse the image it produces.
+  migrate:
+    build: .
+    image: spectravo:local
+    command: ["node", "dist/migrate.mjs"]
+    environment:
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    image: spectravo:local
+    restart: unless-stopped
+    command: ["node", "server.js"]
+    environment:
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
+    ports:
+      # 127.0.0.1 only: there is no login yet, so do not expose it to your network.
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    image: spectravo:local
+    restart: unless-stopped
+    command: ["node", "dist/worker.mjs"]
+    environment:
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # The worker touches /tmp/worker-alive every 10s after a successful DB check.
+      # Healthy = that file was updated within the last 30 seconds.
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/worker-alive) )) -lt 30"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  pgdata:

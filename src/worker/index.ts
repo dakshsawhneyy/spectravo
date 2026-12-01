@@ -6,7 +6,7 @@
 // How it shares code with web: both import the same files (src/db/schema.ts,
 // src/lib/db.ts, src/lib/queue.ts). In development you run it with `npm run worker`;
 // in Docker, `npm run build:worker` bundles this file (and everything it imports)
-// into one file, dist/worker.js, and the same image runs it with `node`.
+// into one file, dist/worker.mjs, and the same image runs it with `node`.
 import { writeFileSync } from "node:fs";
 import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, createBoss, type HelloJobData } from "@/lib/queue";

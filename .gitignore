@@ -27,3 +27,6 @@ coverage/
 
 # keys / certificates
 *.pem
+
+# worker bundle output
+dist/
