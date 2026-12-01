@@ -1,4 +1,6 @@
 import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "@/db/schema";
 
 // One shared Postgres connection pool per process.
 //
@@ -28,4 +30,10 @@ export function getPool(): Pool {
     globalForDb.spectravoPool = pool;
   }
   return globalForDb.spectravoPool;
+}
+
+// Drizzle = typed queries on top of the same pool. Both web and worker use this,
+// with the same schema file, so they can never disagree about the tables.
+export function getDb() {
+  return drizzle(getPool(), { schema });
 }

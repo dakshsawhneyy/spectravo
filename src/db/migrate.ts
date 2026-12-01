@@ -1,0 +1,29 @@
+// Applies database migrations. Runs ONCE per start, before web and worker.
+//
+// How migrations work (the short version):
+//   1. You change src/db/schema.ts.
+//   2. `npm run db:generate` writes a new numbered SQL file into /drizzle.
+//   3. This script runs every SQL file that has not been applied yet, in order,
+//      and remembers which ones it applied (in a table called drizzle.__drizzle_migrations).
+// Running it twice is safe: the second time there is nothing new to apply.
+//
+// In Docker Compose this is its own short-lived service ("migrate"). web and
+// worker wait for it to finish successfully, so they never see a half-built database.
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { getDb, getPool } from "@/lib/db";
+
+async function main() {
+  // Where the SQL files live. In Docker this is /app/drizzle (set by the image).
+  const migrationsFolder = process.env.MIGRATIONS_DIR ?? "./drizzle";
+
+  console.log(`migrate: applying drizzle migrations from ${migrationsFolder}`);
+  await migrate(getDb(), { migrationsFolder });
+  console.log("migrate: drizzle migrations done");
+
+  await getPool().end();
+}
+
+main().catch((err) => {
+  console.error("migrate: FAILED:", err);
+  process.exit(1); // non-zero exit makes docker compose stop web/worker from starting
+});
