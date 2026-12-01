@@ -24,6 +24,14 @@ The app listens on `127.0.0.1` only, because there is no login yet. Postgres is 
 
 Optional: copy `.env.example` to `.env` to change settings. Before you connect real accounts (a later milestone), run `npm run gen-key` and put the key in `.env`.
 
+Check that web, worker and database really talk to each other (needs `curl`; run it from a Linux/macOS/WSL shell):
+
+```bash
+bash scripts/smoke.sh
+```
+
+Stop everything and delete the database volume: `docker compose down -v`.
+
 ## Develop it
 
 You need Node 22+. Tests need no database; running the app on your host needs a Postgres (see `.env.example`).
