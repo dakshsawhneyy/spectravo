@@ -12,6 +12,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
+    "db:check": "node scripts/check-db-constraints.mjs",
     "worker": "tsx --env-file-if-exists=.env src/worker/index.ts",
     "gen-key": "node scripts/gen-key.mjs"
   },

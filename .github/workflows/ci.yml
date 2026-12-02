@@ -25,6 +25,55 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # The migration must apply to a brand-new, EMPTY Postgres, and the database must
+  # then really refuse the bad states the schema promises to prevent. (This is the
+  # test that would have caught a foreign key pointing at a not-yet-existing unique
+  # constraint, review finding A1.)
+  fresh-db-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: spectravo
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: spectravo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spectravo -d spectravo"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: schema.ts and the committed migration agree
+        run: |
+          npx drizzle-kit generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            echo "src/db/schema.ts changed but drizzle/ was not regenerated (npm run db:generate):"
+            git status --porcelain -- drizzle
+            exit 1
+          fi
+
+      - name: Apply the migration to the empty database
+        run: npm run db:migrate
+
+      - name: The database refuses bad data (constraints, unique indexes, cascades)
+        run: npm run db:check
+
+      - name: Integration tests (pg-boss enqueue inside our transaction)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
+
   # The "one command" promise, tested on a clean machine every time:
   # build the image, start web + worker + Postgres, check /api/health and the hello job.
   compose-smoke:

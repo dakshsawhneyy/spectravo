@@ -1,0 +1,201 @@
+// Checks that the database REALLY refuses the bad states the schema is meant to
+// make impossible, and still allows the good ones (e.g. a retry after a failure).
+//
+//   DATABASE_URL=postgres://... node scripts/check-db-constraints.mjs
+//
+// Run it against a database that has just been migrated (CI does exactly that, on a
+// fresh empty Postgres). Everything happens inside ONE transaction that is always
+// rolled back, so it leaves no rows behind. Exit code 1 if any case fails.
+import pg from "pg";
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  console.error("DATABASE_URL is not set.");
+  process.exit(2);
+}
+
+const client = new pg.Client({ connectionString: url });
+await client.connect();
+
+let failed = 0;
+let n = 0;
+
+function report(ok, name, detail) {
+  n += 1;
+  if (!ok) failed += 1;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${String(n).padStart(2, "0")}  ${name}${detail ? `  -> ${detail}` : ""}`);
+}
+
+// Run `fn` inside a savepoint that is always rolled back, so cases do not affect each other.
+async function isolated(fn) {
+  await client.query("savepoint case_sp");
+  try {
+    return await fn();
+  } catch (e) {
+    report(false, "unexpected error inside a check", `${e.code ?? ""} ${e.message}`);
+  } finally {
+    await client.query("rollback to savepoint case_sp");
+    await client.query("release savepoint case_sp");
+  }
+}
+
+// The statement must be REJECTED, by the expected SQLSTATE and constraint.
+async function mustFail(name, text, values, { code, constraint }) {
+  await isolated(async () => {
+    try {
+      await client.query(text, values);
+      report(false, name, "was ACCEPTED (should have been rejected)");
+    } catch (e) {
+      const ok = e.code === code && (!constraint || e.constraint === constraint);
+      report(ok, name, `rejected: ${e.code} ${e.constraint ?? ""}${ok ? "" : `  (expected ${code} ${constraint ?? ""}; message: ${e.message})`}`);
+    }
+  });
+}
+
+// The statement must be ACCEPTED.
+async function mustWork(name, fn) {
+  await isolated(async () => {
+    try {
+      const extra = await fn();
+      report(true, name, extra);
+    } catch (e) {
+      report(false, name, `was rejected: ${e.code} ${e.constraint ?? ""} ${e.message}`);
+    }
+  });
+}
+
+const one = async (text, values) => (await client.query(text, values)).rows[0];
+
+try {
+  await client.query("begin");
+
+  // ---- fixtures: two workspaces, each with a user, a connection and a post ----
+  const wsA = (await one("insert into workspaces (name) values ('A') returning id")).id;
+  const wsB = (await one("insert into workspaces (name) values ('B') returning id")).id;
+  const userA = (await one("insert into users (workspace_id, email) values ($1, 'a@example.com') returning id", [wsA])).id;
+  const userB = (await one("insert into users (workspace_id, email) values ($1, 'b@example.com') returning id", [wsB])).id;
+  const insConn = (ws, user, platform, acct) =>
+    one(
+      `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version)
+       values ($1, $2, $3, $4, $4, 'ciphertext', 1) returning id`,
+      [ws, user, platform, acct],
+    ).then((r) => r.id);
+  const connAx = await insConn(wsA, userA, "x", "acct-x");
+  const connBx = await insConn(wsB, userB, "x", "acct-x");
+  const insPost = (ws, user, reqId = crypto.randomUUID()) =>
+    one("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, 'hi') returning id", [ws, user, reqId]).then((r) => r.id);
+  const postA = await insPost(wsA, userA);
+  const postB = await insPost(wsB, userB);
+  const insVariant = (ws, post, conn, status = "draft", extra = "") =>
+    one(
+      `insert into post_variants (workspace_id, post_id, connection_id, body, status ${extra ? ", scheduled_at, scheduled_timezone" : ""})
+       values ($1, $2, $3, 'hi', $4 ${extra ? ", now(), 'UTC'" : ""}) returning id`,
+      [ws, post, conn, status],
+    ).then((r) => r.id);
+  const variantA = await insVariant(wsA, postA, connAx);
+  const variantB = await insVariant(wsB, postB, connBx);
+  const insAttempt = (ws, variant, num, status, extraCols = "", extraVals = "") =>
+    client.query(
+      `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, finished_at ${extraCols})
+       values ($1, $2, $3, $2::uuid::text || ':' || $3::int::text, $4, ${status === "started" ? "null" : "now()"} ${extraVals})`,
+      [ws, variant, num, status],
+    );
+
+  console.log("--- cross-workspace rows (F5 / A10): composite foreign keys ---");
+  await mustFail("connection owned by a user of ANOTHER workspace", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'x', 'z', 'z', 'c', 1)`, [wsA, userB], { code: "23503", constraint: "connections_user_fk" });
+  await mustFail("post owned by a user of ANOTHER workspace", `insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, gen_random_uuid(), 'hi')`, [wsA, userB], { code: "23503", constraint: "posts_user_fk" });
+  await mustFail("variant in workspace A pointing at a post of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postB, connAx], { code: "23503", constraint: "post_variants_post_fk" });
+  await mustFail("variant in workspace A pointing at a connection of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postA, connBx], { code: "23503", constraint: "post_variants_connection_fk" });
+  await mustFail("attempt in workspace A pointing at a variant of workspace B", `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key) values ($1, $2, 1, $2::uuid::text || ':1')`, [wsA, variantB], { code: "23503", constraint: "publish_attempts_variant_fk" });
+  await mustWork("platform column is gone from post_variants (derived from the connection)", async () => {
+    const r = await one("select count(*)::int as n from information_schema.columns where table_name = 'post_variants' and column_name = 'platform'");
+    if (r.n !== 0) throw new Error("post_variants.platform still exists");
+  });
+
+  console.log("--- status CHECKs (A12) ---");
+  await mustFail("variant with a made-up status", `insert into post_variants (workspace_id, post_id, connection_id, body, status) values ($1, $2, $3, 'hi', 'bogus')`, [wsA, postA, connAx], { code: "23514", constraint: "post_variants_status_known" });
+  await mustFail("variant 'scheduled' without scheduled_at", `insert into post_variants (workspace_id, post_id, connection_id, body, status) values ($1, $2, $3, 'hi', 'scheduled')`, [wsA, await insPost(wsA, userA), connAx], { code: "23514", constraint: "post_variants_scheduled_has_time" });
+  await mustWork("variant 'scheduled' WITH scheduled_at is accepted", async () => { await insVariant(wsA, await insPost(wsA, userA), connAx, "scheduled", "time"); });
+  await mustFail("attempt with a made-up status", `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status) values ($1, $2, 1, $2::uuid::text || ':1', 'bogus')`, [wsA, variantA], { code: "23514", constraint: "publish_attempts_status_known" });
+  await mustFail("attempt 'succeeded' without external_post_id", `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status) values ($1, $2, 1, $2::uuid::text || ':1', 'succeeded')`, [wsA, variantA], { code: "23514", constraint: "publish_attempts_succeeded_has_post_id" });
+  await mustWork("attempt 'succeeded' WITH external_post_id is accepted", async () => { await insAttempt(wsA, variantA, 1, "succeeded", ", external_post_id", ", 'ext-1'"); });
+  await mustFail("attempt idempotency_key not equal to <variant>:<attempt number>", `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key) values ($1, $2, 1, 'whatever')`, [wsA, variantA], { code: "23514", constraint: "publish_attempts_key_format" });
+
+  console.log("--- attempt model (F6 / A2 / A3) ---");
+  await isolated(async () => {
+    await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'http_400'");
+    try {
+      await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'http_400'");
+      report(false, "same (variant, attempt_number) twice", "was ACCEPTED");
+    } catch (e) {
+      const ok = e.code === "23505" && ["publish_attempts_variant_attempt_unique", "publish_attempts_idempotency_key_unique"].includes(e.constraint);
+      report(ok, "same (variant, attempt_number) twice", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  for (const live of ["started", "succeeded", "unknown"]) {
+    await isolated(async () => {
+      const cols = live === "succeeded" ? [", external_post_id", ", 'ext-1'"] : ["", ""];
+      await insAttempt(wsA, variantA, 1, live, ...cols);
+      try {
+        await insAttempt(wsA, variantA, 2, "started");
+        report(false, `attempt 2 while attempt 1 is '${live}'`, "was ACCEPTED");
+      } catch (e) {
+        report(e.code === "23505" && e.constraint === "publish_attempts_one_live_per_variant", `attempt 2 while attempt 1 is '${live}' is refused`, `rejected: ${e.code} ${e.constraint}`);
+      }
+    });
+  }
+  await mustWork("retry: attempt 2 is allowed after attempt 1 'failed' (A3: a retry must be possible)", async () => {
+    await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'http_400'");
+    await insAttempt(wsA, variantA, 2, "started");
+  });
+  await mustWork("three attempts: failed, failed, started", async () => {
+    await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'e'");
+    await insAttempt(wsA, variantA, 2, "failed", ", error_code", ", 'e'");
+    await insAttempt(wsA, variantA, 3, "started");
+  });
+
+  console.log("--- double submit (A6) ---");
+  const reqId = crypto.randomUUID();
+  await isolated(async () => {
+    await insPost(wsA, userA, reqId);
+    try {
+      await insPost(wsA, userA, reqId);
+      report(false, "second post with the same client_request_id in the same workspace", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "posts_ws_request_unique", "second post with the same client_request_id in the same workspace is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustWork("the same client_request_id in ANOTHER workspace is fine", async () => {
+    await insPost(wsA, userA, reqId);
+    await insPost(wsB, userB, reqId);
+  });
+
+  console.log("--- deleting things (F2) ---");
+  await mustFail("delete a user who still owns a connection (RESTRICT)", `delete from users where id = $1`, [userA], { code: "23503", constraint: "connections_user_fk" });
+  await mustFail("delete a connection that still has variants (RESTRICT)", `delete from connections where id = $1`, [connAx], { code: "23503", constraint: "post_variants_connection_fk" });
+  await mustWork("delete a whole workspace (cascades; the one way to erase everything)", async () => {
+    await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'e'");
+    await client.query("delete from workspaces where id = $1", [wsA]);
+    const r = await one(
+      `select (select count(*) from users where workspace_id = $1)::int + (select count(*) from connections where workspace_id = $1)::int
+            + (select count(*) from posts where workspace_id = $1)::int + (select count(*) from post_variants where workspace_id = $1)::int
+            + (select count(*) from publish_attempts where workspace_id = $1)::int as left_over`,
+      [wsA],
+    );
+    if (r.left_over !== 0) throw new Error(`${r.left_over} rows left over`);
+    return "0 rows left in any table";
+  });
+  await mustWork("delete a post: its variants AND their publish history go too (CASCADE, accepted for v1; NOT 'no silent data loss')", async () => {
+    await insAttempt(wsA, variantA, 1, "failed", ", error_code", ", 'e'");
+    await client.query("delete from posts where id = $1", [postA]);
+    const r = await one("select count(*)::int as n from publish_attempts where post_variant_id = $1", [variantA]);
+    if (r.n !== 0) throw new Error("attempt rows survived");
+    return "attempt rows deleted along with the post";
+  });
+} finally {
+  await client.query("rollback").catch(() => {});
+  await client.end();
+}
+
+console.log(`\n${n - failed}/${n} checks passed`);
+process.exit(failed ? 1 : 0);
