@@ -11,7 +11,7 @@
 // worker wait for it to finish successfully, so they never see a half-built database.
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { getDb, getPool } from "@/lib/db";
-import { HELLO_QUEUE, createBoss } from "@/lib/queue";
+import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss } from "@/lib/queue";
 
 async function main() {
   // Where the SQL files live. In Docker this is /app/drizzle (set by the image).
@@ -27,6 +27,7 @@ async function main() {
   const boss = createBoss("migrate");
   await boss.start();
   await boss.createQueue(HELLO_QUEUE); // creating an existing queue is a no-op
+  await boss.createQueue(PUBLISH_QUEUE);
   await boss.stop({ graceful: true });
   console.log("migrate: queue tables ready");
 
