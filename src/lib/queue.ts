@@ -1,4 +1,4 @@
-import { PgBoss } from "pg-boss";
+import { PgBoss, type Db, type SendOptions } from "pg-boss";
 
 // The queue is shared by web and worker, so the names and job shapes live here,
 // in one place both processes import. If web sent "helo" and the worker listened
@@ -55,4 +55,46 @@ export function getQueueSender(): Promise<PgBoss> {
     globalForQueue.spectravoBoss = starting;
   }
   return globalForQueue.spectravoBoss;
+}
+
+// ---- enqueue inside YOUR transaction (review finding A5) -----------------------
+//
+// pg-boss lives in the same Postgres as our tables, so "mark the variant as
+// scheduled" and "put the publish job in the queue" can be ONE transaction:
+//
+//   const client = await getPool().connect();
+//   try {
+//     await client.query("begin");
+//     await client.query("update post_variants set status='scheduled', ... where ...");
+//     await sendInTransaction(boss, client, PUBLISH_QUEUE, { variantId }, { startAfter });
+//     await client.query("commit");
+//   } catch (e) { await client.query("rollback"); throw e; } finally { client.release(); }
+//
+// Either both happen or neither does, so "scheduled but no job" cannot occur and
+// no reconciliation sweep is needed.
+//
+// DO NOT use this (or pg-boss `work({ transactional: true })`) for the worker's
+// publish_attempts row: that row must be COMMITTED before the platform call, in its
+// own transaction, or a rollback after the call would erase the evidence.
+export type SqlClient = {
+  query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+};
+
+export function bossDbFromClient(client: SqlClient): Db {
+  return {
+    executeSql: async (text, values) => {
+      const result = await client.query(text, values);
+      return { rows: result.rows as never[] };
+    },
+  };
+}
+
+export function sendInTransaction<T extends object>(
+  boss: PgBoss,
+  client: SqlClient,
+  queue: string,
+  data: T,
+  options: Omit<SendOptions, "db"> = {},
+): Promise<string | null> {
+  return boss.send(queue, data, { ...options, db: bossDbFromClient(client) });
 }

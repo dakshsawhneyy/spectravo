@@ -1,0 +1,66 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  PROVIDER_HTTP_TIMEOUT_MAX_MS,
+  PROVIDER_HTTP_TIMEOUT_MS,
+  ProviderTimeoutError,
+  providerFetch,
+} from "./provider-http";
+
+let server: Server;
+let base: string;
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    if (req.url === "/ok") {
+      res.end("hello");
+    }
+    // any other path: never answer (a hung platform)
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+describe("providerFetch", () => {
+  it("default timeout is under 15 s and under the worker drain (20 s)", () => {
+    expect(PROVIDER_HTTP_TIMEOUT_MS).toBeLessThan(15_000);
+    expect(PROVIDER_HTTP_TIMEOUT_MAX_MS).toBeLessThan(20_000);
+  });
+
+  it("returns the response when the platform answers", async () => {
+    const res = await providerFetch(`${base}/ok`);
+    expect(await res.text()).toBe("hello");
+  });
+
+  it("throws ProviderTimeoutError when the platform hangs", async () => {
+    const started = Date.now();
+    await expect(providerFetch(`${base}/hang`, {}, 200)).rejects.toBeInstanceOf(
+      ProviderTimeoutError,
+    );
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("does not leak the query string (tokens) into the error message", async () => {
+    const err = await providerFetch(`${base}/hang?access_token=SECRET`, {}, 100).catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderTimeoutError);
+    expect((err as Error).message).not.toContain("SECRET");
+  });
+
+  it("a caller abort is not reported as a platform timeout", async () => {
+    const ctl = new AbortController();
+    const p = providerFetch(`${base}/hang`, { signal: ctl.signal }, 5_000);
+    ctl.abort();
+    const err = await p.catch((e) => e);
+    expect(err).not.toBeInstanceOf(ProviderTimeoutError);
+  });
+
+  it("refuses a timeout above the maximum", async () => {
+    await expect(providerFetch(`${base}/ok`, {}, 60_000)).rejects.toBeInstanceOf(RangeError);
+  });
+});

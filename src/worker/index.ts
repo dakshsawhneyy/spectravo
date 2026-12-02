@@ -44,6 +44,12 @@ async function main() {
     stopping = true;
     console.log(`worker: ${signal} received, finishing current jobs`);
     clearInterval(timer);
+    // Drain = how long we wait for the job in progress. Order of the clocks:
+    // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
+    // Docker's stop_grace_period (30 s, docker-compose.yml).
+    // TODO(M2/M3, review A4): a job still running after the drain is cut by
+    // process.exit and leaves its publish_attempts row in 'started'. A sweeper
+    // must move such stale rows to 'unknown' and resolve them via getStatus().
     await boss.stop({ graceful: true, timeout: 20_000 });
     await getPool().end();
     process.exit(0);
