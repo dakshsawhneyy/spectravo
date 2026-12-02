@@ -45,6 +45,17 @@ services:
     image: spectravo:local
     restart: unless-stopped
     command: ["node", "server.js"]
+    # Every variable in .env reaches the container, INCLUDING retired encryption
+    # keys (ENCRYPTION_KEY_V1, _V2, ...). Listing them one by one under
+    # `environment:` would silently drop key V4 the day you rotate a 4th time.
+    # `required: false` keeps a fresh clone with no .env working.
+    # Anything under `environment:` below wins over .env (so DATABASE_URL is safe).
+    # (The long `path:`/`required:` form needs Docker Compose >= 2.24.)
+    env_file:
+      - path: .env
+        required: false
+    # How long Docker waits after SIGTERM before SIGKILL (default 10 s).
+    stop_grace_period: 30s
     environment:
       DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
@@ -66,6 +77,19 @@ services:
     image: spectravo:local
     restart: unless-stopped
     command: ["node", "dist/worker.mjs"]
+    # Same reason as for web: retired encryption keys must reach the worker too
+    # (the worker is the one that decrypts tokens to publish).
+    env_file:
+      - path: .env
+        required: false
+    # How long Docker waits after SIGTERM before SIGKILL (default 10 s). Order of
+    # the three clocks, shortest first:
+    #   provider HTTP timeout 12 s (src/lib/provider-http.ts)
+    #   < worker drain 20 s       (src/worker/index.ts)
+    #   < this grace period 30 s
+    # so an in-flight platform call is always finished or abandoned cleanly
+    # before Docker kills the container.
+    stop_grace_period: 30s
     environment:
       DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
