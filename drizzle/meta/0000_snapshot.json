@@ -1,5 +1,5 @@
 {
-  "id": "a4369ddc-0c5f-48d5-93f4-3ab8d995a401",
+  "id": "89ba649d-d30b-47c3-a38d-05ebfe6623cb",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -134,22 +134,33 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "connections_user_id_users_id_fk": {
-          "name": "connections_user_id_users_id_fk",
+        "connections_user_fk": {
+          "name": "connections_user_fk",
           "tableFrom": "connections",
           "tableTo": "users",
           "columnsFrom": [
+            "workspace_id",
             "user_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "connections_ws_id_unique": {
+          "name": "connections_ws_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -213,12 +224,6 @@
         "connection_id": {
           "name": "connection_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
@@ -338,27 +343,31 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "post_variants_post_id_posts_id_fk": {
-          "name": "post_variants_post_id_posts_id_fk",
+        "post_variants_post_fk": {
+          "name": "post_variants_post_fk",
           "tableFrom": "post_variants",
           "tableTo": "posts",
           "columnsFrom": [
+            "workspace_id",
             "post_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "post_variants_connection_id_connections_id_fk": {
-          "name": "post_variants_connection_id_connections_id_fk",
+        "post_variants_connection_fk": {
+          "name": "post_variants_connection_fk",
           "tableFrom": "post_variants",
           "tableTo": "connections",
           "columnsFrom": [
+            "workspace_id",
             "connection_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "restrict",
@@ -366,9 +375,27 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "post_variants_ws_id_unique": {
+          "name": "post_variants_ws_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "post_variants_status_known": {
+          "name": "post_variants_status_known",
+          "value": "\"post_variants\".\"status\" in ('draft', 'scheduled', 'publishing', 'published', 'failed', 'paused')"
+        },
+        "post_variants_scheduled_has_time": {
+          "name": "post_variants_scheduled_has_time",
+          "value": "\"post_variants\".\"status\" <> 'scheduled' or \"post_variants\".\"scheduled_at\" is not null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.posts": {
@@ -390,6 +417,12 @@
         },
         "user_id": {
           "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "client_request_id": {
+          "name": "client_request_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
@@ -436,6 +469,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "posts_ws_request_unique": {
+          "name": "posts_ws_request_unique",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "client_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -452,14 +506,16 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "posts_user_id_users_id_fk": {
-          "name": "posts_user_id_users_id_fk",
+        "posts_user_fk": {
+          "name": "posts_user_fk",
           "tableFrom": "posts",
           "tableTo": "users",
           "columnsFrom": [
+            "workspace_id",
             "user_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -467,7 +523,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "posts_ws_id_unique": {
+          "name": "posts_ws_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -495,18 +560,18 @@
           "primaryKey": false,
           "notNull": true
         },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "attempt_number": {
           "name": "attempt_number",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 1
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "status": {
           "name": "status",
@@ -575,6 +640,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "publish_attempts_one_live_per_variant": {
+          "name": "publish_attempts_one_live_per_variant",
+          "columns": [
+            {
+              "expression": "post_variant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"publish_attempts\".\"status\" in ('started', 'succeeded', 'unknown')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -591,14 +672,16 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "publish_attempts_post_variant_id_post_variants_id_fk": {
-          "name": "publish_attempts_post_variant_id_post_variants_id_fk",
+        "publish_attempts_variant_fk": {
+          "name": "publish_attempts_variant_fk",
           "tableFrom": "publish_attempts",
           "tableTo": "post_variants",
           "columnsFrom": [
+            "workspace_id",
             "post_variant_id"
           ],
           "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -613,10 +696,31 @@
           "columns": [
             "idempotency_key"
           ]
+        },
+        "publish_attempts_variant_attempt_unique": {
+          "name": "publish_attempts_variant_attempt_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "post_variant_id",
+            "attempt_number"
+          ]
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "publish_attempts_status_known": {
+          "name": "publish_attempts_status_known",
+          "value": "\"publish_attempts\".\"status\" in ('started', 'succeeded', 'failed', 'unknown')"
+        },
+        "publish_attempts_key_format": {
+          "name": "publish_attempts_key_format",
+          "value": "\"publish_attempts\".\"idempotency_key\" = \"publish_attempts\".\"post_variant_id\"::text || ':' || \"publish_attempts\".\"attempt_number\"::text"
+        },
+        "publish_attempts_succeeded_has_post_id": {
+          "name": "publish_attempts_succeeded_has_post_id",
+          "value": "\"publish_attempts\".\"status\" <> 'succeeded' or \"publish_attempts\".\"external_post_id\" is not null"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.settings": {
@@ -791,7 +895,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "users_ws_id_unique": {
+          "name": "users_ws_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
