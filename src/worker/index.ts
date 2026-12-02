@@ -9,21 +9,44 @@
 // into one file, dist/worker.mjs, and the same image runs it with `node`.
 import { writeFileSync } from "node:fs";
 import { getPool } from "@/lib/db";
-import { HELLO_QUEUE, createBoss, type HelloJobData } from "@/lib/queue";
+import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
 import { handleHello } from "@/worker/jobs/hello";
+import { handlePublish } from "@/worker/jobs/publish";
+import { resolveUnknownAttempts } from "@/worker/jobs/resolve-unknown";
 
 // Docker's healthcheck looks at this file's age. We only touch it after a
 // successful database round trip, so "file is fresh" really means
 // "this process is running AND can reach Postgres".
 const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE ?? "/tmp/worker-alive";
 const HEARTBEAT_EVERY_MS = 10_000;
+// How often we ask the platform about posts whose outcome we do not know yet.
+const RESOLVE_EVERY_MS = 30_000;
 
 async function main() {
   const boss = createBoss("worker");
   await boss.start();
   await boss.createQueue(HELLO_QUEUE); // no-op if it already exists
   await boss.work<HelloJobData>(HELLO_QUEUE, handleHello);
+  await boss.createQueue(PUBLISH_QUEUE);
+  await boss.work<PublishJobData>(PUBLISH_QUEUE, handlePublish);
   console.log("worker: started, waiting for jobs");
+
+  // Resolve 'unknown' publish attempts: once at startup (this is also how a crash
+  // mid-publish is cleaned up), then every RESOLVE_EVERY_MS. One run at a time.
+  let resolving = false;
+  async function resolveRound() {
+    if (resolving) return;
+    resolving = true;
+    try {
+      await resolveUnknownAttempts();
+    } catch (err) {
+      console.error("worker: resolving unknown attempts failed:", (err as Error).message);
+    } finally {
+      resolving = false;
+    }
+  }
+  await resolveRound();
+  const resolveTimer = setInterval(resolveRound, RESOLVE_EVERY_MS);
 
   async function heartbeat() {
     try {
@@ -44,12 +67,13 @@ async function main() {
     stopping = true;
     console.log(`worker: ${signal} received, finishing current jobs`);
     clearInterval(timer);
+    clearInterval(resolveTimer);
     // Drain = how long we wait for the job in progress. Order of the clocks:
     // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
     // Docker's stop_grace_period (30 s, docker-compose.yml).
-    // TODO(M2/M3, review A4): a job still running after the drain is cut by
-    // process.exit and leaves its publish_attempts row in 'started'. A sweeper
-    // must move such stale rows to 'unknown' and resolve them via getStatus().
+    // A job still running after the drain is cut by process.exit and leaves its
+    // publish_attempts row in 'started'. That is handled: resolveUnknownAttempts()
+    // turns such stale rows into 'unknown' and asks the platform (M2).
     await boss.stop({ graceful: true, timeout: 20_000 });
     await getPool().end();
     process.exit(0);

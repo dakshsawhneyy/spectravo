@@ -1,0 +1,352 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
+import { FakeBluesky } from "@/test-support/fake-bluesky";
+
+// Integration test: the whole pipeline against a REAL Postgres (TEST_DATABASE_URL, already
+// migrated) and a fake Bluesky over real HTTP:
+//   postNow (post + variant + job in ONE transaction) -> worker claim -> attempt row
+//   committed -> Bluesky call -> outcome -> status, plus the unknown-resolution rules.
+// Skipped when TEST_DATABASE_URL is not set (CI sets it).
+const url = process.env.TEST_DATABASE_URL;
+
+// Lets one test make the enqueue step fail, to prove the post + variant roll back with it.
+vi.mock("@/lib/queue", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/queue")>();
+  return {
+    ...real,
+    sendInTransaction: ((...args: Parameters<typeof real.sendInTransaction>) =>
+      (globalThis as { __failEnqueue?: boolean }).__failEnqueue
+        ? Promise.reject(new Error("queue down"))
+        : real.sendInTransaction(...args)) as typeof real.sendInTransaction,
+  };
+});
+
+describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
+  const fake = new FakeBluesky();
+  const logged: string[] = [];
+  let workspaceId: string;
+  let userId: string;
+  let connectionId: string;
+
+  // loaded after env is set (they read DATABASE_URL / ENCRYPTION_KEY lazily, but be safe)
+  let mod: {
+    pool: import("pg").Pool;
+    postNow: typeof import("@/lib/post-now").postNow;
+    publishVariant: typeof import("./publish").publishVariant;
+    resolve: typeof import("./resolve-unknown").resolveUnknownAttempts;
+    handlePublish: typeof import("./publish").handlePublish;
+    queue: typeof import("@/lib/queue");
+    conns: typeof import("@/lib/connections");
+    resolveConsts: typeof import("./resolve-unknown");
+  };
+
+  beforeAll(async () => {
+    process.env.DATABASE_URL = url;
+    process.env.ENCRYPTION_KEY ||= randomBytes(32).toString("base64");
+    process.env.ENCRYPTION_KEY_VERSION ||= "1";
+    await fake.start();
+    process.env.BLUESKY_SERVICE_URL = fake.url;
+    for (const m of ["log", "error", "warn", "info"] as const) {
+      vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
+    }
+    const { getPool } = await import("@/lib/db");
+    const resolveConsts = await import("./resolve-unknown");
+    mod = {
+      pool: getPool(),
+      postNow: (await import("@/lib/post-now")).postNow,
+      publishVariant: (await import("./publish")).publishVariant,
+      handlePublish: (await import("./publish")).handlePublish,
+      resolve: resolveConsts.resolveUnknownAttempts,
+      queue: await import("@/lib/queue"),
+      conns: await import("@/lib/connections"),
+      resolveConsts,
+    };
+    const ws = await mod.pool.query("insert into workspaces (name) values ('m2 test') returning id");
+    workspaceId = ws.rows[0].id;
+    const u = await mod.pool.query(
+      "insert into users (workspace_id, email) values ($1, $2) returning id",
+      [workspaceId, `m2-${randomUUID()}@example.test`],
+    );
+    userId = u.rows[0].id;
+    const login = await (await import("@/providers")).getProvider("bluesky")!.validate({
+      identifier: fake.handle,
+      secret: fake.appPassword,
+    });
+    if (!login.ok) throw new Error("fake login failed");
+    connectionId = await mod.conns.saveConnection({ workspaceId, userId, platform: "bluesky", credentials: login.credentials });
+  }, 60_000);
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await mod?.pool.query("delete from workspaces where id = $1", [workspaceId]);
+    await fake.stop();
+    const { getQueueSender } = mod.queue;
+    await (await getQueueSender()).stop({ graceful: true });
+    await mod.pool.end();
+  }, 60_000);
+
+  async function newPost(text = "hello from the test") {
+    const r = await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text });
+    if (!r.ok) throw new Error(r.message);
+    const v = await mod.pool.query("select id from post_variants where post_id = $1", [r.postId]);
+    return { postId: r.postId, variantId: v.rows[0].id as string };
+  }
+  const variant = async (id: string) =>
+    (await mod.pool.query("select status, external_url, external_post_id from post_variants where id = $1", [id])).rows[0];
+  const attempts = async (id: string) =>
+    (await mod.pool.query("select * from publish_attempts where post_variant_id = $1 order by attempt_number", [id])).rows;
+  const jobsFor = async (variantId: string) =>
+    Number(
+      (await mod.pool.query("select count(*)::int as n from pgboss.job where name = $1 and data->>'variantId' = $2", [
+        mod.queue.PUBLISH_QUEUE,
+        variantId,
+      ])).rows[0].n,
+    );
+
+  it("Post now creates post + variant + exactly one queued job, together", async () => {
+    const { variantId } = await newPost();
+    expect((await variant(variantId)).status).toBe("scheduled");
+    expect(await jobsFor(variantId)).toBe(1);
+  });
+
+  it("double submit (same client_request_id) makes ONE post, ONE variant, ONE job", async () => {
+    const id = randomUUID();
+    const a = await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: id, text: "double click" });
+    const b = await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: id, text: "double click" });
+    expect(a.ok && b.ok).toBe(true);
+    if (a.ok && b.ok) {
+      expect(b.postId).toBe(a.postId);
+      expect(a.duplicate).toBe(false);
+      expect(b.duplicate).toBe(true);
+      const v = await mod.pool.query("select id from post_variants where post_id = $1", [a.postId]);
+      expect(v.rowCount).toBe(1);
+      expect(await jobsFor(v.rows[0].id)).toBe(1);
+    }
+  });
+
+  it("a failure while enqueueing rolls back the post and the variant too (nothing half-made)", async () => {
+    const count = async (t: string) =>
+      Number((await mod.pool.query(`select count(*)::int n from ${t} where workspace_id = $1`, [workspaceId])).rows[0].n);
+    const [posts0, variants0] = [await count("posts"), await count("post_variants")];
+    (globalThis as { __failEnqueue?: boolean }).__failEnqueue = true;
+    try {
+      await expect(
+        mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "queue is down" }),
+      ).rejects.toThrow("queue down");
+    } finally {
+      (globalThis as { __failEnqueue?: boolean }).__failEnqueue = false;
+    }
+    expect(await count("posts")).toBe(posts0);
+    expect(await count("post_variants")).toBe(variants0);
+  });
+
+  it("happy path: claim -> attempt committed with the chosen key -> live, with a real link", async () => {
+    const { variantId } = await newPost("a normal post");
+    expect(await mod.publishVariant(variantId)).toBe("claimed-and-finished");
+    const v = await variant(variantId);
+    const [a, ...rest] = await attempts(variantId);
+    expect(rest).toHaveLength(0);
+    expect(v.status).toBe("published");
+    expect(a.status).toBe("succeeded");
+    expect(a.idempotency_key).toBe(`${variantId}:1`);
+    // the key we saved BEFORE the call is the key Bluesky stored the post under
+    expect(fake.records.get(a.platform_key)).toBe("a normal post");
+    expect(a.external_post_id).toBe(`at://${fake.did}/app.bsky.feed.post/${a.platform_key}`);
+    expect(v.external_url).toBe(`https://bsky.app/profile/${fake.handle}/post/${a.platform_key}`);
+  });
+
+  it("the same job delivered twice, at the same moment, posts ONCE", async () => {
+    const { variantId } = await newPost("delivered twice");
+    const before = fake.count("/xrpc/com.atproto.repo.createRecord");
+    const [r1, r2] = await Promise.all([mod.publishVariant(variantId), mod.publishVariant(variantId)]);
+    expect([r1, r2].sort()).toEqual(["claimed-and-finished", "skipped"]);
+    expect(fake.count("/xrpc/com.atproto.repo.createRecord") - before).toBe(1);
+    expect(await attempts(variantId)).toHaveLength(1);
+    // and a late redelivery after it finished also does nothing
+    expect(await mod.publishVariant(variantId)).toBe("skipped");
+    expect(fake.count("/xrpc/com.atproto.repo.createRecord") - before).toBe(1);
+  });
+
+  it("the attempt row is committed BEFORE the platform is called (seen from a second connection, mid-call)", async () => {
+    const { variantId } = await newPost("evidence first");
+    fake.createRecordDelayMs = 600; // Bluesky answers slowly, so we can look at the database meanwhile
+    let mid: { status: string; platform_key: string; variantStatus: string; sentKey: string } | null = null;
+    const watcher = (async () => {
+      for (let i = 0; i < 200 && !mid; i++) {
+        const req = fake.requests.find((r) => JSON.stringify(r.body ?? "").includes("evidence first"));
+        if (req) {
+          const a = (await attempts(variantId))[0];
+          mid = {
+            status: a?.status,
+            platform_key: a?.platform_key,
+            variantStatus: (await variant(variantId)).status,
+            sentKey: (req.body as { rkey: string }).rkey,
+          };
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    })();
+    try {
+      await Promise.all([mod.publishVariant(variantId), watcher]);
+    } finally {
+      fake.createRecordDelayMs = 0;
+    }
+    expect(mid).not.toBeNull();
+    // While the request was still in flight the database ALREADY said: attempt 'started', variant 'publishing',
+    // and the key saved in the attempt row is the key that was sent.
+    expect(mid).toMatchObject({ status: "started", variantStatus: "publishing" });
+    expect((mid as unknown as { platform_key: string; sentKey: string }).platform_key).toBe(
+      (mid as unknown as { sentKey: string }).sentKey,
+    );
+    expect((await attempts(variantId))[0].status).toBe("succeeded");
+  });
+
+  it("400 from Bluesky -> failed, plain reason, nothing posted", async () => {
+    const { variantId } = await newPost("will be refused");
+    fake.createRecordBehavior = { status: 400, body: { error: "InvalidRequest", message: "Invalid record" } };
+    await mod.publishVariant(variantId);
+    fake.createRecordBehavior = "ok";
+    const [a] = await attempts(variantId);
+    expect((await variant(variantId)).status).toBe("failed");
+    expect(a.status).toBe("failed");
+    expect(a.error_message).toMatch(/Nothing was posted/);
+    expect(fake.records.has(a.platform_key)).toBe(false);
+  });
+
+  it("THE double-post trap: Bluesky saved the post but answered 500 -> 'unknown', not 'failed'; the resolver then finds it and links it", async () => {
+    const { variantId } = await newPost("saved but 500");
+    fake.createRecordBehavior = "store-then-500";
+    await mod.publishVariant(variantId);
+    fake.createRecordBehavior = "ok";
+    let [a] = await attempts(variantId);
+    expect(a.status).toBe("unknown");
+    expect((await variant(variantId)).status).toBe("publishing"); // NOT failed
+    expect(fake.records.has(a.platform_key)).toBe(true); // it really is live
+
+    // a second publish attempt for the same variant must not start while unknown
+    expect(await mod.publishVariant(variantId)).toBe("skipped");
+
+    const summary = await mod.resolve();
+    expect(summary.succeeded).toBeGreaterThanOrEqual(1);
+    [a] = await attempts(variantId);
+    const v = await variant(variantId);
+    expect(a.status).toBe("succeeded");
+    expect(v.status).toBe("published");
+    expect(v.external_url).toBe(`https://bsky.app/profile/${fake.handle}/post/${a.platform_key}`);
+    expect(await attempts(variantId)).toHaveLength(1); // still one attempt: no second post was ever sent
+    expect(fake.records.size).toBeGreaterThan(0);
+  });
+
+  it("connection broke after Bluesky saved it -> unknown -> resolver finds it", async () => {
+    const { variantId } = await newPost("saved but dropped");
+    fake.createRecordBehavior = "store-then-drop";
+    await mod.publishVariant(variantId);
+    fake.createRecordBehavior = "ok";
+    expect((await attempts(variantId))[0].status).toBe("unknown");
+    await mod.resolve();
+    expect((await variant(variantId)).status).toBe("published");
+  });
+
+  it("not found too early is NOT proof: stays unknown until the grace period passes, then failed (safe to retry)", async () => {
+    const { variantId } = await newPost("never arrived");
+    fake.createRecordBehavior = "drop"; // nothing saved
+    await mod.publishVariant(variantId);
+    fake.createRecordBehavior = "ok";
+    expect((await attempts(variantId))[0].status).toBe("unknown");
+
+    await mod.resolve(); // right away: Bluesky says "no such record", but we only just asked
+    expect((await attempts(variantId))[0].status).toBe("unknown");
+    expect((await variant(variantId)).status).toBe("publishing");
+
+    const later = () => Date.now() + mod.resolveConsts.NOT_FOUND_GRACE_MS + 1000;
+    await mod.resolve(undefined, later);
+    const [a] = await attempts(variantId);
+    expect(a.status).toBe("failed");
+    expect(a.error_code).toBe("not_found_after_unknown");
+    expect((await variant(variantId)).status).toBe("failed");
+  });
+
+  it("worker died mid-publish (attempt stuck in 'started'): resolver makes it unknown, then resolves it exactly", async () => {
+    const { variantId } = await newPost("worker crashed");
+    // simulate: claim + attempt committed + the post really went out, then the process was killed
+    const key = "3kzzzzzzzzzza";
+    await mod.pool.query("update post_variants set status = 'publishing' where id = $1", [variantId]);
+    await mod.pool.query(
+      `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key, started_at)
+       values ($1, $2, 1, $3, 'started', $4, now() - interval '10 minutes')`,
+      [workspaceId, variantId, `${variantId}:1`, key],
+    );
+    fake.records.set(key, "worker crashed");
+    const summary = await mod.resolve();
+    expect(summary.markedUnknown).toBeGreaterThanOrEqual(1);
+    const [a] = await attempts(variantId);
+    expect(a.status).toBe("succeeded");
+    expect((await variant(variantId)).status).toBe("published");
+  });
+
+  it("expired access token: renewed, the NEW tokens are saved encrypted, post goes out with the same key", async () => {
+    const before = (await mod.pool.query("select access_token_enc, refresh_token_enc from connections where id = $1", [connectionId])).rows[0];
+    const creds = mod.conns.credentialsFromRow(
+      (await mod.pool.query("select * from connections where id = $1", [connectionId])).rows[0],
+    );
+    fake.expiredAccess.add(creds.accessToken);
+    const { variantId } = await newPost("renewed login");
+    await mod.publishVariant(variantId);
+    expect((await variant(variantId)).status).toBe("published");
+    const after = (await mod.pool.query("select * from connections where id = $1", [connectionId])).rows[0];
+    expect(after.access_token_enc).not.toBe(before.access_token_enc);
+    expect(after.refresh_token_enc).not.toBe(before.refresh_token_enc);
+    const now = mod.conns.credentialsFromRow(after);
+    expect(now.accessToken).not.toBe(creds.accessToken);
+    // never plaintext in the database
+    for (const t of fake.issued) {
+      expect(after.access_token_enc).not.toContain(t);
+      expect(after.refresh_token_enc).not.toContain(t);
+    }
+  });
+
+  it("the encrypted token will not decrypt when moved into the other column or another row", async () => {
+    const row = (await mod.pool.query("select * from connections where id = $1", [connectionId])).rows[0];
+    expect(() => mod.conns.credentialsFromRow({ ...row, refresh_token_enc: row.access_token_enc })).toThrow();
+  });
+
+  it("a connection that needs reconnecting fails the post BEFORE any request is made", async () => {
+    await mod.pool.query("update connections set status = 'expired' where id = $1", [connectionId]);
+    const r = await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x" });
+    expect(r).toMatchObject({ ok: false, code: "connection_inactive" });
+    await mod.pool.query("update connections set status = 'active' where id = $1", [connectionId]);
+  });
+
+  it("rejects empty and too-long text before touching the database", async () => {
+    expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "  " })).toMatchObject({ ok: false, code: "empty" });
+    expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "too_long" });
+  });
+
+  it("through the real queue: pg-boss hands the job to the worker handler, post goes live", async () => {
+    const boss = mod.queue.createBoss("worker");
+    await boss.start();
+    await boss.createQueue(mod.queue.PUBLISH_QUEUE);
+    await boss.work(mod.queue.PUBLISH_QUEUE, { pollingIntervalSeconds: 0.5 }, mod.handlePublish);
+    try {
+      const { variantId } = await newPost("via the queue");
+      const deadline = Date.now() + 30_000;
+      let status = "";
+      while (Date.now() < deadline) {
+        status = (await variant(variantId)).status;
+        if (status === "published") break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      expect(status).toBe("published");
+    } finally {
+      await boss.stop({ graceful: true, timeout: 10_000 });
+    }
+  }, 60_000);
+
+  it("no token or password ever reached a log line", () => {
+    const text = logged.join("\n");
+    expect(text.length).toBeGreaterThan(0); // the worker did log things
+    for (const secret of [...fake.issued, fake.appPassword, fake.mainPassword]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+});
