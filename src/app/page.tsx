@@ -1,32 +1,178 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { getCurrentUser, hasAnyUser } from "@/lib/auth";
+import { getPool } from "@/lib/db";
+import { describeVariant } from "@/lib/status";
+import { CONNECT_ERRORS } from "@/providers/bluesky";
+import {
+  connectBlueskyAction,
+  loginAction,
+  logoutAction,
+  postNowAction,
+  setupAction,
+} from "./actions";
 
-// A deliberately plain home page. The real UI starts in later milestones.
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+// M2: the thinnest possible UI that proves the pipe. No composer polish (that is M4).
+
+const MESSAGES: Record<string, string> = {
+  bad_email: "Enter a valid email address (it is only used as your login name; nothing is ever sent to it).",
+  weak_password: "Use a password of at least 10 characters.",
+  already_set_up: "This Spectravo already has an account. Sign in instead.",
+  bad_login: "That email and password do not match.",
+  empty: "Write something first.",
+  too_long: "That is longer than Bluesky allows (300 characters). Shorten it and try again.",
+  no_connection: "Connect Bluesky first.",
+  connection_inactive: "The Bluesky connection needs to be reconnected before posting.",
+  bad_request: "That request was not valid. Reload the page and try again.",
+  ...CONNECT_ERRORS,
+};
+
+const field =
+  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+function Notice({ code }: { code?: string }) {
+  if (!code) return null;
+  if (code === "connected") return <p className="rounded-lg bg-muted px-3 py-2 text-sm">Bluesky connected.</p>;
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center gap-6 px-6 py-24">
-      <h1 className="text-4xl font-semibold tracking-tight">Spectravo</h1>
-      <p className="text-lg text-muted-foreground">
-        Write once, post to X, LinkedIn and Bluesky. Run it yourself.
-      </p>
-      <p>
-        Not usable yet. This is the skeleton: web, worker and database are
-        running. Built in public.
-      </p>
-      <div className="flex gap-3">
-        <Button
-          nativeButton={false}
-          render={<a href="/api/health" />}
-          variant="outline"
-        >
-          Check health
-        </Button>
-        <Button
-          nativeButton={false}
-          render={<a href="https://github.com/dakshsawhneyy/spectravo" />}
-        >
-          Follow the build
-        </Button>
-      </div>
+    <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+      {MESSAGES[code] ?? "Something went wrong. Nothing was posted."}
+    </p>
+  );
+}
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ e?: string; c?: string; p?: string }>;
+}) {
+  const q = await searchParams;
+  const notice = q.e ?? q.c ?? q.p;
+
+  const user = await getCurrentUser();
+  if (!user) {
+    const firstVisit = !(await hasAnyUser());
+    return (
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-6 py-24">
+        <h1 className="text-3xl font-semibold tracking-tight">Spectravo</h1>
+        <Notice code={q.e} />
+        {firstVisit ? (
+          <form action={setupAction} className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              First visit: create your account. It is the only one this Spectravo will have. The email is just your
+              login name; nothing is ever sent to it.
+            </p>
+            <input name="email" type="email" required placeholder="you@example.com" autoComplete="username" className={field} />
+            <input name="password" type="password" required minLength={10} placeholder="Password (10+ characters)" autoComplete="new-password" className={field} />
+            <Button type="submit">Create account</Button>
+          </form>
+        ) : (
+          <form action={loginAction} className="flex flex-col gap-3">
+            <input name="email" type="email" required placeholder="Email" autoComplete="username" className={field} />
+            <input name="password" type="password" required placeholder="Password" autoComplete="current-password" className={field} />
+            <Button type="submit">Sign in</Button>
+          </form>
+        )}
+      </main>
+    );
+  }
+
+  const pool = getPool();
+  const conn = await pool.query(
+    "select id, account_label, status from connections where workspace_id = $1 and platform = 'bluesky' order by created_at limit 1",
+    [user.workspaceId],
+  );
+  const connection = conn.rows[0] as { id: string; account_label: string; status: string } | undefined;
+
+  const recent = await pool.query(
+    `select p.id as post_id, p.body, p.created_at,
+            v.status, v.external_url,
+            a.status as attempt_status, a.error_message
+       from posts p
+       join post_variants v on v.workspace_id = p.workspace_id and v.post_id = p.id
+       left join lateral (
+         select status, error_message from publish_attempts
+          where post_variant_id = v.id order by attempt_number desc limit 1
+       ) a on true
+      where p.workspace_id = $1
+      order by p.created_at desc
+      limit 10`,
+    [user.workspaceId],
+  );
+
+  return (
+    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-8 px-6 py-16">
+      <header className="flex items-center justify-between">
+        <h1 className="text-3xl font-semibold tracking-tight">Spectravo</h1>
+        <form action={logoutAction}>
+          <Button type="submit" variant="ghost" size="sm">
+            Sign out ({user.email})
+          </Button>
+        </form>
+      </header>
+
+      <Notice code={notice} />
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Bluesky</h2>
+        {connection && connection.status === "active" ? (
+          <p>
+            Connected as <strong>@{connection.account_label}</strong>
+          </p>
+        ) : null}
+        {connection && connection.status !== "active" ? (
+          <p className="text-sm">
+            The saved login for <strong>@{connection.account_label}</strong> stopped working. Reconnect below.
+          </p>
+        ) : null}
+        {!connection || connection.status !== "active" ? (
+          <form action={connectBlueskyAction} className="flex flex-col gap-3">
+            <input name="handle" required placeholder="Handle, e.g. you.bsky.social" autoComplete="off" className={field} />
+            <input name="appPassword" type="password" required placeholder="App password (not your main password)" autoComplete="off" className={field} />
+            <p className="text-xs text-muted-foreground">
+              Create one in Bluesky: Settings &gt; Privacy and security &gt; App passwords. Spectravo checks it right now
+              and keeps only the login tokens, encrypted. The app password itself is not stored.
+            </p>
+            <Button type="submit">Connect Bluesky</Button>
+          </form>
+        ) : null}
+      </section>
+
+      {connection && connection.status === "active" ? (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Post now</h2>
+          <form action={postNowAction} className="flex flex-col gap-3">
+            {/* Made up when this page is drawn. A double click or a second tab sends the same id, and the database accepts only the first. */}
+            <input type="hidden" name="clientRequestId" value={crypto.randomUUID()} />
+            <textarea name="text" required rows={5} placeholder="What do you want to say?" className={field} />
+            <Button type="submit">Post now</Button>
+          </form>
+        </section>
+      ) : null}
+
+      {recent.rows.length > 0 ? (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Recent posts</h2>
+          <ul className="flex flex-col gap-2">
+            {recent.rows.map((r) => {
+              const s = describeVariant({
+                status: r.status,
+                externalUrl: r.external_url,
+                attempt: r.attempt_status ? { status: r.attempt_status, errorMessage: r.error_message } : null,
+              });
+              return (
+                <li key={r.post_id} className="rounded-lg border px-3 py-2 text-sm">
+                  <Link href={`/posts/${r.post_id}`} className="font-medium underline-offset-4 hover:underline">
+                    {s.label}
+                  </Link>
+                  <span className="text-muted-foreground"> — {String(r.body).slice(0, 80)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </main>
   );
 }

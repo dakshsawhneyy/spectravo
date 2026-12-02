@@ -6,6 +6,12 @@ import { PgBoss, type Db, type SendOptions } from "pg-boss";
 export const HELLO_QUEUE = "hello";
 export type HelloJobData = { message: string };
 
+// The real publishing job (M2). The job carries ONLY the variant id: the text, the
+// account and the status are read from the database when the job runs, so a job can
+// never publish stale text.
+export const PUBLISH_QUEUE = "publish-variant";
+export type PublishJobData = { variantId: string };
+
 // pg-boss keeps its own tables (in a schema called "pgboss") inside the same
 // Postgres as our data. That is why we do not need Redis.
 //
@@ -46,6 +52,12 @@ export function getQueueSender(): Promise<PgBoss> {
   if (!globalForQueue.spectravoBoss) {
     const starting = createBoss("web")
       .start()
+      .then(async (boss) => {
+        // send() fails if the queue does not exist, and the worker (which also
+        // creates it) may not have started yet. createQueue is a no-op if it exists.
+        await boss.createQueue(PUBLISH_QUEUE);
+        return boss;
+      })
       .catch((err) => {
         // Forget the failed attempt so the next request tries again,
         // instead of every request failing forever.
