@@ -35,7 +35,10 @@ export async function settleFailed(
   v: { workspaceId: string; variantId: string; attemptNumber: number; retryable: boolean },
   maxAttempts: number = MAX_ATTEMPTS,
 ): Promise<Settled | "retry-scheduled"> {
-  const delay = v.retryable ? retryDelayMs(v.attemptNumber, maxAttempts) : null;
+  // The retry budget counts attempts since the user last (re)scheduled the variant.
+  const base = await client.query("select attempts_at_schedule from post_variants where id = $1", [v.variantId]);
+  const used = v.attemptNumber - Number((base.rows[0] as { attempts_at_schedule?: number } | undefined)?.attempts_at_schedule ?? 0);
+  const delay = v.retryable ? retryDelayMs(Math.max(used, 1), maxAttempts) : null;
   if (delay !== null) {
     const r = await client.query(
       `update post_variants

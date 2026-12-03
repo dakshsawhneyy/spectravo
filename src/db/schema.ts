@@ -258,6 +258,10 @@ export const postVariants = pgTable(
     // (CHECK below) and only after an attempt that was PROVEN not posted. It lives next
     // to scheduled_at (instead of overwriting it) so the user's chosen time is never lost.
     retryAt: timestamptz("retry_at"),
+    // How many attempts already existed when the user last (re)scheduled this variant. The
+    // automatic-retry budget (MAX_ATTEMPTS) counts from here, so a deliberate "Schedule again"
+    // after a failure gets a fresh budget instead of inheriting the old one.
+    attemptsAtSchedule: integer("attempts_at_schedule").notNull().default(0),
     publishedAt: timestamptz("published_at"),
     // The platform's id and public link for the live post.
     externalPostId: text("external_post_id"),

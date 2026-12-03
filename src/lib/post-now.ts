@@ -14,14 +14,9 @@ export type PostNowResult =
   | { ok: true; postId: string; duplicate: boolean }
   | { ok: false; code: "empty" | "too_long" | "no_connection" | "connection_inactive"; message: string };
 
-export async function postNow(input: {
-  workspaceId: string;
-  userId: string;
-  connectionId: string;
-  clientRequestId: string;
-  text: string;
-}): Promise<PostNowResult> {
-  const text = input.text.replace(/\r\n/g, "\n").trim();
+/** The same text rules for "Post now" and "Schedule": trimmed, not empty, within Bluesky's limit. */
+export function checkText(raw: string): { ok: true; text: string } | { ok: false; code: "empty" | "too_long"; message: string } {
+  const text = raw.replace(/\r\n/g, "\n").trim();
   if (!text) return { ok: false, code: "empty", message: "Write something first." };
   if (countGraphemes(text) > BLUESKY_MAX_GRAPHEMES) {
     return {
@@ -30,7 +25,19 @@ export async function postNow(input: {
       message: `Bluesky allows ${BLUESKY_MAX_GRAPHEMES} characters per post. This one is ${countGraphemes(text)}.`,
     };
   }
+  return { ok: true, text };
+}
 
+export async function postNow(input: {
+  workspaceId: string;
+  userId: string;
+  connectionId: string;
+  clientRequestId: string;
+  text: string;
+}): Promise<PostNowResult> {
+  const checked = checkText(input.text);
+  if (!checked.ok) return checked;
+  const text = checked.text;
   const boss = await getQueueSender();
   const client = await getPool().connect();
   try {
@@ -64,7 +71,8 @@ export async function postNow(input: {
     );
     if (post.rowCount === 0) {
       await client.query("rollback");
-      const existing = await getPool().query(
+      // Same connection, not a second one from the pool (a second one starves the pool under a stampede).
+      const existing = await client.query(
         "select id from posts where workspace_id = $1 and client_request_id = $2",
         [input.workspaceId, input.clientRequestId],
       );

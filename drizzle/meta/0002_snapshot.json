@@ -1,5 +1,5 @@
 {
-  "id": "cf40708f-e1e8-4a00-8903-a8e585d0db45",
+  "id": "404d7d96-e7d6-4ddd-a700-6ae4b79096aa",
   "prevId": "9b5685b7-207f-4650-9106-3eba02d03e55",
   "version": "7",
   "dialect": "postgresql",
@@ -419,6 +419,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "attempts_at_schedule": {
+          "name": "attempts_at_schedule",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "published_at": {
           "name": "published_at",

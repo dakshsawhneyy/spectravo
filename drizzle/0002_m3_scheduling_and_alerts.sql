@@ -19,6 +19,7 @@ CREATE TABLE "alerts" (
 --> statement-breakpoint
 ALTER TABLE "post_variants" DROP CONSTRAINT "post_variants_status_known";--> statement-breakpoint
 ALTER TABLE "post_variants" ADD COLUMN "retry_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "post_variants" ADD COLUMN "attempts_at_schedule" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "alerts" ADD CONSTRAINT "alerts_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "alerts" ADD CONSTRAINT "alerts_variant_fk" FOREIGN KEY ("workspace_id","post_variant_id") REFERENCES "public"."post_variants"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "alerts_due_idx" ON "alerts" USING btree ("status","next_try_at");--> statement-breakpoint
