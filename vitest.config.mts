@@ -9,5 +9,12 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // The integration tests share ONE Postgres, and the worker's sweeper/resolver/alert loops
+    // (which these tests call directly) look at the WHOLE database. Two test files running at the
+    // same time would publish each other's posts. So files run one after another.
+    fileParallelism: false,
+    // The Postgres-restart test is not part of `npm test`: it restarts the whole database server,
+    // which would break every other test. It has its own command (npm run test:breakit).
+    exclude: ["**/node_modules/**", "**/*.breakit.test.ts"],
   },
 });
