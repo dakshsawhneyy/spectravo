@@ -307,7 +307,12 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
 
   it("the encrypted token will not decrypt when moved into the other column or another row", async () => {
     const row = (await mod.pool.query("select * from connections where id = $1", [connectionId])).rows[0];
+    // sanity: the untouched row decrypts, so the two failures below are caused by the move
+    expect(() => mod.conns.credentialsFromRow(row)).not.toThrow();
+    // moved into the other column
     expect(() => mod.conns.credentialsFromRow({ ...row, refresh_token_enc: row.access_token_enc })).toThrow();
+    // moved to another row: the same ciphertext, but presented as a different connection id
+    expect(() => mod.conns.credentialsFromRow({ ...row, id: randomUUID() })).toThrow();
   });
 
   it("a connection that needs reconnecting fails the post BEFORE any request is made", async () => {
