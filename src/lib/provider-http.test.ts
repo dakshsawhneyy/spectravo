@@ -52,6 +52,16 @@ describe("providerFetch", () => {
     expect(await res.text()).toBe("hello");
   });
 
+  // Regression guard for the IPv4-only fix: `localhost` can resolve to ::1 first, but
+  // our test server listens on 127.0.0.1 only. Forcing family 4 must not break that.
+  // (It also passes without the fix, because plain fetch falls back; the fix's real
+  // proof is the bsky.social run inside the container, see the fix report.)
+  it("reaches a 127.0.0.1-only server through the name `localhost`", async () => {
+    const port = new URL(base).port;
+    const res = await providerFetch(`http://localhost:${port}/ok`);
+    expect(await res.text()).toBe("hello");
+  });
+
   it("throws ProviderTimeoutError when the platform hangs", async () => {
     const started = Date.now();
     await expect(providerFetch(`${base}/hang`, {}, 200)).rejects.toBeInstanceOf(
