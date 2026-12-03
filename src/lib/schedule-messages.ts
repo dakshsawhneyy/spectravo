@@ -23,3 +23,12 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
 
 /** Codes that are good news (shown without the red "alert" styling). */
 export const SCHEDULE_OK_CODES = new Set(["scheduled", "scheduled_gap", "scheduled_overlap", "cancelled"]);
+
+/**
+ * Look a code up in a message table. Codes come from the URL, so they are attacker-chosen:
+ * a plain `table[code]` would also answer for `constructor`, `toString`, `__proto__` ... and the
+ * page would show an empty alert box. Only the table's OWN keys count.
+ */
+export function messageFor(table: Record<string, string>, code: string | undefined): string | undefined {
+  return code !== undefined && Object.hasOwn(table, code) ? table[code] : undefined;
+}

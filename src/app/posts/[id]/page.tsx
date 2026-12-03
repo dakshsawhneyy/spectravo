@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
-import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES } from "@/lib/schedule-messages";
+import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
 import { cancelAction, postItNowAction, rescheduleAction } from "../../actions";
@@ -83,7 +83,7 @@ export default async function PostStatusPage({
         &larr; Back
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Post to Bluesky (@{row.account_label})</h1>
-      {m && SCHEDULE_MESSAGES[m] && bannerStillTrue ? (
+      {m && messageFor(SCHEDULE_MESSAGES, m) && bannerStillTrue ? (
         <p
           role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"}
           className={
@@ -92,7 +92,7 @@ export default async function PostStatusPage({
               : "rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
           }
         >
-          {SCHEDULE_MESSAGES[m]}
+          {messageFor(SCHEDULE_MESSAGES, m)}
         </p>
       ) : null}
       <blockquote className="whitespace-pre-wrap rounded-lg border px-4 py-3 text-sm">{row.body}</blockquote>

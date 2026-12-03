@@ -5,7 +5,7 @@ import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
-import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES } from "@/lib/schedule-messages";
+import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
@@ -44,10 +44,10 @@ const field =
 function Notice({ code }: { code?: string }) {
   if (!code) return null;
   if (code === "connected") return <p className="rounded-lg bg-muted px-3 py-2 text-sm">Bluesky connected.</p>;
-  if (SCHEDULE_OK_CODES.has(code)) return <p className="rounded-lg bg-muted px-3 py-2 text-sm">{MESSAGES[code]}</p>;
+  if (SCHEDULE_OK_CODES.has(code)) return <p className="rounded-lg bg-muted px-3 py-2 text-sm">{messageFor(MESSAGES, code)}</p>;
   return (
     <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-      {MESSAGES[code] ?? "Something went wrong. Nothing was posted."}
+      {messageFor(MESSAGES, code) ?? "Something went wrong. Nothing was posted."}
     </p>
   );
 }
