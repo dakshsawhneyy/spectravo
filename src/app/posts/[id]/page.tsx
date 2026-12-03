@@ -60,6 +60,12 @@ export default async function PostStatusPage({
     graceMinutes,
   });
 
+  // The ?m= banner travels in the URL and survives auto-refresh, so hide it once the post has moved on
+  // (a green "Scheduled." above a "Missed" box would be a lie).
+  const bannerStillTrue =
+    !m ||
+    (m.startsWith("scheduled") ? ["scheduled", "queued", "retrying"].includes(shown.state) : m === "cancelled" ? shown.state === "cancelled" : true);
+
   // Alerts that could not be delivered (yet): say so, so a silent Discord never looks like "nothing happened".
   const alerts = await pool.query(
     "select channel, status, last_error from alerts where workspace_id = $1 and post_variant_id = $2 and status <> 'sent' order by created_at",
@@ -77,7 +83,7 @@ export default async function PostStatusPage({
         &larr; Back
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Post to Bluesky (@{row.account_label})</h1>
-      {m && SCHEDULE_MESSAGES[m] ? (
+      {m && SCHEDULE_MESSAGES[m] && bannerStillTrue ? (
         <p
           role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"}
           className={
