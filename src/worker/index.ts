@@ -8,11 +8,14 @@
 // in Docker, `npm run build:worker` bundles this file (and everything it imports)
 // into one file, dist/worker.mjs, and the same image runs it with `node`.
 import { writeFileSync } from "node:fs";
+import { configuredChannels } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
 import { handleHello } from "@/worker/jobs/hello";
 import { handlePublish } from "@/worker/jobs/publish";
 import { resolveUnknownAttempts } from "@/worker/jobs/resolve-unknown";
+import { ALERT_EVERY_MS, dispatchAlerts } from "@/worker/jobs/send-alerts";
+import { SWEEP_EVERY_MS, sweepDue } from "@/worker/jobs/sweep-due";
 
 // Docker's healthcheck looks at this file's age. We only touch it after a
 // successful database round trip, so "file is fresh" really means
@@ -22,6 +25,43 @@ const HEARTBEAT_EVERY_MS = 10_000;
 // How often we ask the platform about posts whose outcome we do not know yet.
 const RESOLVE_EVERY_MS = 30_000;
 
+/**
+ * Run `fn` now and then every `everyMs`, one run at a time, for as long as the worker lives.
+ * An error (Postgres restarting, a platform down) is logged as its message only and the next
+ * round simply tries again: nothing here may crash the process.
+ */
+function every(name: string, everyMs: number, fn: () => Promise<unknown>): { start(): void; stop(): void; idle(): Promise<void> } {
+  let current: Promise<void> | null = null;
+  function round(): Promise<void> {
+    if (current) return current; // one run at a time
+    current = (async () => {
+      try {
+        await fn();
+      } catch (err) {
+        console.error(`worker: ${name} failed: ${(err as Error).message}`);
+      } finally {
+        current = null;
+      }
+    })();
+    return current;
+  }
+  let timer: NodeJS.Timeout | undefined;
+  return {
+    // The first round starts right away but is NOT awaited: a slow first sweep must not delay start-up.
+    start() {
+      void round();
+      timer = setInterval(() => void round(), everyMs);
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+    },
+    /** Resolves when no round is running (used to let an in-flight publish finish on shutdown). */
+    async idle() {
+      await current;
+    },
+  };
+}
+
 async function main() {
   const boss = createBoss("worker");
   await boss.start();
@@ -30,23 +70,23 @@ async function main() {
   await boss.createQueue(PUBLISH_QUEUE);
   await boss.work<PublishJobData>(PUBLISH_QUEUE, handlePublish);
   console.log("worker: started, waiting for jobs");
+  const channels = configuredChannels();
+  console.log(
+    channels.length > 0
+      ? `worker: alerts will be sent via ${channels.join(" and ")}`
+      : "worker: NO alert channel configured (set DISCORD_WEBHOOK_URL or NTFY_TOPIC to be told when a post goes live or fails)",
+  );
 
-  // Resolve 'unknown' publish attempts: once at startup (this is also how a crash
-  // mid-publish is cleaned up), then every RESOLVE_EVERY_MS. One run at a time.
-  let resolving = false;
-  async function resolveRound() {
-    if (resolving) return;
-    resolving = true;
-    try {
-      await resolveUnknownAttempts();
-    } catch (err) {
-      console.error("worker: resolving unknown attempts failed:", (err as Error).message);
-    } finally {
-      resolving = false;
-    }
-  }
-  await resolveRound();
-  const resolveTimer = setInterval(resolveRound, RESOLVE_EVERY_MS);
+  // Three safety nets that read the DATABASE (not the queue), so they still work if the queue lost a job:
+  //   resolver : 'unknown' publish attempts -> ask the platform (also how a crash mid-publish is cleaned up)
+  //   sweeper  : scheduled variants that are due (or too late -> 'missed')
+  //   alerts   : send the queued "it's live" / "something went wrong" messages
+  const resolver = every("resolving unknown attempts", RESOLVE_EVERY_MS, () => resolveUnknownAttempts());
+  const sweeper = every("sweeping due posts", SWEEP_EVERY_MS, () => sweepDue());
+  const alerter = every("sending alerts", ALERT_EVERY_MS, () => dispatchAlerts());
+  resolver.start();
+  sweeper.start();
+  alerter.start();
 
   async function heartbeat() {
     try {
@@ -67,15 +107,22 @@ async function main() {
     stopping = true;
     console.log(`worker: ${signal} received, finishing current jobs`);
     clearInterval(timer);
-    clearInterval(resolveTimer);
+    resolver.stop();
+    sweeper.stop();
+    alerter.stop();
     // Drain = how long we wait for the job in progress. Order of the clocks:
     // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
     // Docker's stop_grace_period (30 s, docker-compose.yml).
     // A job still running after the drain is cut by process.exit and leaves its
     // publish_attempts row in 'started'. That is handled: resolveUnknownAttempts()
     // turns such stale rows into 'unknown' and asks the platform (M2).
-    await boss.stop({ graceful: true, timeout: 20_000 });
-    await getPool().end();
+    // The sweeper publishes through the same code, so its in-flight round gets the same drain.
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+    await Promise.race([
+      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle()]),
+      sleep(22_000),
+    ]);
+    await Promise.race([getPool().end(), sleep(2_000)]);
     process.exit(0);
   }
   process.on("SIGTERM", () => void shutdown("SIGTERM"));

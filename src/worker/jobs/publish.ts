@@ -2,30 +2,40 @@
 // It follows the publish-attempt state machine in shared/decisions.md (2026-12-01):
 //
 //   variant:  scheduled --claim--> publishing --> published | failed
+//                 ^                    |
+//                 +---- retry_at ------+  (only after a PROVEN not-posted failure, with backoff; M3)
 //   attempt:  started --> succeeded | failed | unknown   (unknown --> succeeded | failed, by the resolver)
 //
 //   1. CLAIM. One transaction, committed BEFORE any network call:
-//        update post_variants set status='publishing' where id=$1 and status='scheduled'
-//      (compare-and-set: of two workers/deliveries only one gets a row back), then
-//      choose the platform key (Bluesky: a TID), then insert the attempt row
+//        update post_variants set status='publishing' where id=$1 and status='scheduled' and <due>
+//      (compare-and-set: of two workers/deliveries only one gets a row back; <due> = the variant's
+//      time has come and is not older than the missed-grace window, src/lib/schedule-policy.ts),
+//      then choose the platform key (Bluesky: a TID), then insert the attempt row
 //      'started' WITH that key. A job delivered twice, or a restart after a crash,
 //      finds the variant no longer 'scheduled' and does nothing.
 //      The attempt row is NOT written inside pg-boss's own job transaction: if that
 //      rolled back after the call, the evidence would vanish with it.
 //   2. CALL the platform through the provider (providerFetch, 12 s timeout).
-//   3. RECORD the outcome in ONE transaction (attempt + variant together):
-//        succeeded -> attempt succeeded, variant published, link saved
-//        failed    -> only when the provider PROVES nothing was posted
+//   3. RECORD the outcome in ONE transaction (attempt + variant + alert together):
+//        succeeded -> attempt succeeded, variant published, link saved, "live" alert queued
+//        failed    -> only when the provider PROVES nothing was posted; then either a retry is
+//                     scheduled (retry_at) or the variant is 'failed' + "failed" alert (settle.ts)
 //        unknown   -> everything else; the variant stays 'publishing' and the
 //                     resolver (resolve-unknown.ts) asks the platform with the saved key.
 //      Any unexpected exception after the claim is also 'unknown', never 'failed'.
+//      If the database is unreachable at this moment (Postgres restarting) the write is retried
+//      for a few seconds; if it still fails the attempt stays 'started' and the resolver settles it.
 import type { Job } from "pg-boss";
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
+import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
 import type { PublishJobData } from "@/lib/queue";
+import { reuseKeyFrom } from "@/lib/retry-policy";
+import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider, PublishOutcome } from "@/providers/types";
+import { settleFailed, settleSucceeded } from "@/worker/jobs/settle";
 
 type Claim = {
   variantId: string;
@@ -45,10 +55,10 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
   try {
     await client.query("begin");
     const v = await client.query(
-      `update post_variants set status = 'publishing', updated_at = now()
-        where id = $1 and status = 'scheduled'
+      `update post_variants set status = 'publishing', retry_at = null, updated_at = now()
+        where id = $1 and status = 'scheduled' and ${dueWithinGraceSql("$2")}
         returning workspace_id, connection_id, body`,
-      [variantId],
+      [variantId, missedGraceSeconds()],
     );
     if (v.rowCount === 0) {
       await client.query("rollback");
@@ -65,13 +75,19 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
       workspace_id,
     ]);
     const provider = providerFor(conn.rows[0]?.platform ?? "");
-    const platformKey = provider ? provider.newPlatformKey() : null;
 
-    const n = await client.query(
-      "select coalesce(max(attempt_number), 0) + 1 as next from publish_attempts where post_variant_id = $1",
+    // The previous attempt (if any) decides two things: the attempt number, and the platform key.
+    // The key is sticky per post: every attempt re-sends the key of the one before it (reuseKeyFrom
+    // in retry-policy.ts, decisions.md "N2 AMENDED"), whatever that attempt's failure was.
+    const prev = await client.query(
+      `select attempt_number, platform_key from publish_attempts
+        where post_variant_id = $1 order by attempt_number desc limit 1`,
       [variantId],
     );
-    const attemptNumber = Number(n.rows[0].next);
+    const attemptNumber = prev.rowCount === 0 ? 1 : Number(prev.rows[0].attempt_number) + 1;
+    const reused = provider ? reuseKeyFrom(prev.rows[0] && { platformKey: prev.rows[0].platform_key }) : null;
+    const platformKey = provider ? (reused ?? provider.newPlatformKey()) : null;
+
     const a = await client.query(
       `insert into publish_attempts
          (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key)
@@ -100,8 +116,14 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
   }
 }
 
-/** Step 3. Attempt + variant move together, or not at all. */
+/** Step 3. Attempt + variant (+ alert) move together, or not at all. */
 async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
+  // The platform has ALREADY answered; if Postgres blinks right now, wait and write again
+  // (every statement is a compare-and-set, so repeating the transaction is harmless).
+  await withDbRetry(() => recordOnce(c, outcome));
+}
+
+async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
   const client: PoolClient = await getPool().connect();
   try {
     await client.query("begin");
@@ -116,12 +138,13 @@ async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
         [c.attemptId, outcome.externalPostId, outcome.externalUrl],
       );
       if (r.rowCount === 1) {
-        await client.query(
-          `update post_variants set status = 'published', published_at = now(),
-                  external_post_id = $2, external_url = $3, updated_at = now()
-            where id = $1 and status = 'publishing'`,
-          [c.variantId, outcome.externalPostId, outcome.externalUrl],
-        );
+        await settleSucceeded(client, {
+          workspaceId: c.workspaceId,
+          variantId: c.variantId,
+          attemptNumber: c.attemptNumber,
+          externalPostId: outcome.externalPostId,
+          externalUrl: outcome.externalUrl,
+        });
       }
     } else if (outcome.outcome === "failed") {
       const r = await client.query(
@@ -131,10 +154,12 @@ async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
         [c.attemptId, outcome.code, outcome.message],
       );
       if (r.rowCount === 1) {
-        await client.query(
-          "update post_variants set status = 'failed', updated_at = now() where id = $1 and status = 'publishing'",
-          [c.variantId],
-        );
+        await settleFailed(client, {
+          workspaceId: c.workspaceId,
+          variantId: c.variantId,
+          attemptNumber: c.attemptNumber,
+          retryable: outcome.retryable,
+        });
       }
     } else {
       // unknown: the attempt says so; the variant deliberately stays 'publishing'.

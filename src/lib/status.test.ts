@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "./status";
 
+const now = new Date("2026-12-04T10:00:00Z");
+
 describe("status wording", () => {
   it("queued -> publishing -> live (with link)", () => {
     expect(describeVariant({ status: "scheduled", externalUrl: null, attempt: null })).toMatchObject({ state: "queued", inFlight: true });
@@ -25,5 +27,86 @@ describe("status wording", () => {
     const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky refused this post. Nothing was posted." } });
     expect(s).toMatchObject({ state: "failed", inFlight: false });
     expect(s.detail).toBe("Bluesky refused this post. Nothing was posted.");
+  });
+});
+
+describe("scheduling states (M3)", () => {
+  it("scheduled: shows the time in the user's zone AND in UTC; does not refresh while far away", () => {
+    const s = describeVariant({
+      status: "scheduled",
+      externalUrl: null,
+      attempt: null,
+      scheduledAt: new Date("2026-12-04T16:30:00Z"),
+      scheduledTimezone: "Asia/Kolkata",
+      now,
+    });
+    expect(s).toMatchObject({ state: "scheduled", label: "Scheduled", inFlight: false });
+    expect(s.detail).toContain("22:00");
+    expect(s.detail).toContain("Asia/Kolkata");
+    expect(s.detail).toContain("2026-12-04 16:30 UTC");
+  });
+
+  it("scheduled and due within 2 minutes: keep refreshing so it flips by itself", () => {
+    const s = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() + 60_000), scheduledTimezone: "UTC", now });
+    expect(s).toMatchObject({ state: "scheduled", inFlight: true });
+  });
+
+  it("due and waiting for the worker: queued; long overdue says so and asks 'is the worker running?'", () => {
+    const fresh = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 5000), now });
+    expect(fresh).toMatchObject({ state: "queued", detail: "Waiting for the worker to pick it up." });
+    const late = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 8 * 60_000), now });
+    expect(late.state).toBe("queued");
+    expect(late.detail).toMatch(/8 minutes ago/);
+    expect(late.detail).toMatch(/Is the worker running/);
+    expect(late.detail).toMatch(/more than 15 minutes late/);
+  });
+
+  it("retrying: says what went wrong, when it tries again, and which attempt", () => {
+    const s = describeVariant({
+      status: "scheduled",
+      externalUrl: null,
+      attempt: { status: "failed", errorMessage: "Bluesky is limiting how fast we can post right now. Nothing was posted." },
+      scheduledAt: new Date("2026-12-04T09:59:00Z"),
+      retryAt: new Date("2026-12-04T10:05:00Z"),
+      scheduledTimezone: "UTC",
+      attemptCount: 2,
+      maxAttempts: 4,
+      now,
+    });
+    expect(s).toMatchObject({ state: "retrying", label: "Retrying" });
+    expect(s.detail).toContain("Attempt 2 did not go out");
+    expect(s.detail).toContain("limiting how fast");
+    expect(s.detail).toContain("10:05");
+    expect(s.detail).toContain("attempt 3 of 4");
+  });
+
+  it("cancelled: plainly says nothing was posted, stops refreshing", () => {
+    expect(describeVariant({ status: "cancelled", externalUrl: null, attempt: null })).toMatchObject({
+      state: "cancelled",
+      label: "Cancelled",
+      inFlight: false,
+      detail: "You cancelled this post. Nothing was posted.",
+    });
+  });
+
+  it("missed: says it was NOT posted late, why, and what to do", () => {
+    const s = describeVariant({
+      status: "missed",
+      externalUrl: null,
+      attempt: null,
+      scheduledAt: new Date("2026-12-04T16:30:00Z"),
+      scheduledTimezone: "Asia/Kolkata",
+      graceMinutes: 15,
+    });
+    expect(s).toMatchObject({ state: "missed", label: "Missed", inFlight: false });
+    expect(s.detail).toContain("22:00");
+    expect(s.detail).toMatch(/NOT posted late/);
+    expect(s.detail).toMatch(/within 15 minutes/);
+    expect(s.detail).toMatch(/Post it now, or pick a new time/);
+  });
+
+  it("failed after several tries says how many", () => {
+    const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky is limiting how fast we can post right now. Nothing was posted." }, attemptCount: 4 });
+    expect(s.detail).toMatch(/tried 4 times/);
   });
 });

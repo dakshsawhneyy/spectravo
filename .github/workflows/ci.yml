@@ -69,10 +69,19 @@ jobs:
       - name: The database refuses bad data (constraints, unique indexes, cascades)
         run: npm run db:check
 
-      - name: Integration tests (pg-boss enqueue inside our transaction)
+      - name: Integration tests (pg-boss enqueue, scheduling, sweeper, retries, alerts, real worker processes)
         run: npm test
         env:
           TEST_DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
+
+      # Break-it: take the database server away for ~8 seconds while a real worker process is running and a
+      # post comes due (and again while Bluesky is answering). It restarts the whole server, so it cannot share
+      # a run with the other tests: it has its own command and its own step.
+      - name: Break-it, restart Postgres under a running worker
+        run: npm run test:breakit
+        env:
+          TEST_DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
+          PG_RESTART_CMD: docker stop ${{ job.services.postgres.id }} && sleep 8 && docker start ${{ job.services.postgres.id }}
 
   # The "one command" promise, tested on a clean machine every time:
   # build the image, start web + worker + Postgres, check /api/health and the hello job.

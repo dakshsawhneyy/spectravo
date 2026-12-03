@@ -32,14 +32,55 @@ bash scripts/smoke.sh
 
 Stop everything and delete the database volume: `docker compose down -v`.
 
+## Schedule a post, and get told when it goes out (or doesn't)
+
+Pick a date and time **in your time zone** on the home page. Spectravo stores it as UTC (and shows you both), and the
+worker publishes it. Things worth knowing:
+
+- **A clock change can't double-post or lose a post.** If you pick a time that does not exist (02:30 on the day the clocks
+  jump forward), it is moved forward by the length of the gap (to 03:30). If a time happens twice (01:30 when the clocks go
+  back), the first one is used. The form tells you before you press the button.
+- **It only goes out late by a little.** If the worker was off at the scheduled time, it still posts up to 15 minutes late
+  (`MISSED_GRACE_MINUTES`). After that it does **not** post a stale post: it is marked *Missed*, you are told, and you
+  choose "Post it now" or a new time.
+- **Only failures that are proven "not posted" are retried**, after 1, 5 and 15 minutes (4 tries in all). Exactly three
+  cases: Bluesky says "slow down" (429); Spectravo could not renew the Bluesky login right now (`refresh_*`); or an
+  answer Spectravo couldn't be sure about (a timeout, a server error, a broken connection) and Bluesky still has **no
+  record** of the post after 2 minutes. That last one is the only "unsure" case that is re-sent. **Every try for one
+  post uses the same post ID** (the first try's, even if a "slow down" answer came in between), so if an earlier request
+  turns up late, Bluesky refuses the duplicate and Spectravo finds the one post. (Side effect: the post ID is a
+  timestamp, so after a long run of retries it can be up to about 21 minutes older than the post itself. Harmless.) If
+  Bluesky does have the post, it is just marked live and never re-sent. Bad content and rejected logins are never
+  retried.
+- **Alerts.** Set one (or both) in `.env`, then restart the worker. They are secrets: they stay in `.env`, never in the
+  database, and are never printed.
+
+  ```bash
+  # Discord: channel settings > Integrations > Webhooks > Copy URL
+  DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+  # ntfy (phone push, free): pick a hard-to-guess topic, install the ntfy app, subscribe to it
+  NTFY_TOPIC=my-hard-to-guess-spectravo-topic
+  # NTFY_URL=https://ntfy.sh   NTFY_TOKEN=...   (only if you self-host ntfy / use a protected topic)
+  # Where the links inside alerts point (default http://localhost:3000)
+  APP_BASE_URL=http://localhost:3000
+  ```
+
+  You get one message when a post is live, and one when something went wrong (what happened, and what to do), with a link.
+  If the alert service is down, the post still goes out exactly once; the alert is retried later.
+- If the **worker itself** is not running, nothing can alert you (the thing that sends alerts is the worker). The home page
+  and the post page still show the truth when you open them.
+
 ## Develop it
 
-You need Node 22+. Tests need no database; running the app on your host needs a Postgres (see `.env.example`).
+You need Node 22+. Most tests need no database; the integration tests (scheduling, the sweeper, break-it) need a Postgres.
 
 ```bash
 cp .env.example .env
 npm install
-npm run lint && npm run typecheck && npm test
+npm run lint && npm run typecheck && npm test           # integration tests are skipped without TEST_DATABASE_URL
+# with a migrated Postgres:   TEST_DATABASE_URL=postgres://... npm test
+# the "restart the database under a running worker" test restarts the server, so it has its own command:
+#   TEST_DATABASE_URL=postgres://... PG_RESTART_CMD='docker stop <id> && sleep 8 && docker start <id>' npm run test:breakit
 ```
 
 ## What is in the box

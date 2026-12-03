@@ -15,6 +15,7 @@
 // goes through `providerFetch` (12 s timeout). Never log tokens or the app password.
 import { PROVIDER_HTTP_TIMEOUT_MS, ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { newTid } from "@/lib/tid";
+import { explainRefusal, explainUnsure } from "./bluesky-errors";
 import type {
   Credentials,
   Provider,
@@ -283,8 +284,7 @@ export function classifyCreateRecord(
         outcome: "failed",
         code: "auth_rejected",
         retryable: false,
-        message:
-          "Bluesky rejected the saved login. Reconnect Bluesky (new app password) and try again. Nothing was posted.",
+        message: explainRefusal(401, name, ""),
       };
     }
   }
@@ -293,22 +293,21 @@ export function classifyCreateRecord(
       outcome: "failed",
       code: "rate_limited",
       retryable: true,
-      message: "Bluesky is rate-limiting us right now. Nothing was posted. Try again in a few minutes.",
+      message: explainRefusal(429, name, ""),
     };
   }
   if (status === 400 || status === 403 || status === 413) {
-    const why = serverSays(body);
     return {
       outcome: "failed",
       code: name ? `bluesky_${name}` : `http_${status}`,
       retryable: false,
-      message: `Bluesky refused this post${why ? `: "${why}"` : ""}. Nothing was posted. Change the text and try again.`,
+      message: explainRefusal(status, name, serverSays(body)),
     };
   }
   return {
     outcome: "unknown",
     code: `http_${status}`,
-    message: `Bluesky answered with an unexpected error (HTTP ${status}), so the post may or may not have gone out. We are checking.`,
+    message: explainUnsure(status),
   };
 }
 

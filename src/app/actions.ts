@@ -8,6 +8,7 @@ import { checkLogin, checkNewPassword, createFirstUser, endSession, getCurrentUs
 import { saveConnection } from "@/lib/connections";
 import { getPool } from "@/lib/db";
 import { postNow } from "@/lib/post-now";
+import { cancelVariant, rescheduleVariant, schedulePost } from "@/lib/schedule";
 import { CONNECT_ERRORS, normalizeHandle } from "@/providers/bluesky";
 import { getProvider } from "@/providers";
 
@@ -93,4 +94,81 @@ export async function postNowAction(form: FormData) {
   });
   if (!result.ok) redirect(`/?p=${result.code}`);
   redirect(`/posts/${result.postId}`);
+}
+
+// ---- schedule, cancel, reschedule (M3) --------------------------------------------------------
+// Same rules as above: every action checks the session itself, and every query is limited to the
+// signed-in workspace (a variant id from another workspace simply "does not exist" for you).
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+export async function scheduleAction(form: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  const clientRequestId = text(form, "clientRequestId");
+  if (!UUID.test(clientRequestId)) redirect("/?p=bad_request");
+
+  const conn = await getPool().query(
+    "select id from connections where workspace_id = $1 and platform = 'bluesky' order by created_at limit 1",
+    [user.workspaceId],
+  );
+  if (conn.rowCount === 0) redirect("/?p=no_connection");
+
+  const result = await schedulePost({
+    workspaceId: user.workspaceId,
+    userId: user.userId,
+    connectionId: conn.rows[0].id as string,
+    clientRequestId,
+    text: text(form, "text"),
+    localDateTime: text(form, "localDateTime"),
+    timeZone: text(form, "timeZone").trim(),
+  });
+  if (!result.ok) redirect(`/?p=${encodeURIComponent(result.code)}`);
+  // ?m=... tells the status page to say "scheduled" (and, after a DST adjustment, why the time moved).
+  const note = result.when && result.when.kind !== "normal" ? `scheduled_${result.when.kind}` : "scheduled";
+  redirect(`/posts/${result.postId}?m=${note}`);
+}
+
+async function postIdOf(variantId: string, workspaceId: string): Promise<string | null> {
+  const r = await getPool().query("select post_id from post_variants where id = $1 and workspace_id = $2", [variantId, workspaceId]);
+  return (r.rows[0]?.post_id as string | undefined) ?? null;
+}
+
+export async function cancelAction(form: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  const variantId = text(form, "variantId");
+  if (!UUID.test(variantId)) redirect("/?p=bad_request");
+  const postId = await postIdOf(variantId, user.workspaceId);
+  if (!postId) redirect("/?p=not_found");
+  const r = await cancelVariant({ workspaceId: user.workspaceId, variantId });
+  redirect(`/posts/${postId}?m=${r.ok ? "cancelled" : encodeURIComponent(r.code)}`);
+}
+
+export async function rescheduleAction(form: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  const variantId = text(form, "variantId");
+  if (!UUID.test(variantId)) redirect("/?p=bad_request");
+  const postId = await postIdOf(variantId, user.workspaceId);
+  if (!postId) redirect("/?p=not_found");
+  const r = await rescheduleVariant({
+    workspaceId: user.workspaceId,
+    variantId,
+    at: { kind: "local", localDateTime: text(form, "localDateTime"), timeZone: text(form, "timeZone").trim() },
+  });
+  const note = r.ok ? (r.when && r.when.kind !== "normal" ? `scheduled_${r.when.kind}` : "scheduled") : encodeURIComponent(r.code);
+  redirect(`/posts/${postId}?m=${note}`);
+}
+
+/** "Post it now": for a missed, cancelled or failed post (a reschedule to this very moment). */
+export async function postItNowAction(form: FormData) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  const variantId = text(form, "variantId");
+  if (!UUID.test(variantId)) redirect("/?p=bad_request");
+  const postId = await postIdOf(variantId, user.workspaceId);
+  if (!postId) redirect("/?p=not_found");
+  const r = await rescheduleVariant({ workspaceId: user.workspaceId, variantId, at: { kind: "now" } });
+  redirect(`/posts/${postId}${r.ok ? "" : `?m=${encodeURIComponent(r.code)}`}`);
 }

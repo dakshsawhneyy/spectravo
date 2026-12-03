@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { ScheduleFields } from "@/components/schedule-fields";
+import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
+import { MAX_ATTEMPTS } from "@/lib/retry-policy";
+import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor } from "@/lib/schedule-messages";
+import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import {
@@ -9,12 +14,15 @@ import {
   loginAction,
   logoutAction,
   postNowAction,
+  scheduleAction,
   setupAction,
 } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 // M2: the thinnest possible UI that proves the pipe. No composer polish (that is M4).
+// M3 adds: schedule a post for a date/time in your time zone, and see scheduled / retrying /
+// cancelled / missed posts and whether alerts are set up.
 
 const MESSAGES: Record<string, string> = {
   bad_email: "Enter a valid email address (it is only used as your login name; nothing is ever sent to it).",
@@ -26,6 +34,7 @@ const MESSAGES: Record<string, string> = {
   no_connection: "Connect Bluesky first.",
   connection_inactive: "The Bluesky connection needs to be reconnected before posting.",
   bad_request: "That request was not valid. Reload the page and try again.",
+  ...SCHEDULE_MESSAGES,
   ...CONNECT_ERRORS,
 };
 
@@ -35,9 +44,10 @@ const field =
 function Notice({ code }: { code?: string }) {
   if (!code) return null;
   if (code === "connected") return <p className="rounded-lg bg-muted px-3 py-2 text-sm">Bluesky connected.</p>;
+  if (SCHEDULE_OK_CODES.has(code)) return <p className="rounded-lg bg-muted px-3 py-2 text-sm">{messageFor(MESSAGES, code)}</p>;
   return (
     <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-      {MESSAGES[code] ?? "Something went wrong. Nothing was posted."}
+      {messageFor(MESSAGES, code) ?? "Something went wrong. Nothing was posted."}
     </p>
   );
 }
@@ -87,12 +97,12 @@ export default async function Home({
 
   const recent = await pool.query(
     `select p.id as post_id, p.body, p.created_at,
-            v.status, v.external_url,
-            a.status as attempt_status, a.error_message
+            v.status, v.external_url, v.scheduled_at, v.scheduled_timezone, v.retry_at,
+            a.status as attempt_status, a.error_message, a.n as attempt_count
        from posts p
        join post_variants v on v.workspace_id = p.workspace_id and v.post_id = p.id
        left join lateral (
-         select status, error_message from publish_attempts
+         select status, error_message, attempt_number as n from publish_attempts
           where post_variant_id = v.id order by attempt_number desc limit 1
        ) a on true
       where p.workspace_id = $1
@@ -100,6 +110,10 @@ export default async function Home({
       limit 10`,
     [user.workspaceId],
   );
+  const tz = await pool.query("select timezone from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
+  const defaultTimeZone = (tz.rows[0]?.timezone as string | undefined) ?? "UTC";
+  const channels = configuredChannels();
+  const graceMinutes = Math.round(missedGraceSeconds() / 60);
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-8 px-6 py-16">
@@ -151,6 +165,37 @@ export default async function Home({
         </section>
       ) : null}
 
+      {connection && connection.status === "active" ? (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Schedule for later</h2>
+          <form action={scheduleAction} className="flex flex-col gap-3">
+            {/* Same trick as Post now: one id per drawn form, so a double click schedules ONE post. */}
+            <input type="hidden" name="clientRequestId" value={crypto.randomUUID()} />
+            <textarea name="text" required rows={5} placeholder="What do you want to say?" className={field} />
+            <ScheduleFields defaultTimeZone={defaultTimeZone} />
+            <Button type="submit">Schedule</Button>
+            <p className="text-xs text-muted-foreground">
+              Spectravo stores the time as UTC and shows it back in your zone. If the worker is not running at that
+              time it will still post up to {graceMinutes} minutes late; after that it will NOT post it, and it will say so.
+            </p>
+          </form>
+        </section>
+      ) : null}
+
+      <section className="flex flex-col gap-1">
+        <h2 className="text-lg font-medium">Alerts</h2>
+        {channels.length > 0 ? (
+          <p className="text-sm">
+            You will be told when a post goes live or something goes wrong, via <strong>{channels.join(" and ")}</strong>.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Alerts are not set up, so nothing will tell you when a scheduled post goes out or fails (you can still see it here).
+            Set <code>DISCORD_WEBHOOK_URL</code> or <code>NTFY_TOPIC</code> in <code>.env</code> and restart. See the README.
+          </p>
+        )}
+      </section>
+
       {recent.rows.length > 0 ? (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Recent posts</h2>
@@ -160,6 +205,12 @@ export default async function Home({
                 status: r.status,
                 externalUrl: r.external_url,
                 attempt: r.attempt_status ? { status: r.attempt_status, errorMessage: r.error_message } : null,
+                scheduledAt: r.scheduled_at ? new Date(r.scheduled_at) : null,
+                scheduledTimezone: r.scheduled_timezone,
+                retryAt: r.retry_at ? new Date(r.retry_at) : null,
+                attemptCount: r.attempt_count ?? 0,
+                maxAttempts: MAX_ATTEMPTS,
+                graceMinutes,
               });
               return (
                 <li key={r.post_id} className="rounded-lg border px-3 py-2 text-sm">
@@ -167,6 +218,9 @@ export default async function Home({
                     {s.label}
                   </Link>
                   <span className="text-muted-foreground"> — {String(r.body).slice(0, 80)}</span>
+                  {s.state === "scheduled" || s.state === "retrying" ? (
+                    <p className="text-xs text-muted-foreground">{s.detail}</p>
+                  ) : null}
                 </li>
               );
             })}
