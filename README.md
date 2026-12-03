@@ -46,10 +46,12 @@ worker publishes it. Things worth knowing:
 - **Only failures that are proven "not posted" are retried**, after 1, 5 and 15 minutes (4 tries in all). Exactly three
   cases: Bluesky says "slow down" (429); Spectravo could not renew the Bluesky login right now (`refresh_*`); or an
   answer Spectravo couldn't be sure about (a timeout, a server error, a broken connection) and Bluesky still has **no
-  record** of the post after 2 minutes. That last one is the only "unsure" case that is re-sent, and it is re-sent with
-  the **same** post ID, so if the first request turns up late, Bluesky refuses the duplicate and Spectravo finds the one
-  post. If Bluesky does have the post, it is just marked live and never re-sent. Bad content and rejected logins are
-  never retried.
+  record** of the post after 2 minutes. That last one is the only "unsure" case that is re-sent. **Every try for one
+  post uses the same post ID** (the first try's, even if a "slow down" answer came in between), so if an earlier request
+  turns up late, Bluesky refuses the duplicate and Spectravo finds the one post. (Side effect: the post ID is a
+  timestamp, so after a long run of retries it can be up to about 21 minutes older than the post itself. Harmless.) If
+  Bluesky does have the post, it is just marked live and never re-sent. Bad content and rejected logins are never
+  retried.
 - **Alerts.** Set one (or both) in `.env`, then restart the worker. They are secrets: they stay in `.env`, never in the
   database, and are never printed.
 
