@@ -42,7 +42,8 @@ type Row = {
   workspace_id: string;
   post_variant_id: string;
   platform_key: string | null;
-  started_at: Date;
+  /** How old the attempt is, in ms, by the DATABASE's clock (see the query). */
+  age_ms: number;
   platform: string;
   external_account_id: string;
   account_label: string;
@@ -50,7 +51,8 @@ type Row = {
 
 export async function resolveUnknownAttempts(
   providerFor: (platform: string) => Provider | null = getProvider,
-  now: () => number = Date.now,
+  /** TEST HOOK ONLY: pretend this many extra ms have passed. Real age always comes from the database clock. */
+  extraAgeMs = 0,
 ): Promise<ResolveSummary> {
   const pool = getPool();
   const summary: ResolveSummary = { markedUnknown: 0, succeeded: 0, failed: 0, stillUnknown: 0, escalated: 0 };
@@ -68,7 +70,11 @@ export async function resolveUnknownAttempts(
 
   // 2. Ask the platform about every 'unknown' attempt.
   const rows = await pool.query(
-    `select a.id as attempt_id, a.attempt_number, a.workspace_id, a.post_variant_id, a.platform_key, a.started_at,
+    `select a.id as attempt_id, a.attempt_number, a.workspace_id, a.post_variant_id, a.platform_key,
+            -- the age is judged by the DATABASE clock (the same one that wrote started_at and that
+            -- STALE_STARTED_MS above uses), never by this worker's own clock: a worker with a fast
+            -- clock must not shorten the grace period.
+            floor(extract(epoch from (now() - a.started_at)) * 1000)::bigint as age_ms,
             c.platform, c.external_account_id, c.account_label
        from publish_attempts a
        join post_variants v on v.workspace_id = a.workspace_id and v.id = a.post_variant_id
@@ -95,7 +101,7 @@ export async function resolveUnknownAttempts(
       }
     }
 
-    const age = now() - new Date(r.started_at).getTime();
+    const age = Number(r.age_ms) + extraAgeMs;
     if (status?.state === "exists") {
       if (await finish(r, { kind: "succeeded", externalPostId: status.externalPostId, externalUrl: status.externalUrl })) {
         summary.succeeded += 1;

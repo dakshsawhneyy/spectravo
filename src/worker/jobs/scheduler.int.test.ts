@@ -244,7 +244,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect((await p.attempts(variantId))[0].status).toBe("unknown");
       expect(p.createRecordCount() - before).toBe(1);
 
-      const later = () => Date.now() + p.resolve.NOT_FOUND_GRACE_MS + 1000;
+      const later = p.resolve.NOT_FOUND_GRACE_MS + 1000;
       await p.resolve.resolveUnknownAttempts(undefined, later);
       expect((await p.attempts(variantId))[0]).toMatchObject({ status: "failed", error_code: "not_found_after_unknown" });
       let v = await p.variant(variantId);
@@ -274,7 +274,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect(a1.status).toBe("unknown");
 
       // 2+ minutes later Bluesky still has no record: proven absent, one retry is scheduled.
-      const later = () => Date.now() + p.resolve.NOT_FOUND_GRACE_MS + 1000;
+      const later = p.resolve.NOT_FOUND_GRACE_MS + 1000;
       await p.resolve.resolveUnknownAttempts(undefined, later);
       expect((await p.attempts(variantId))[0]).toMatchObject({ status: "failed", error_code: "not_found_after_unknown" });
       expect((await p.variant(variantId)).status).toBe("scheduled");
@@ -316,6 +316,25 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect(a2.status).toBe("succeeded");
     });
 
+    it("F8: the grace period is judged by the DATABASE clock: a worker whose own clock runs 1 hour fast does not shorten it", async () => {
+      const { variantId } = await p.scheduled("fast worker clock", -1000);
+      failNext("drop");
+      await p.publish.publishVariant(variantId);
+      failNext("ok");
+      expect((await p.attempts(variantId))[0].status).toBe("unknown");
+
+      const realNow = Date.now.bind(Date);
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 3_600_000); // this process's clock is an hour ahead
+      try {
+        await p.resolve.resolveUnknownAttempts(); // Bluesky says "absent", but the attempt is only seconds old by the DB's clock
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await p.attempts(variantId))[0].status).toBe("unknown");
+      expect((await p.variant(variantId)).status).toBe("publishing");
+      expect(await p.alertRows(variantId)).toHaveLength(0); // and the 1 h "unknown_stuck" escalation did not fire early either
+    });
+
     it("an attempt the platform never answers for over an hour raises ONE 'unknown_stuck' alert (no silent waiting)", async () => {
       process.env.DISCORD_WEBHOOK_URL = "http://127.0.0.1:9/api/webhooks/1/x";
       try {
@@ -327,7 +346,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
           ...(await import("@/providers")).getProvider("bluesky")!,
           getStatus: async () => ({ state: "indeterminate", message: "Bluesky is down" }),
         };
-        const hourLater = () => Date.now() + 61 * 60_000;
+        const hourLater = 61 * 60_000;
         for (let i = 0; i < 3; i++) await p.resolve.resolveUnknownAttempts(() => indeterminate, hourLater);
         expect((await p.attempts(variantId))[0].status).toBe("unknown"); // we still do not guess
         expect((await p.alertRows(variantId)).map((a) => a.kind)).toEqual(["unknown_stuck"]);

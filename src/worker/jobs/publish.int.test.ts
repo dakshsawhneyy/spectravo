@@ -258,7 +258,7 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     expect((await attempts(variantId))[0].status).toBe("unknown");
     expect((await variant(variantId)).status).toBe("publishing");
 
-    const later = () => Date.now() + mod.resolveConsts.NOT_FOUND_GRACE_MS + 1000;
+    const later = mod.resolveConsts.NOT_FOUND_GRACE_MS + 1000;
     await mod.resolve(undefined, later);
     const [a] = await attempts(variantId);
     expect(a.status).toBe("failed");
