@@ -263,6 +263,59 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect([...p.fake.records.values()].filter((t) => t === "dropped, never arrived")).toHaveLength(1);
     });
 
+    it("F3: the original LANDS LATE after the resolver said 'absent', and the retry fires: the retry REUSES the key, ONE post exists, the loser is 'unknown' and the resolver settles it", async () => {
+      const text = "original lands late";
+      const { variantId } = await p.scheduled(text, -1000);
+      failNext("drop"); // the connection breaks; as far as we can see, nothing arrived
+      const before = p.createRecordCount();
+      await p.publish.publishVariant(variantId);
+      failNext("ok");
+      const [a1] = await p.attempts(variantId);
+      expect(a1.status).toBe("unknown");
+
+      // 2+ minutes later Bluesky still has no record: proven absent, one retry is scheduled.
+      const later = () => Date.now() + p.resolve.NOT_FOUND_GRACE_MS + 1000;
+      await p.resolve.resolveUnknownAttempts(undefined, later);
+      expect((await p.attempts(variantId))[0]).toMatchObject({ status: "failed", error_code: "not_found_after_unknown" });
+      expect((await p.variant(variantId)).status).toBe("scheduled");
+
+      // ... and NOW the original request finally lands on the platform (stuck in a queue over there).
+      expect(p.fake.records.has(a1.platform_key)).toBe(false);
+      p.fake.records.set(a1.platform_key, text);
+
+      // The retry fires. Same key => the platform refuses the duplicate (the fake answers 500 like the real PDS).
+      await p.setRetryDue(variantId, -1000);
+      await p.sweep.sweepDue();
+      const attempts = await p.attempts(variantId);
+      expect(attempts).toHaveLength(2);
+      expect(attempts[1].platform_key).toBe(a1.platform_key); // <- the fix
+      expect(attempts[1].status).toBe("unknown"); // the loser: we cannot tell, so we ask
+      expect((await p.variant(variantId)).status).toBe("publishing"); // nobody may re-send
+      expect([...p.fake.records.values()].filter((t) => t === text)).toHaveLength(1);
+
+      await p.resolve.resolveUnknownAttempts();
+      const final = await p.attempts(variantId);
+      expect(final.map((a) => a.status)).toEqual(["failed", "succeeded"]);
+      expect(final[1].external_post_id).toContain(a1.platform_key);
+      const v = await p.variant(variantId);
+      expect(v.status).toBe("published");
+      expect(v.external_url).toContain(a1.platform_key);
+      expect([...p.fake.records.values()].filter((t) => t === text)).toHaveLength(1); // exactly ONE post on the platform
+      expect(p.createRecordCount() - before).toBe(2); // the dropped original + the one retry; nothing else was sent
+    });
+
+    it("after a 429 the platform refused in full, so the retry gets a FRESH key (only 'proven absent' reuses one)", async () => {
+      const { variantId } = await p.scheduled("fresh key after 429", -1000);
+      failNext(rateLimited);
+      await p.publish.publishVariant(variantId);
+      failNext("ok");
+      await p.setRetryDue(variantId, -1000);
+      await p.sweep.sweepDue();
+      const [a1, a2] = await p.attempts(variantId);
+      expect(a2.platform_key).not.toBe(a1.platform_key);
+      expect(a2.status).toBe("succeeded");
+    });
+
     it("an attempt the platform never answers for over an hour raises ONE 'unknown_stuck' alert (no silent waiting)", async () => {
       process.env.DISCORD_WEBHOOK_URL = "http://127.0.0.1:9/api/webhooks/1/x";
       try {

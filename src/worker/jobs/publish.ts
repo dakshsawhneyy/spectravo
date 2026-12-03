@@ -31,6 +31,7 @@ import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
 import type { PublishJobData } from "@/lib/queue";
+import { reuseKeyFrom } from "@/lib/retry-policy";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider, PublishOutcome } from "@/providers/types";
@@ -74,13 +75,21 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
       workspace_id,
     ]);
     const provider = providerFor(conn.rows[0]?.platform ?? "");
-    const platformKey = provider ? provider.newPlatformKey() : null;
 
-    const n = await client.query(
-      "select coalesce(max(attempt_number), 0) + 1 as next from publish_attempts where post_variant_id = $1",
+    // The previous attempt (if any) decides two things: the attempt number, and whether this
+    // attempt must send the SAME platform key (a retry after the resolver proved "absent":
+    // reuseKeyFrom in retry-policy.ts, decisions.md "N2 AMENDED").
+    const prev = await client.query(
+      `select attempt_number, error_code, platform_key from publish_attempts
+        where post_variant_id = $1 order by attempt_number desc limit 1`,
       [variantId],
     );
-    const attemptNumber = Number(n.rows[0].next);
+    const attemptNumber = prev.rowCount === 0 ? 1 : Number(prev.rows[0].attempt_number) + 1;
+    const reused = provider
+      ? reuseKeyFrom(prev.rows[0] && { errorCode: prev.rows[0].error_code, platformKey: prev.rows[0].platform_key })
+      : null;
+    const platformKey = provider ? (reused ?? provider.newPlatformKey()) : null;
+
     const a = await client.query(
       `insert into publish_attempts
          (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key)

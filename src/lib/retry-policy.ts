@@ -10,9 +10,13 @@
 //   * Invalid content, rejected logins, missing connections are `retryable: false`: retrying
 //     cannot help and would only repeat the same refusal.
 //
-// MAX_ATTEMPTS = 1 turns every automatic retry off. (N2 in decisions.md says "no auto-retry in
-// v1" for 429; the M3 brief asks for it. Kept behind this one constant until the Orchestrator
-// confirms: see m3-design.md section 0.)
+// decisions.md "N2 AMENDED" (Daksh, 3 Dec) names exactly three retried cases: 429, the
+// `refresh_*` token-renewal family, and an `unknown` that the resolver proved absent.
+// MAX_ATTEMPTS = 1 turns every automatic retry off.
+//
+// Hard rule for the third case: the retry REUSES the previous attempt's platform key (see
+// `reuseKeyFrom`), so an original request that lands late and the retry collide on the same
+// record key instead of making two posts.
 
 /** Total tries per variant, the first one included. */
 export const MAX_ATTEMPTS = 4;
@@ -28,3 +32,19 @@ export function retryDelayMs(attemptNumber: number, maxAttempts: number = MAX_AT
 
 /** Resolver-proven "it never reached the platform" is as safe to retry as any other proven failure. */
 export const RESOLVED_ABSENT_CODE = "not_found_after_unknown";
+
+/**
+ * Which platform key should the next attempt send? `null` = choose a fresh one.
+ *
+ * Only after a resolver-proven "absent": the first request may still be in flight on the platform's
+ * side (or stuck in a queue) and land late. If the retry used a NEW key, both would be posted. With
+ * the SAME key one of them loses (the platform refuses a duplicate record key), the loser becomes
+ * `unknown`, and the resolver then finds the one record that exists.
+ *
+ * After a 429 / renewal failure the platform answered in full and refused, so nothing is in flight
+ * and a fresh key is fine.
+ */
+export function reuseKeyFrom(previous: { errorCode: string | null; platformKey: string | null } | undefined): string | null {
+  if (previous && previous.errorCode === RESOLVED_ABSENT_CODE && previous.platformKey) return previous.platformKey;
+  return null;
+}
