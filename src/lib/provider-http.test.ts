@@ -10,13 +10,27 @@ import {
 
 let server: Server;
 let base: string;
+// Every request the server saw, so tests can prove a redirect was NOT followed.
+const seen: { method: string; url: string; body: string }[] = [];
 
 beforeAll(async () => {
   server = createServer((req, res) => {
-    if (req.url === "/ok") {
-      res.end("hello");
-    }
-    // any other path: never answer (a hung platform)
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      seen.push({ method: req.method ?? "", url: req.url ?? "", body: Buffer.concat(chunks).toString("utf8") });
+      const redirect = /^\/redirect-(\d{3})$/.exec(req.url ?? "");
+      if (redirect) {
+        res.writeHead(Number(redirect[1]), { location: "/elsewhere" });
+        res.end();
+      } else if (req.url === "/elsewhere") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end('{"error":"InvalidRequest"}');
+      } else if (req.url === "/ok") {
+        res.end("hello");
+      }
+      // any other path: never answer (a hung platform)
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -62,5 +76,24 @@ describe("providerFetch", () => {
 
   it("refuses a timeout above the maximum", async () => {
     await expect(providerFetch(`${base}/ok`, {}, 60_000)).rejects.toBeInstanceOf(RangeError);
+  });
+
+  // M-1: a real 3xx must come back as a 3xx and must NOT be followed. (Following a 307/308
+  // would silently re-POST the post body to another URL.)
+  it.each([301, 302, 303, 307, 308])("returns a real HTTP %i as-is and never follows it", async (status) => {
+    seen.length = 0;
+    const res = await providerFetch(`${base}/redirect-${status}`, { method: "POST", body: '{"text":"my post"}' });
+    expect(res.status).toBe(status);
+    expect(res.headers.get("location")).toBe("/elsewhere");
+    // (filter: a request left over from the earlier hanging-server tests can be logged late)
+    const mine = seen.filter((s) => s.url.startsWith("/redirect-") || s.url === "/elsewhere");
+    expect(mine.map((s) => `${s.method} ${s.url}`)).toEqual([`POST /redirect-${status}`]);
+  });
+
+  it("a caller cannot switch redirect-following back on", async () => {
+    seen.length = 0;
+    const res = await providerFetch(`${base}/redirect-307`, { method: "POST", body: "x", redirect: "follow" });
+    expect(res.status).toBe(307);
+    expect(seen.some((s) => s.url === "/elsewhere")).toBe(false);
   });
 });

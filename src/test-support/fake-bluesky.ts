@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 
 export type CreateRecordBehavior =
   | "ok"
-  | { status: number; body?: unknown } // answer with this, store nothing
+  | { status: number; body?: unknown; headers?: Record<string, string> } // answer with this, store nothing
   | "drop" // close the connection without answering, store nothing
   | "hang" // never answer, store nothing
   | "store-then-500" // the record IS saved, but the answer is a 500
@@ -73,8 +73,8 @@ export class FakeBluesky {
     return this.requests.filter((r) => r.path.startsWith(path)).length;
   }
 
-  private send(res: ServerResponse, status: number, body: unknown) {
-    res.writeHead(status, { "content-type": "application/json" });
+  private send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+    res.writeHead(status, { "content-type": "application/json", ...headers });
     res.end(JSON.stringify(body));
   }
 
@@ -118,6 +118,10 @@ export class FakeBluesky {
           value: { text },
         });
       }
+      case "/elsewhere":
+        // Where a redirect points. It answers like an ordinary 400 refusal, so a client
+        // that FOLLOWED the redirect would see a "proven failure" (the M-1 trap).
+        return this.send(res, 400, { error: "InvalidRequest", message: "you should not be here" });
       default:
         return this.send(res, 404, { error: "MethodNotImplemented", message: "no such method" });
     }
@@ -159,6 +163,6 @@ export class FakeBluesky {
       store();
       return;
     }
-    return this.send(res, behavior.status, behavior.body ?? { error: "InvalidRequest", message: "nope" });
+    return this.send(res, behavior.status, behavior.body ?? { error: "InvalidRequest", message: "nope" }, behavior.headers);
   }
 }

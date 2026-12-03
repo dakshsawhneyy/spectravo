@@ -224,10 +224,22 @@ function createRecordCall({ accessToken, did, rkey, text }: CreateRecordInput): 
  *
  *   succeeded : HTTP 200 and the answer names our record.
  *   failed    : we got a COMPLETE HTTP answer that says the request was refused before
- *               anything was written: 400, 401 (after one token renewal), 403, 413, 429.
+ *               anything was written: 400, 401, 403, 413, 429.
  *               (Also anything we refuse before sending a single byte, see publish().)
- *   unknown   : EVERYTHING else: timeouts, connection errors/resets, 5xx, redirects,
- *               unexpected statuses, a 200 we cannot read, "record already exists".
+ *   renew     : the answer names the error "ExpiredToken" (matched BY NAME, whatever the
+ *               4xx status it arrives as: the reference PDS sends 400, others 401). publish()
+ *               then renews the token ONCE and re-sends with the SAME key. A second
+ *               "ExpiredToken" -> failed (auth_rejected). A plain 401/403 that is NOT named
+ *               "ExpiredToken" -> failed at once, with NO renewal attempt.
+ *   unknown   : EVERYTHING else: timeouts, connection errors/resets, 5xx, redirects
+ *               (providerFetch never follows them, so a 3xx reaches us as-is), unexpected
+ *               statuses, a 200 we cannot read, "record already exists".
+ *
+ * Which failures mark the CONNECTION as needing reconnect (publish.ts): only
+ * "reconnect_needed" (the token renewal itself was rejected). "auth_rejected" (a refused
+ * login on createRecord, including a second ExpiredToken) fails the post but leaves the
+ * connection "active", so the user sees the same plain-language failure on every post
+ * until they reconnect by hand. That is a known v1 gap, not a bug.
  */
 export function classifyCreateRecord(
   status: number,
@@ -259,10 +271,13 @@ export function classifyCreateRecord(
       message: "Bluesky says this post already exists, so we are checking and will link it.",
     };
   }
+  // Real Bluesky answers an expired access token with HTTP 400 + "ExpiredToken"
+  // (verified against the reference PDS; other servers use 401), so check by NAME, on
+  // any complete 4xx auth answer. (A 5xx is never proof of "refused", so it stays unknown.)
+  if (name === "ExpiredToken" && (status === 400 || status === 401 || status === 403)) {
+    return { outcome: "auth_expired" };
+  }
   if (status === 401 || status === 400) {
-    // Real Bluesky answers an expired access token with HTTP 400 + "ExpiredToken"
-    // (verified against the reference PDS; other servers use 401), so check by NAME.
-    if (name === "ExpiredToken") return { outcome: "auth_expired" };
     if (status === 401 || name === "InvalidToken" || name === "AuthMissing" || name === "AuthenticationRequired") {
       return {
         outcome: "failed",
@@ -349,7 +364,7 @@ async function publish(input: Parameters<Provider["publish"]>[0]): Promise<Publi
     });
     if (verdict.outcome !== "auth_expired") return verdict;
 
-    // Access tokens last about 2 hours. A 401 "ExpiredToken" means the request was
+    // Access tokens last about 2 hours. An "ExpiredToken" answer (by name) means the request was
     // refused before anything was written, so renewing and re-sending the SAME key is safe.
     if (renewed) {
       return {

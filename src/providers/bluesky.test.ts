@@ -55,6 +55,18 @@ describe("error classification contract (createRecord)", () => {
   it("expired token (HTTP 400 ExpiredToken, as the real PDS answers) asks for a renewal, not a failure", () => {
     expect(classifyCreateRecord(400, { error: "ExpiredToken" }, expect_)).toEqual({ outcome: "auth_expired" });
     expect(classifyCreateRecord(401, { error: "ExpiredToken" }, expect_)).toEqual({ outcome: "auth_expired" });
+    expect(classifyCreateRecord(403, { error: "ExpiredToken" }, expect_)).toEqual({ outcome: "auth_expired" });
+  });
+
+  it("a 5xx is never read as 'refused', even if the body names ExpiredToken", () => {
+    expect(classifyCreateRecord(500, { error: "ExpiredToken" }, expect_).outcome).toBe("unknown");
+  });
+
+  it("plain 401/403 without the ExpiredToken name are failures, not renewals", () => {
+    for (const status of [401, 403]) {
+      const r = classifyCreateRecord(status, { error: "InvalidToken" }, expect_);
+      expect(r.outcome).toBe("failed");
+    }
   });
 
   it("timeouts and network errors -> unknown", () => {
@@ -141,6 +153,39 @@ describe("publish() over real HTTP", () => {
     const { outcome } = await run(c);
     expect(outcome.outcome).toBe("failed");
     if (outcome.outcome === "failed") expect(outcome.code).toBe("reconnect_needed");
+    expect(fake.records.size).toBe(0);
+  });
+
+  // M-1: these go through REAL HTTP (fake server -> providerFetch -> publish -> classifier).
+  // The fake's /elsewhere answers 400 InvalidRequest, so if redirects were ever followed
+  // again the result would flip to a (wrong) "failed" AND /elsewhere would show up in
+  // fake.requests. A redirect proves nothing about whether the post is live.
+  it.each([301, 302, 303, 307, 308])("a REAL HTTP %i redirect -> unknown, never failed, and it is not followed", async (status) => {
+    fake.createRecordBehavior = { status, headers: { location: "/elsewhere" } };
+    const { outcome } = await run(creds());
+    expect(outcome.outcome).toBe("unknown");
+    if (outcome.outcome === "unknown") expect(outcome.code).toBe(`http_${status}`);
+    expect(fake.requests.map((r) => r.path)).not.toContain("/elsewhere");
+    expect(fake.requests.filter((r) => r.path.endsWith("createRecord"))).toHaveLength(1);
+  });
+
+  // L-1: ExpiredToken is matched BY NAME; a plain 401/403 never triggers a renewal.
+  it.each([401, 403])("a plain HTTP %i (not named ExpiredToken) -> failed at once, NO token renewal", async (status) => {
+    fake.createRecordBehavior = { status, body: { error: "AuthenticationRequired", message: "nope" } };
+    const { outcome, saved } = await run(creds());
+    expect(outcome.outcome).toBe("failed");
+    expect(fake.count("/xrpc/com.atproto.server.refreshSession")).toBe(0);
+    expect(fake.count("/xrpc/com.atproto.repo.createRecord")).toBe(1);
+    expect(saved).toHaveLength(0);
+  });
+
+  it.each([400, 401, 403])("ExpiredToken arriving as HTTP %i -> renew once; a second ExpiredToken -> failed (auth_rejected)", async (status) => {
+    fake.createRecordBehavior = { status, body: { error: "ExpiredToken", message: "Token has expired" } };
+    const { outcome } = await run(creds());
+    expect(outcome.outcome).toBe("failed");
+    if (outcome.outcome === "failed") expect(outcome.code).toBe("auth_rejected");
+    expect(fake.count("/xrpc/com.atproto.server.refreshSession")).toBe(1);
+    expect(fake.count("/xrpc/com.atproto.repo.createRecord")).toBe(2);
     expect(fake.records.size).toBe(0);
   });
 
