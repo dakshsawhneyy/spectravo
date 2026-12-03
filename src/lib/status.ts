@@ -2,19 +2,35 @@
 // Pure functions, no database: easy to test, and the ONLY place that decides what
 // each state is called, so the wording cannot drift between the dashboard and the status page.
 //
-//   scheduled                       -> queued
+//   scheduled, due in the future    -> scheduled  ("Goes out Fri 4 Dec, 22:00 (Asia/Kolkata) = 16:30 UTC")
+//   scheduled, due now or overdue   -> queued     (waiting for the worker)
+//   scheduled + retry_at            -> retrying   ("did not go out because ..., trying again at ...")
 //   publishing                      -> publishing
-//   publishing + attempt 'unknown'  -> unknown   ("we're not sure yet, checking...")
-//   published                       -> live      (with the link)
-//   failed                          -> failed    (plain reason)
+//   publishing + attempt 'unknown'  -> unknown    ("we're not sure yet, checking...")
+//   published                       -> live       (with the link)
+//   failed                          -> failed     (plain reason)
+//   cancelled                       -> cancelled  (the user cancelled; nothing was posted)
+//   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
+import { formatInZone, formatUtc } from "@/lib/schedule-time";
 
-export type ShownState = "queued" | "publishing" | "unknown" | "live" | "failed" | "other";
+export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "other";
 
 export type VariantView = {
   status: string;
   externalUrl: string | null;
   /** Newest attempt, if any. */
   attempt: { status: string; errorMessage: string | null } | null;
+  // The fields below only matter for scheduled posts; all are optional so older callers keep working.
+  scheduledAt?: Date | null;
+  scheduledTimezone?: string | null;
+  retryAt?: Date | null;
+  /** Attempts made so far, and how many the retry policy allows in total. */
+  attemptCount?: number;
+  maxAttempts?: number;
+  /** How late a post may still go out, in minutes (the "missed" window). */
+  graceMinutes?: number;
+  /** Injectable clock for tests. */
+  now?: Date;
 };
 
 export type Shown = {
@@ -26,7 +42,16 @@ export type Shown = {
   inFlight: boolean;
 };
 
+const SOON_MS = 2 * 60_000;
+
+/** "Fri, 4 Dec 2026, 22:00 (Asia/Kolkata) = 2026-12-04 16:30 UTC" */
+export function describeWhen(at: Date, timeZone: string | null): string {
+  const zone = timeZone ?? "UTC";
+  return `${formatInZone(at, zone)} (${zone}) = ${formatUtc(at)}`;
+}
+
 export function describeVariant(v: VariantView): Shown {
+  const now = v.now ?? new Date();
   if (v.status === "published") {
     return {
       state: "live",
@@ -37,12 +62,26 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "failed") {
+    const base = v.attempt?.errorMessage ?? "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
       label: "Failed",
+      detail: v.attemptCount && v.attemptCount > 1 ? `${base} Spectravo tried ${v.attemptCount} times.` : base,
+      link: null,
+      inFlight: false,
+    };
+  }
+  if (v.status === "cancelled") {
+    return { state: "cancelled", label: "Cancelled", detail: "You cancelled this post. Nothing was posted.", link: null, inFlight: false };
+  }
+  if (v.status === "missed") {
+    const due = v.scheduledAt ? ` It was due ${describeWhen(v.scheduledAt, v.scheduledTimezone ?? null)},` : " It was due earlier,";
+    return {
+      state: "missed",
+      label: "Missed",
       detail:
-        v.attempt?.errorMessage ??
-        "This post could not be published. Nothing was posted.",
+        `${due} but Spectravo could not send it within ${v.graceMinutes ?? 15} minutes of that time (the worker was probably not running), so it was NOT posted late. ` +
+        "Nothing was posted. Post it now, or pick a new time.",
       link: null,
       inFlight: false,
     };
@@ -62,7 +101,41 @@ export function describeVariant(v: VariantView): Shown {
     return { state: "publishing", label: "Publishing", detail: "Sending it to Bluesky now.", link: null, inFlight: true };
   }
   if (v.status === "scheduled") {
-    return { state: "queued", label: "Queued", detail: "Waiting for the worker to pick it up.", link: null, inFlight: true };
+    const due = v.retryAt ?? v.scheduledAt ?? null;
+    if (v.retryAt) {
+      const made = v.attemptCount ?? 1;
+      const max = v.maxAttempts ?? 4;
+      return {
+        state: "retrying",
+        label: "Retrying",
+        detail:
+          `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${v.attempt.errorMessage}` : "."} ` +
+          `Spectravo will try again at ${formatInZone(v.retryAt, v.scheduledTimezone ?? null)} (attempt ${Math.min(made + 1, max)} of ${max}).`,
+        link: null,
+        inFlight: v.retryAt.getTime() - now.getTime() < SOON_MS,
+      };
+    }
+    if (due && due.getTime() > now.getTime()) {
+      return {
+        state: "scheduled",
+        label: "Scheduled",
+        detail: `Goes out ${describeWhen(due, v.scheduledTimezone ?? null)}.`,
+        link: null,
+        inFlight: due.getTime() - now.getTime() < SOON_MS,
+      };
+    }
+    const overdueMs = due ? now.getTime() - due.getTime() : 0;
+    return {
+      state: "queued",
+      label: "Queued",
+      detail:
+        overdueMs > SOON_MS
+          ? `This was due ${Math.round(overdueMs / 60_000)} minutes ago and the worker has not picked it up. Is the worker running? ` +
+            `Spectravo will not post it if it is more than ${v.graceMinutes ?? 15} minutes late.`
+          : "Waiting for the worker to pick it up.",
+      link: null,
+      inFlight: true,
+    };
   }
   return { state: "other", label: v.status, detail: "", link: null, inFlight: false };
 }
