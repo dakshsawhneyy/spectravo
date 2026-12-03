@@ -14,6 +14,28 @@
 // as an AMBIGUOUS outcome (publish_attempts.status = 'unknown'), never as
 // 'failed'. Misclassifying it as 'failed' is how a retry double-posts.
 
+import { Agent, type buildConnector } from "undici";
+
+// IPv4 only, for every provider call.
+//
+// Why: on Docker Desktop / WSL2 networks, fetch()'s own "try IPv4 and IPv6 and
+// take whichever connects first" logic (Happy Eyeballs) failed every time against
+// bsky.social: all IPv4 attempts ended in ETIMEDOUT and the synthesized IPv6
+// (NAT64) ones in ENETUNREACH. A plain IPv4 TCP connection to the very same host
+// from the very same container worked instantly. Forcing `family: 4` skips that
+// algorithm entirely. The social platforms we call all answer on IPv4.
+//
+// Package note: `undici` is the library Node's own fetch is built on. Node 22
+// bundles undici 6.x, so package.json pins ^6 to keep the dispatcher interface
+// identical to the one the global fetch() expects (a 7.x Agent is not guaranteed
+// to work with it).
+//
+// One shared Agent, created once at module load: it holds the connection pool.
+const ipv4Agent = new Agent({
+  // (cast: undici's typings wrongly demand a `port` here; it is filled in per request)
+  connect: { family: 4 } as buildConnector.BuildOptions,
+});
+
 export const PROVIDER_HTTP_TIMEOUT_MS = 12_000;
 
 // Nobody may configure a limit above this; it must stay under the worker drain.
@@ -63,7 +85,9 @@ export async function providerFetch(
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
-    return await fetch(url, { ...init, signal, redirect: "manual" });
+    // `dispatcher` is an undici option the standard RequestInit type does not list.
+    // Like `redirect`, it comes AFTER `...init` so a caller cannot swap the agent out.
+    return await fetch(url, { ...init, signal, redirect: "manual", dispatcher: ipv4Agent } as RequestInit);
   } catch (err) {
     // Only OUR timer counts as a timeout; a caller-initiated abort is rethrown as is.
     if (timeout.aborted) throw new ProviderTimeoutError(url, timeoutMs);
