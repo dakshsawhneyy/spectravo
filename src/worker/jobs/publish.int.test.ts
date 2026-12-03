@@ -263,7 +263,12 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     const [a] = await attempts(variantId);
     expect(a.status).toBe("failed");
     expect(a.error_code).toBe("not_found_after_unknown");
-    expect((await variant(variantId)).status).toBe("failed");
+    // M3: the platform PROVED it is not there, so the variant is not dead: a retry is scheduled
+    // (the variant's own `scheduled_at` is untouched; `retry_at` says when). It is NOT re-sent now.
+    const v = (await mod.pool.query("select status, retry_at, scheduled_at from post_variants where id = $1", [variantId])).rows[0];
+    expect(v.status).toBe("scheduled");
+    expect(v.retry_at).not.toBeNull();
+    expect(await attempts(variantId)).toHaveLength(1);
   });
 
   it("worker died mid-publish (attempt stuck in 'started'): resolver makes it unknown, then resolves it exactly", async () => {
