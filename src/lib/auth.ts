@@ -1,0 +1,150 @@
+// Single-operator login for v1 (shared/phase-plan.md, M2 step 1).
+//
+//   * The FIRST visitor creates the one account (email + password) and its workspace.
+//     After that the "create account" form is gone for good: setup refuses to run
+//     again. There is no email service, no password reset, no invites.
+//   * Passwords are hashed with scrypt (built into Node, no dependency).
+//   * A login creates a random session token. The browser keeps the token in an
+//     httpOnly cookie; the database keeps only its SHA-256 hash.
+//   * Server Actions in Next.js check the Origin header themselves (that is the CSRF
+//     protection); the cookie is SameSite=Lax as a second layer.
+//
+// Not built (on purpose, v1): rate limiting of login attempts, password reset,
+// 2FA. The compose file binds the app to 127.0.0.1; put a reverse proxy with
+// its own protection in front before exposing it to the internet.
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
+import { cookies, headers } from "next/headers";
+import { getPool } from "@/lib/db";
+
+export const SESSION_COOKIE = "spectravo_session";
+const SESSION_DAYS = 30;
+const MIN_PASSWORD_LENGTH = 10;
+
+// ---- passwords -------------------------------------------------------------------------
+
+const SCRYPT = { N: 16384, r: 8, p: 1 };
+
+function scrypt(password: string, salt: Buffer, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scryptCb(password, salt, keylen, SCRYPT, (err, key) => (err ? reject(err) : resolve(key)));
+  });
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const key = await scrypt(password, salt, 32);
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString("base64")}$${key.toString("base64")}`;
+}
+
+export async function verifyPassword(password: string, stored: string | null): Promise<boolean> {
+  // Always do the same amount of work, so "no such user" and "wrong password"
+  // take about the same time.
+  const parts = (stored ?? "").split("$");
+  const valid = parts.length === 6 && parts[0] === "scrypt";
+  const salt = Buffer.from(valid ? parts[4] : "AAAAAAAAAAAAAAAAAAAAAA==", "base64");
+  const expected = Buffer.from(valid ? parts[5] : "A".repeat(43) + "=", "base64");
+  const actual = await scrypt(password, salt, expected.length || 32);
+  return valid && actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+export function checkNewPassword(password: string): string | null {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`;
+  }
+  return null;
+}
+
+// ---- setup + login -----------------------------------------------------------------------
+
+export async function hasAnyUser(): Promise<boolean> {
+  const r = await getPool().query("select 1 from users limit 1");
+  return r.rowCount !== null && r.rowCount > 0;
+}
+
+/** Creates the one workspace + user. Throws "already_set_up" if a user exists. */
+export async function createFirstUser(
+  email: string,
+  password: string,
+): Promise<{ userId: string; workspaceId: string }> {
+  const passwordHash = await hashPassword(password);
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    // Two people opening the setup form at the same moment must not both win.
+    await client.query("select pg_advisory_xact_lock(hashtext('spectravo-first-user'))");
+    const existing = await client.query("select 1 from users limit 1");
+    if ((existing.rowCount ?? 0) > 0) throw new Error("already_set_up");
+    const ws = await client.query("insert into workspaces (name) values ($1) returning id", ["My workspace"]);
+    const workspaceId = ws.rows[0].id as string;
+    const u = await client.query(
+      "insert into users (workspace_id, email, password_hash) values ($1, $2, $3) returning id",
+      [workspaceId, email, passwordHash],
+    );
+    await client.query("commit");
+    return { userId: u.rows[0].id as string, workspaceId };
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function checkLogin(
+  email: string,
+  password: string,
+): Promise<{ userId: string; workspaceId: string } | null> {
+  const r = await getPool().query(
+    "select id, workspace_id, password_hash from users where email = $1",
+    [email],
+  );
+  const row = r.rows[0] as { id: string; workspace_id: string; password_hash: string | null } | undefined;
+  const ok = await verifyPassword(password, row?.password_hash ?? null);
+  return row && ok ? { userId: row.id, workspaceId: row.workspace_id } : null;
+}
+
+// ---- sessions ------------------------------------------------------------------------------
+
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** Creates a session row and sets the cookie. Call from a Server Action / route handler. */
+export async function startSession(userId: string, workspaceId: string): Promise<void> {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
+  await getPool().query(
+    "insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)",
+    [workspaceId, userId, sha256(token), expiresAt],
+  );
+  const h = await headers();
+  const https = h.get("x-forwarded-proto") === "https";
+  (await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: https, // plain http://localhost must keep working for self-hosters
+    path: "/",
+    expires: expiresAt,
+  });
+}
+
+export type CurrentUser = { userId: string; workspaceId: string; email: string };
+
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const r = await getPool().query(
+    `select u.id as user_id, u.workspace_id, u.email
+       from sessions s
+       join users u on u.workspace_id = s.workspace_id and u.id = s.user_id
+      where s.token_hash = $1 and s.expires_at > now()`,
+    [sha256(token)],
+  );
+  const row = r.rows[0] as { user_id: string; workspace_id: string; email: string } | undefined;
+  return row ? { userId: row.user_id, workspaceId: row.workspace_id, email: row.email } : null;
+}
+
+export async function endSession(): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) await getPool().query("delete from sessions where token_hash = $1", [sha256(token)]);
+  jar.delete(SESSION_COOKIE);
+}

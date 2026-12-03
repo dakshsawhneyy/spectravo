@@ -42,6 +42,13 @@ function safeUrl(url: string): string {
  * fetch() with a hard timeout. Throws ProviderTimeoutError on timeout.
  * Other network errors are rethrown unchanged (the caller decides whether they
  * are ambiguous; connection reset after sending the body is).
+ *
+ * Redirects are NEVER followed (review finding M-1). A 307/308 makes fetch re-send
+ * the request body to a different URL, and a redirect answer proves nothing about
+ * what happened to the post. With `redirect: "manual"` the 3xx comes back to the
+ * caller as an ordinary response, which every provider classifies as `unknown`
+ * ("could this post be live?" -> we cannot tell), never as `failed`.
+ * The option is set AFTER `...init` so no caller can switch following back on.
  */
 export async function providerFetch(
   url: string,
@@ -56,7 +63,7 @@ export async function providerFetch(
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   try {
-    return await fetch(url, { ...init, signal });
+    return await fetch(url, { ...init, signal, redirect: "manual" });
   } catch (err) {
     // Only OUR timer counts as a timeout; a caller-initiated abort is rethrown as is.
     if (timeout.aborted) throw new ProviderTimeoutError(url, timeoutMs);

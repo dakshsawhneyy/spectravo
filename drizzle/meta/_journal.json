@@ -8,6 +8,13 @@
       "when": 1796217206031,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796222725467,
+      "tag": "0001_m2_login_and_platform_key",
+      "breakpoints": true
     }
   ]
 }

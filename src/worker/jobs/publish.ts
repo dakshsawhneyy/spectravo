@@ -1,0 +1,234 @@
+// The publish worker: the heart of "never double-post, never fail silently".
+// It follows the publish-attempt state machine in shared/decisions.md (2026-12-01):
+//
+//   variant:  scheduled --claim--> publishing --> published | failed
+//   attempt:  started --> succeeded | failed | unknown   (unknown --> succeeded | failed, by the resolver)
+//
+//   1. CLAIM. One transaction, committed BEFORE any network call:
+//        update post_variants set status='publishing' where id=$1 and status='scheduled'
+//      (compare-and-set: of two workers/deliveries only one gets a row back), then
+//      choose the platform key (Bluesky: a TID), then insert the attempt row
+//      'started' WITH that key. A job delivered twice, or a restart after a crash,
+//      finds the variant no longer 'scheduled' and does nothing.
+//      The attempt row is NOT written inside pg-boss's own job transaction: if that
+//      rolled back after the call, the evidence would vanish with it.
+//   2. CALL the platform through the provider (providerFetch, 12 s timeout).
+//   3. RECORD the outcome in ONE transaction (attempt + variant together):
+//        succeeded -> attempt succeeded, variant published, link saved
+//        failed    -> only when the provider PROVES nothing was posted
+//        unknown   -> everything else; the variant stays 'publishing' and the
+//                     resolver (resolve-unknown.ts) asks the platform with the saved key.
+//      Any unexpected exception after the claim is also 'unknown', never 'failed'.
+import type { Job } from "pg-boss";
+import type { PoolClient } from "pg";
+import { getPool } from "@/lib/db";
+import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
+import type { PublishJobData } from "@/lib/queue";
+import { getProvider } from "@/providers";
+import type { Provider, PublishOutcome } from "@/providers/types";
+
+type Claim = {
+  variantId: string;
+  workspaceId: string;
+  connectionId: string;
+  text: string;
+  attemptId: string;
+  attemptNumber: number;
+  platformKey: string;
+};
+
+export type PublishResult = "claimed-and-finished" | "skipped";
+
+/** Step 1. Returns null if somebody else already claimed this variant. */
+async function claim(variantId: string, providerFor: (platform: string) => Provider | null): Promise<Claim | null> {
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    const v = await client.query(
+      `update post_variants set status = 'publishing', updated_at = now()
+        where id = $1 and status = 'scheduled'
+        returning workspace_id, connection_id, body`,
+      [variantId],
+    );
+    if (v.rowCount === 0) {
+      await client.query("rollback");
+      return null;
+    }
+    const { workspace_id, connection_id, body } = v.rows[0] as {
+      workspace_id: string;
+      connection_id: string;
+      body: string;
+    };
+    // The platform decides what a "key" looks like; we only need to have one BEFORE the call.
+    const conn = await client.query("select platform from connections where id = $1 and workspace_id = $2", [
+      connection_id,
+      workspace_id,
+    ]);
+    const provider = providerFor(conn.rows[0]?.platform ?? "");
+    const platformKey = provider ? provider.newPlatformKey() : null;
+
+    const n = await client.query(
+      "select coalesce(max(attempt_number), 0) + 1 as next from publish_attempts where post_variant_id = $1",
+      [variantId],
+    );
+    const attemptNumber = Number(n.rows[0].next);
+    const a = await client.query(
+      `insert into publish_attempts
+         (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key)
+       values ($1, $2, $3, $4, 'started', $5)
+       returning id`,
+      [workspace_id, variantId, attemptNumber, `${variantId}:${attemptNumber}`, platformKey],
+    );
+    await client.query("commit"); // <- the evidence is on disk BEFORE we talk to the platform
+    return {
+      variantId,
+      workspaceId: workspace_id,
+      connectionId: connection_id,
+      text: body,
+      attemptId: a.rows[0].id as string,
+      attemptNumber,
+      platformKey: platformKey ?? "",
+    };
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    // The partial unique index (one live attempt per variant) says a live attempt
+    // already exists: somebody else is on it. Do not publish.
+    if ((err as { code?: string }).code === "23505") return null;
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/** Step 3. Attempt + variant move together, or not at all. */
+async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
+  const client: PoolClient = await getPool().connect();
+  try {
+    await client.query("begin");
+    // `unknown` rows may be resolved later, so the worker may also finish an attempt
+    // the sweeper already flagged unknown (e.g. a very slow call).
+    const where = "id = $1 and status in ('started', 'unknown')";
+    if (outcome.outcome === "succeeded") {
+      const r = await client.query(
+        `update publish_attempts set status = 'succeeded', finished_at = now(),
+                external_post_id = $2, external_url = $3, error_code = null, error_message = null
+          where ${where}`,
+        [c.attemptId, outcome.externalPostId, outcome.externalUrl],
+      );
+      if (r.rowCount === 1) {
+        await client.query(
+          `update post_variants set status = 'published', published_at = now(),
+                  external_post_id = $2, external_url = $3, updated_at = now()
+            where id = $1 and status = 'publishing'`,
+          [c.variantId, outcome.externalPostId, outcome.externalUrl],
+        );
+      }
+    } else if (outcome.outcome === "failed") {
+      const r = await client.query(
+        `update publish_attempts set status = 'failed', finished_at = now(),
+                error_code = $2, error_message = $3
+          where ${where}`,
+        [c.attemptId, outcome.code, outcome.message],
+      );
+      if (r.rowCount === 1) {
+        await client.query(
+          "update post_variants set status = 'failed', updated_at = now() where id = $1 and status = 'publishing'",
+          [c.variantId],
+        );
+      }
+    } else {
+      // unknown: the attempt says so; the variant deliberately stays 'publishing'.
+      await client.query(
+        `update publish_attempts set status = 'unknown', finished_at = now(),
+                error_code = $2, error_message = $3
+          where id = $1 and status = 'started'`,
+        [c.attemptId, outcome.code, outcome.message],
+      );
+    }
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function callProvider(c: Claim, providerFor: (platform: string) => Provider | null): Promise<PublishOutcome> {
+  const r = await getPool().query(
+    `select id, workspace_id, platform, external_account_id, account_label,
+            access_token_enc, refresh_token_enc, key_version, status
+       from connections where id = $1 and workspace_id = $2`,
+    [c.connectionId, c.workspaceId],
+  );
+  const row = r.rows[0] as ConnectionRow | undefined;
+  // Everything below is refused BEFORE any request is sent, so it is a definite "not posted".
+  if (!row) {
+    return { outcome: "failed", code: "no_connection", retryable: false, message: "The connected account no longer exists. Nothing was posted." };
+  }
+  const provider = providerFor(row.platform);
+  if (!provider || !c.platformKey) {
+    return { outcome: "failed", code: "no_provider", retryable: false, message: `Spectravo cannot post to "${row.platform}" yet. Nothing was posted.` };
+  }
+  if (row.status !== "active") {
+    return { outcome: "failed", code: "connection_inactive", retryable: false, message: "The account needs to be reconnected. Nothing was posted." };
+  }
+  let credentials;
+  try {
+    credentials = credentialsFromRow(row);
+  } catch {
+    // Wrong/missing ENCRYPTION_KEY or a damaged row. The message says what to check (never the secret).
+    return {
+      outcome: "failed",
+      code: "cannot_decrypt",
+      retryable: false,
+      message: "Spectravo could not unlock the saved Bluesky login (is ENCRYPTION_KEY the one used when you connected?). Reconnect Bluesky. Nothing was posted.",
+    };
+  }
+  const outcome = await provider.publish({
+    credentials,
+    text: c.text,
+    platformKey: c.platformKey,
+    onCredentialsRefreshed: (next) => saveRenewedCredentials(c.connectionId, c.workspaceId, next),
+  });
+  if (outcome.outcome === "failed" && outcome.code === "reconnect_needed") {
+    await markConnectionExpired(c.connectionId, c.workspaceId);
+  }
+  return outcome;
+}
+
+/** Publish one variant. Safe to call twice for the same variant: the second call does nothing. */
+export async function publishVariant(
+  variantId: string,
+  providerFor: (platform: string) => Provider | null = getProvider,
+): Promise<PublishResult> {
+  const c = await claim(variantId, providerFor);
+  if (!c) {
+    console.log(`worker: variant ${variantId} already claimed or not due, skipping`);
+    return "skipped";
+  }
+  let outcome: PublishOutcome;
+  try {
+    outcome = await callProvider(c, providerFor);
+  } catch (err) {
+    // Something unexpected AFTER the claim. We cannot prove nothing was posted, so: unknown.
+    // (Log the message only: never the error object, it might carry request details.)
+    console.error(`worker: unexpected error while publishing ${variantId}: ${(err as Error).message}`);
+    outcome = {
+      outcome: "unknown",
+      code: "internal_error",
+      message: "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.",
+    };
+  }
+  await record(c, outcome);
+  console.log(`worker: variant ${variantId} attempt ${c.attemptNumber} -> ${outcome.outcome}`);
+  return "claimed-and-finished";
+}
+
+// pg-boss hands the handler an ARRAY of jobs. If this throws, pg-boss retries the job;
+// that is safe because publishVariant() only acts on a variant that is still 'scheduled'.
+export async function handlePublish(jobs: Job<PublishJobData>[]) {
+  for (const job of jobs) {
+    await publishVariant(job.data.variantId);
+  }
+}

@@ -100,8 +100,12 @@ export const users = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    // Login method is decided in M2; email is just an identifier for now.
+    // The login name. v1 is single-operator: the first visitor creates the one account
+    // (src/lib/auth.ts). No email is ever sent.
     email: text("email").notNull(),
+    // scrypt hash ("scrypt$N$r$p$salt$hash", see src/lib/auth.ts). Never the password.
+    // Nullable only so adding the column cannot fail on a database that already has rows.
+    passwordHash: text("password_hash"),
     displayName: text("display_name"),
     // IANA timezone name. Used to show and schedule times in the user's own clock.
     timezone: text("timezone").notNull().default("UTC"),
@@ -112,6 +116,31 @@ export const users = pgTable(
     uniqueIndex("users_email_unique").on(t.email),
     // Target for the composite (workspace_id, user_id) foreign keys below.
     unique("users_ws_id_unique").on(t.workspaceId, t.id),
+  ],
+);
+
+// ---- login sessions (M2) ----------------------------------------------------
+
+// One row per signed-in browser. The cookie holds a random token; only its SHA-256
+// is stored here, so a copy of the database cannot be used to sign in.
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "sessions_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -301,6 +330,11 @@ export const publishAttempts = pgTable(
     // Never store tokens or raw request headers here.
     errorCode: text("error_code"),
     errorMessage: text("error_message"),
+    // The id WE chose for the post BEFORE calling the platform (Bluesky: the record
+    // key, a TID). It is committed together with the 'started' row, so after a
+    // timeout or a crash we can ask the platform "does record <key> exist?" and get an
+    // exact answer instead of guessing from the text and the time (review finding A7).
+    platformKey: text("platform_key"),
     externalPostId: text("external_post_id"),
     externalUrl: text("external_url"),
     createdAt: createdAt(),
