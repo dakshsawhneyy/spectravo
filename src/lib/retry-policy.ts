@@ -14,9 +14,9 @@
 // `refresh_*` token-renewal family, and an `unknown` that the resolver proved absent.
 // MAX_ATTEMPTS = 1 turns every automatic retry off.
 //
-// Hard rule for the third case: the retry REUSES the previous attempt's platform key (see
-// `reuseKeyFrom`), so an original request that lands late and the retry collide on the same
-// record key instead of making two posts.
+// Hard rule: every later attempt REUSES the platform key of the attempt before it, i.e. the
+// first attempt's key (see `reuseKeyFrom`), so an original request that lands late and any
+// retry collide on the same record key instead of making two posts.
 
 /** Total tries per variant, the first one included. */
 export const MAX_ATTEMPTS = 4;
@@ -36,15 +36,24 @@ export const RESOLVED_ABSENT_CODE = "not_found_after_unknown";
 /**
  * Which platform key should the next attempt send? `null` = choose a fresh one.
  *
- * Only after a resolver-proven "absent": the first request may still be in flight on the platform's
- * side (or stuck in a queue) and land late. If the retry used a NEW key, both would be posted. With
- * the SAME key one of them loses (the platform refuses a duplicate record key), the loser becomes
- * `unknown`, and the resolver then finds the one record that exists.
+ * The key is STICKY: every later attempt for a post sends the key the first attempt chose
+ * (decisions.md "N2 AMENDED"). Each attempt copies the key of the one before it, so the chain
+ * holds across any failure in between.
  *
- * After a 429 / renewal failure the platform answered in full and refused, so nothing is in flight
- * and a fresh key is fine.
+ * Why: an attempt that looked lost (timeout, then "proven absent") may still be in flight on the
+ * platform's side (or stuck in a queue) and land late. If a retry used a NEW key, both would be
+ * posted. With the SAME key one of them loses (the platform refuses a duplicate record key), the
+ * loser becomes `unknown`, and the resolver then finds the one record that exists.
+ *
+ * It must hold even when a 429 / renewal failure sits between the "proven absent" attempt and the
+ * next one: that attempt got a full answer, but the ORIGINAL request is still unaccounted for.
+ * (A key whose attempt was refused outright is harmless to send again: nothing is stored under it.)
+ *
+ * Side effect, benign: the record key is a TID (a timestamp), so after a long 429 chain it can be
+ * up to ~21 minutes older than the post it creates (1 + 5 + 15 minutes of backoff).
+ *
+ * Only a previous attempt that never saved a key (none, or a platform without keys) yields `null`.
  */
-export function reuseKeyFrom(previous: { errorCode: string | null; platformKey: string | null } | undefined): string | null {
-  if (previous && previous.errorCode === RESOLVED_ABSENT_CODE && previous.platformKey) return previous.platformKey;
-  return null;
+export function reuseKeyFrom(previous: { platformKey: string | null } | undefined): string | null {
+  return previous?.platformKey ? previous.platformKey : null;
 }

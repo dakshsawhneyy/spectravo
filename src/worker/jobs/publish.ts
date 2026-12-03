@@ -76,18 +76,16 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
     ]);
     const provider = providerFor(conn.rows[0]?.platform ?? "");
 
-    // The previous attempt (if any) decides two things: the attempt number, and whether this
-    // attempt must send the SAME platform key (a retry after the resolver proved "absent":
-    // reuseKeyFrom in retry-policy.ts, decisions.md "N2 AMENDED").
+    // The previous attempt (if any) decides two things: the attempt number, and the platform key.
+    // The key is sticky per post: every attempt re-sends the key of the one before it (reuseKeyFrom
+    // in retry-policy.ts, decisions.md "N2 AMENDED"), whatever that attempt's failure was.
     const prev = await client.query(
-      `select attempt_number, error_code, platform_key from publish_attempts
+      `select attempt_number, platform_key from publish_attempts
         where post_variant_id = $1 order by attempt_number desc limit 1`,
       [variantId],
     );
     const attemptNumber = prev.rowCount === 0 ? 1 : Number(prev.rows[0].attempt_number) + 1;
-    const reused = provider
-      ? reuseKeyFrom(prev.rows[0] && { errorCode: prev.rows[0].error_code, platformKey: prev.rows[0].platform_key })
-      : null;
+    const reused = provider ? reuseKeyFrom(prev.rows[0] && { platformKey: prev.rows[0].platform_key }) : null;
     const platformKey = provider ? (reused ?? provider.newPlatformKey()) : null;
 
     const a = await client.query(

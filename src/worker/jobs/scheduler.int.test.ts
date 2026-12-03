@@ -85,7 +85,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
   });
 
   describe("retry with backoff: only after a PROVEN not-posted failure", () => {
-    it("429 -> retried after the backoff (not before), as a NEW attempt with a new key; the user's scheduled time is untouched", async () => {
+    it("429 -> retried after the backoff (not before), as a NEW attempt with the SAME key (sticky per post); the user's scheduled time is untouched", async () => {
       const { variantId } = await p.scheduled("rate limited once", -1000);
       const scheduledAt = new Date((await p.variant(variantId)).scheduled_at).getTime();
       failNext(rateLimited);
@@ -113,7 +113,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect(attempts).toHaveLength(2);
       [a1] = attempts;
       expect(attempts[1].idempotency_key).toBe(`${variantId}:2`);
-      expect(attempts[1].platform_key).not.toBe(a1.platform_key);
+      expect(attempts[1].platform_key).toBe(a1.platform_key);
       expect(attempts[1].status).toBe("succeeded");
       expect(p.createRecordCount() - before).toBe(1); // the retry; the first one was refused by the platform
     });
@@ -304,16 +304,70 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       expect(p.createRecordCount() - before).toBe(2); // the dropped original + the one retry; nothing else was sent
     });
 
-    it("after a 429 the platform refused in full, so the retry gets a FRESH key (only 'proven absent' reuses one)", async () => {
-      const { variantId } = await p.scheduled("fresh key after 429", -1000);
+    it("F13: the key is STICKY: a retry after a 429 sends the same key as the attempt before it", async () => {
+      const { variantId } = await p.scheduled("same key after 429", -1000);
       failNext(rateLimited);
       await p.publish.publishVariant(variantId);
       failNext("ok");
       await p.setRetryDue(variantId, -1000);
       await p.sweep.sweepDue();
       const [a1, a2] = await p.attempts(variantId);
-      expect(a2.platform_key).not.toBe(a1.platform_key);
+      expect(a1).toMatchObject({ status: "failed", error_code: "rate_limited" });
+      expect(a2.platform_key).toBe(a1.platform_key);
       expect(a2.status).toBe("succeeded");
+      expect(a2.external_post_id).toContain(a1.platform_key);
+    });
+
+    it("SK-1 (F3/F13): absent -> the retry is dropped too -> absent -> attempt 3 still sends the ORIGINAL key, one post", async () => {
+      const text = "sk1 twice dropped";
+      const { variantId } = await p.scheduled(text, -1000);
+      failNext("drop");
+      await p.publish.publishVariant(variantId);
+      await p.resolve.resolveUnknownAttempts(undefined, p.resolve.NOT_FOUND_GRACE_MS + 1000);
+      await p.setRetryDue(variantId, -1000);
+      failNext("drop");
+      await p.sweep.sweepDue();
+      await p.resolve.resolveUnknownAttempts(undefined, p.resolve.NOT_FOUND_GRACE_MS + 1000);
+      await p.setRetryDue(variantId, -1000);
+      failNext("ok");
+      await p.sweep.sweepDue();
+      const a = await p.attempts(variantId);
+      expect(a.map((x) => [x.status, x.error_code])).toEqual([
+        ["failed", "not_found_after_unknown"],
+        ["failed", "not_found_after_unknown"],
+        ["succeeded", null],
+      ]);
+      expect(a[1].platform_key).toBe(a[0].platform_key);
+      expect(a[2].platform_key).toBe(a[0].platform_key);
+      expect([...p.fake.records.values()].filter((t) => t === text)).toHaveLength(1);
+    });
+
+    it("SK-2 (F13): absent -> the retry gets a 429 -> attempt 3 -> the ORIGINAL lands late: still exactly ONE post (the key survives the in-between 429)", async () => {
+      const text = "sk2 absent then 429";
+      const { variantId } = await p.scheduled(text, -1000);
+      failNext("drop");
+      await p.publish.publishVariant(variantId);
+      const [a1] = await p.attempts(variantId);
+      await p.resolve.resolveUnknownAttempts(undefined, p.resolve.NOT_FOUND_GRACE_MS + 1000);
+      expect((await p.attempts(variantId))[0].error_code).toBe("not_found_after_unknown");
+      // attempt 2 (same key as a1) is refused with 429: nothing is stored under that key
+      await p.setRetryDue(variantId, -1000);
+      failNext(rateLimited);
+      await p.sweep.sweepDue();
+      expect((await p.attempts(variantId))[1]).toMatchObject({ status: "failed", error_code: "rate_limited" });
+      // attempt 3
+      await p.setRetryDue(variantId, -1000);
+      failNext("ok");
+      await p.sweep.sweepDue();
+      // the ORIGINAL request (attempt 1, key a1) finally lands on the platform
+      if (!p.fake.records.has(a1.platform_key)) p.fake.records.set(a1.platform_key, text);
+      await p.resolve.resolveUnknownAttempts(undefined, p.resolve.NOT_FOUND_GRACE_MS + 1000);
+      const a = await p.attempts(variantId);
+      expect(a).toHaveLength(3);
+      expect([...p.fake.records.values()].filter((t) => t === text)).toHaveLength(1); // the whole point: one post
+      expect(a[1].platform_key).toBe(a1.platform_key);
+      expect(a[2].platform_key).toBe(a1.platform_key);
+      expect((await p.variant(variantId)).status).toBe("published");
     });
 
     it("F8: the grace period is judged by the DATABASE clock: a worker whose own clock runs 1 hour fast does not shorten it", async () => {
