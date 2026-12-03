@@ -43,8 +43,13 @@ worker publishes it. Things worth knowing:
 - **It only goes out late by a little.** If the worker was off at the scheduled time, it still posts up to 15 minutes late
   (`MISSED_GRACE_MINUTES`). After that it does **not** post a stale post: it is marked *Missed*, you are told, and you
   choose "Post it now" or a new time.
-- **Failures that are safe to retry are retried** (rate limit: after 1, 5 and 15 minutes, 4 tries in all). An answer that
-  Spectravo can't be sure about (a timeout, a server error) is never re-sent: it asks Bluesky whether the post exists first.
+- **Only failures that are proven "not posted" are retried**, after 1, 5 and 15 minutes (4 tries in all). Exactly three
+  cases: Bluesky says "slow down" (429); Spectravo could not renew the Bluesky login right now (`refresh_*`); or an
+  answer Spectravo couldn't be sure about (a timeout, a server error, a broken connection) and Bluesky still has **no
+  record** of the post after 2 minutes. That last one is the only "unsure" case that is re-sent, and it is re-sent with
+  the **same** post ID, so if the first request turns up late, Bluesky refuses the duplicate and Spectravo finds the one
+  post. If Bluesky does have the post, it is just marked live and never re-sent. Bad content and rejected logins are
+  never retried.
 - **Alerts.** Set one (or both) in `.env`, then restart the worker. They are secrets: they stay in `.env`, never in the
   database, and are never printed.
 
