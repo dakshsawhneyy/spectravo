@@ -64,7 +64,15 @@ export function readAlertConfig(env: Record<string, string | undefined> = proces
     }
   }
 
-  const appBase = acceptableUrl(env.APP_BASE_URL?.trim() ?? "") ? env.APP_BASE_URL!.trim() : "http://localhost:3000";
+  const appBaseRaw = env.APP_BASE_URL?.trim() ?? "";
+  let appBase = "http://localhost:3000";
+  if (appBaseRaw) {
+    if (acceptableUrl(appBaseRaw)) appBase = appBaseRaw;
+    else {
+      // e.g. a VPS reached over plain http: the links in alerts would silently point at localhost.
+      warnOnce("app_base_url", "APP_BASE_URL is set but is not an https URL (plain http is only accepted for localhost). Links inside alerts will point to http://localhost:3000 until you fix it.");
+    }
+  }
   return { discordUrl, ntfy, appBaseUrl: appBase.replace(/\/+$/, "") };
 }
 
