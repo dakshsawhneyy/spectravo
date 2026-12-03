@@ -54,6 +54,10 @@ export const VARIANT_STATUSES = [
   "published",
   "failed",
   "paused",
+  // M3: the user cancelled it before it went out / it was due but could not be sent
+  // within the grace window (src/lib/schedule-policy.ts), so it was NOT posted late.
+  "cancelled",
+  "missed",
 ] as const;
 export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 
@@ -250,6 +254,10 @@ export const postVariants = pgTable(
     // When to publish (UTC instant) and the timezone the user picked it in.
     scheduledAt: timestamptz("scheduled_at"),
     scheduledTimezone: text("scheduled_timezone"),
+    // M3 retries: "do not try again before this". Set ONLY while status is 'scheduled'
+    // (CHECK below) and only after an attempt that was PROVEN not posted. It lives next
+    // to scheduled_at (instead of overwriting it) so the user's chosen time is never lost.
+    retryAt: timestamptz("retry_at"),
     publishedAt: timestamptz("published_at"),
     // The platform's id and public link for the live post.
     externalPostId: text("external_post_id"),
@@ -287,6 +295,12 @@ export const postVariants = pgTable(
       "post_variants_scheduled_has_time",
       sql`${t.status} <> 'scheduled' or ${t.scheduledAt} is not null`,
     ),
+    // A retry time only makes sense while the variant is waiting to be sent. Every
+    // transition out of 'scheduled' (claim, cancel, missed) must clear it.
+    check(
+      "post_variants_retry_only_when_scheduled",
+      sql`${t.retryAt} is null or ${t.status} = 'scheduled'`,
+    ),
   ],
 );
 
@@ -308,9 +322,9 @@ export const postVariants = pgTable(
 //     can: ambiguous transport errors become 'unknown', never 'failed'; a retry
 //     is only allowed after a definitely-not-posted failure; claim the variant
 //     with a compare-and-set UPDATE.
-//   * TODO(M2/M3, A4): a sweeper must move 'started' rows older than (provider
-//     timeout + drain) to 'unknown' and resolve them with getStatus(). A 'started'
-//     row from a crashed worker otherwise blocks the variant forever.
+//   * The sweeper that moves 'started' rows older than (provider timeout + drain) to
+//     'unknown' and resolves them with getStatus() is src/worker/jobs/resolve-unknown.ts
+//     (M2/M3). A 'started' row from a crashed worker would otherwise block the variant forever.
 export const publishAttempts = pgTable(
   "publish_attempts",
   {
@@ -361,6 +375,55 @@ export const publishAttempts = pgTable(
       "publish_attempts_succeeded_has_post_id",
       sql`${t.status} <> 'succeeded' or ${t.externalPostId} is not null`,
     ),
+  ],
+);
+
+// ---- alerts outbox (M3) -----------------------------------------------------
+
+export const ALERT_KINDS = ["live", "failed", "missed", "unknown_stuck"] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+export const ALERT_CHANNELS = ["discord", "ntfy"] as const;
+export type AlertChannel = (typeof ALERT_CHANNELS)[number];
+export const ALERT_STATUSES = ["pending", "sent", "gave_up"] as const;
+
+// One row = "tell the user about this, on this channel". It is inserted in the SAME
+// transaction that settles a variant's outcome, so an alert can never be forgotten
+// (the outcome committed => the alert row committed) and sending it never sits in the
+// publish path: a dead Discord only delays the message, it cannot fail or repeat a post.
+// The text is NOT stored: it is built at send time from the variant/attempt rows, so
+// nothing can drift and no secret can be copied in here. `last_error` holds only a
+// sanitized phrase ("HTTP 429", "timed out"), never a URL (a Discord webhook URL IS a secret).
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    postVariantId: uuid("post_variant_id").notNull(),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    // "<kind>:<variant id>:<attempt number>:<channel>": the same event cannot create two rows.
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    status: text("status").notNull().default("pending"),
+    tries: integer("tries").notNull().default(0),
+    // Next time the dispatcher may try. While a send is in flight it is pushed forward
+    // (a lease), so two workers do not send the same alert at the same moment.
+    nextTryAt: timestamptz("next_try_at").notNull().defaultNow(),
+    lastError: text("last_error"),
+    sentAt: timestamptz("sent_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("alerts_due_idx").on(t.status, t.nextTryAt),
+    foreignKey({
+      name: "alerts_variant_fk",
+      columns: [t.workspaceId, t.postVariantId],
+      foreignColumns: [postVariants.workspaceId, postVariants.id],
+    }).onDelete("cascade"),
+    check("alerts_kind_known", oneOf(t.kind, ALERT_KINDS)),
+    check("alerts_channel_known", oneOf(t.channel, ALERT_CHANNELS)),
+    check("alerts_status_known", oneOf(t.status, ALERT_STATUSES)),
   ],
 );
 

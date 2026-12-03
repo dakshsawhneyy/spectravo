@@ -170,6 +170,48 @@ try {
     await insPost(wsB, userB, reqId);
   });
 
+  console.log("--- scheduling and alerts (M3) ---");
+  const freshPostA = () => insPost(wsA, userA);
+  const variantWith = async (status, retryAt) =>
+    one(
+      `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, retry_at)
+       values ($1, $2, $3, 'hi', $4, now(), $5) returning id`,
+      [wsA, await freshPostA(), connAx, status, retryAt],
+    ).then((r) => r.id);
+  for (const s of ["cancelled", "missed"]) {
+    await mustWork(`variant status '${s}' is accepted`, async () => { await variantWith(s, null); });
+  }
+  await mustWork("a 'scheduled' variant may carry retry_at", async () => { await variantWith("scheduled", new Date(Date.now() + 60000)); });
+  for (const s of ["publishing", "failed", "cancelled", "missed", "published"]) {
+    await mustFail(`retry_at on a '${s}' variant is refused`, `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, retry_at) values ($1, $2, $3, 'hi', $4, now(), now())`, [wsA, await freshPostA(), connAx, s], { code: "23514", constraint: "post_variants_retry_only_when_scheduled" });
+  }
+  const insAlert = (ws, variant, kind, channel, key, status = "pending") =>
+    client.query(
+      `insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key, status) values ($1, $2, $3, $4, $5, $6)`,
+      [ws, variant, kind, channel, key, status],
+    );
+  await mustWork("an alert row is accepted", async () => { await insAlert(wsA, variantA, "live", "discord", `live:${variantA}:1:discord`); });
+  await mustFail("alert with a made-up kind", `insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key) values ($1, $2, 'bogus', 'discord', 'k1')`, [wsA, variantA], { code: "23514", constraint: "alerts_kind_known" });
+  await mustFail("alert with a made-up channel", `insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key) values ($1, $2, 'live', 'carrier-pigeon', 'k2')`, [wsA, variantA], { code: "23514", constraint: "alerts_channel_known" });
+  await mustFail("alert with a made-up status", `insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key, status) values ($1, $2, 'live', 'discord', 'k3', 'bogus')`, [wsA, variantA], { code: "23514", constraint: "alerts_status_known" });
+  await isolated(async () => {
+    await insAlert(wsA, variantA, "failed", "ntfy", "same-key");
+    try {
+      await insAlert(wsA, variantA, "failed", "ntfy", "same-key");
+      report(false, "the same alert event twice (same dedupe_key)", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "alerts_dedupe_key_unique", "the same alert event twice (same dedupe_key) is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustFail("alert in workspace A pointing at a variant of workspace B", `insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key) values ($1, $2, 'live', 'discord', 'k4')`, [wsA, variantB], { code: "23503", constraint: "alerts_variant_fk" });
+  await mustWork("deleting a variant deletes its alerts (CASCADE)", async () => {
+    const v = await variantWith("scheduled", null);
+    await insAlert(wsA, v, "missed", "discord", `missed:${v}:0:discord`);
+    await client.query("delete from post_variants where id = $1", [v]);
+    const r = await one("select count(*)::int as n from alerts where post_variant_id = $1", [v]);
+    if (r.n !== 0) throw new Error("alert rows survived");
+  });
+
   console.log("--- deleting things (F2) ---");
   await mustFail("delete a user who still owns a connection (RESTRICT)", `delete from users where id = $1`, [userA], { code: "23503", constraint: "connections_user_fk" });
   await mustFail("delete a connection that still has variants (RESTRICT)", `delete from connections where id = $1`, [connAx], { code: "23503", constraint: "post_variants_connection_fk" });
