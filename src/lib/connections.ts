@@ -13,7 +13,18 @@ import type { Credentials } from "@/providers/types";
 const ctxAccess = (id: string) => `connection:${id}:access`;
 const ctxRefresh = (id: string) => `connection:${id}:refresh`;
 
-/** Connect (or reconnect) an account. Returns the connection id. */
+/**
+ * Connect (or reconnect) an account. Returns the connection id.
+ *
+ * Race-safety (review finding M-2): each token is encrypted bound to the row id, so the
+ * id we encrypt for MUST be the id the row ends up with. Two simultaneous "Connect"
+ * clicks used to each pick a fresh UUID, and the loser's upsert then wrote ciphertext
+ * bound to ITS uuid into the WINNER's row: a connection that could never be decrypted.
+ * So the whole "look up the id, encrypt, upsert" runs in ONE transaction, serialised per
+ * (workspace, platform, account) by a transaction-level advisory lock. (SELECT ... FOR
+ * UPDATE cannot do this job: when there is no row yet there is nothing to lock.)
+ * The lock is released automatically at commit or rollback.
+ */
 export async function saveConnection(input: {
   workspaceId: string;
   userId: string;
@@ -21,30 +32,48 @@ export async function saveConnection(input: {
   credentials: Credentials;
 }): Promise<string> {
   const { workspaceId, userId, platform, credentials } = input;
-  const pool = getPool();
-  // Connecting the same account again updates the row (unique per workspace+platform+account).
-  const existing = await pool.query(
-    "select id from connections where workspace_id = $1 and platform = $2 and external_account_id = $3",
-    [workspaceId, platform, credentials.accountId],
-  );
-  const id: string = existing.rows[0]?.id ?? randomUUID();
-  const access = encrypt(credentials.accessToken, ctxAccess(id));
-  const refresh = encrypt(credentials.refreshToken, ctxRefresh(id));
-  await pool.query(
-    `insert into connections
-       (id, workspace_id, user_id, platform, external_account_id, account_label,
-        access_token_enc, refresh_token_enc, key_version, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active')
-     on conflict (workspace_id, platform, external_account_id) do update set
-        account_label = excluded.account_label,
-        access_token_enc = excluded.access_token_enc,
-        refresh_token_enc = excluded.refresh_token_enc,
-        key_version = excluded.key_version,
-        status = 'active',
-        updated_at = now()`,
-    [id, workspaceId, userId, platform, credentials.accountId, credentials.accountLabel, access.ciphertext, refresh.ciphertext, access.keyVersion],
-  );
-  return id;
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+      `connection:${workspaceId}:${platform}:${credentials.accountId}`,
+    ]);
+    // Connecting the same account again updates the row (unique per workspace+platform+account).
+    const existing = await client.query(
+      "select id from connections where workspace_id = $1 and platform = $2 and external_account_id = $3",
+      [workspaceId, platform, credentials.accountId],
+    );
+    const id: string = existing.rows[0]?.id ?? randomUUID();
+    const access = encrypt(credentials.accessToken, ctxAccess(id));
+    const refresh = encrypt(credentials.refreshToken, ctxRefresh(id));
+    const saved = await client.query(
+      `insert into connections
+         (id, workspace_id, user_id, platform, external_account_id, account_label,
+          access_token_enc, refresh_token_enc, key_version, status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active')
+       on conflict (workspace_id, platform, external_account_id) do update set
+          account_label = excluded.account_label,
+          access_token_enc = excluded.access_token_enc,
+          refresh_token_enc = excluded.refresh_token_enc,
+          key_version = excluded.key_version,
+          status = 'active',
+          updated_at = now()
+       returning id`,
+      [id, workspaceId, userId, platform, credentials.accountId, credentials.accountLabel, access.ciphertext, refresh.ciphertext, access.keyVersion],
+    );
+    // Belt and braces: if anything ever bypassed the lock and the row has another id, the
+    // ciphertext we just wrote is bound to the wrong id. Roll back instead of saving it.
+    if (saved.rows[0]?.id !== id) {
+      throw new Error("connection id changed while saving; nothing was saved. Try connecting again.");
+    }
+    await client.query("commit");
+    return id;
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 // access and refresh are encrypted in one call each but share ONE key_version column,
