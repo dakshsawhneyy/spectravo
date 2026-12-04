@@ -19,9 +19,9 @@ export function Features() {
             <article key={c.title} className="relative flex flex-col overflow-hidden rounded-[28px] bg-surface p-6 shadow-[var(--sh-card)] sm:p-8">
               <h3 className="max-w-[18ch] text-[22px] font-[560] leading-tight tracking-[-0.03em]">{c.title}</h3>
               <p className="mt-2 max-w-[30rem] text-[15px] leading-relaxed text-muted">{c.body}</p>
-              <div className="relative mt-8 pr-16 sm:pr-24">
+              <div className="relative mt-8 pb-16 sm:pb-0 sm:pr-24">
                 <Shot name={c.shot} alt={c.alt} crop className="shadow-[0_0_0_1px_var(--line),0_18px_40px_-24px_#00000059]" />
-                <Art name={c.art} label={c.artLabel} className="absolute -bottom-6 -right-4 size-[130px] sm:size-[160px]" />
+                <Art name={c.art} label={c.artLabel} className="absolute -bottom-6 -right-3 size-[104px] sm:-right-4 sm:size-[160px]" />
               </div>
             </article>
           ))}

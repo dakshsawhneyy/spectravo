@@ -94,8 +94,12 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-h1, h2, h3 { text-wrap: balance; letter-spacing: -0.04em; font-weight: 560; }
-p, li { text-wrap: pretty; }
+/* Only the *style* longhands, inside @layer base: the `text-wrap` shorthand also resets text-wrap-mode, and an
+   unlayered rule beats every Tailwind utility, which silently broke whitespace-nowrap / truncate on p and li. */
+@layer base {
+  h1, h2, h3 { text-wrap-style: balance; letter-spacing: -0.04em; font-weight: 560; }
+  p, li { text-wrap-style: pretty; }
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: var(--accent-soft); }
 

@@ -22,7 +22,7 @@ function Step({ n, title, body, art, artLabel, children, flip = false }: { n: st
       </div>
       <div className="relative">
         {children}
-        <Art name={art} label={artLabel} flip={flip} className={`absolute -bottom-10 size-[150px] sm:size-[190px] ${flip ? "-left-6 sm:-left-12" : "-right-4 sm:-right-10"}`} />
+        <Art name={art} label={artLabel} flip={flip} className={`-mt-8 ml-auto size-[120px] sm:absolute sm:-bottom-10 sm:mt-0 sm:size-[190px] ${flip ? "sm:-left-12" : "sm:-right-10"}`} />
       </div>
     </li>
   );
@@ -35,9 +35,9 @@ export function Steps() {
         <h2 className="h2 max-w-[18ch]">Three steps from install to your first post going out.</h2>
         <ol className="mt-16 grid gap-28 sm:gap-32">
           <Step n="1" title="Install it" body="One line in your terminal. It checks Docker, makes your encryption key, starts everything and tells you when it's ready." art="install" artLabel="at a laptop, typing">
-            <div className="overflow-hidden rounded-[18px] bg-[var(--code-bg)] p-5 pr-24 font-mono sm:pr-36 text-[12.5px] leading-[1.9] text-[var(--code-fg)] shadow-[0_24px_50px_-28px_#000000a0] sm:p-6 sm:text-[13px]">
+            <div className="overflow-hidden rounded-[18px] bg-[var(--code-bg)] p-5 font-mono sm:pr-36 text-[12.5px] leading-[1.9] text-[var(--code-fg)] shadow-[0_24px_50px_-28px_#000000a0] sm:p-6 sm:text-[13px]">
               {INSTALL_OUT.map(([p, t], i) => (
-                <p key={i} className={i === 0 ? "mb-2 break-all" : "truncate"}>
+                <p key={i} className={i === 0 ? "mb-2 break-all" : "overflow-hidden text-ellipsis whitespace-nowrap"}>
                   <span className={p === "✓" ? "text-[#5fd39a]" : p === "$" ? "select-none text-[#5fd39a]" : "text-white/40"}>{p} </span>
                   <span className={i === 0 ? "" : p === "✓" ? "text-white" : "text-white/70"}>{t}</span>
                 </p>
