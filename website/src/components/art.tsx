@@ -4,8 +4,12 @@ import { art } from "~/lib/assets";
 export function Art({ name, label, className = "", priority = false, flip = false }: { name: string; label: string; className?: string; priority?: boolean; flip?: boolean }) {
   const src = art(name);
   if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" aria-hidden className={`select-none object-contain drop-shadow-[0_18px_22px_#00000026] ${flip ? "-scale-x-100" : ""} ${className}`} loading={priority ? "eager" : "lazy"} decoding="async" draggable={false} />;
+    return (
+      <span aria-hidden className={`grounded ${className}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="" className={`relative h-full w-full select-none object-contain object-bottom ${flip ? "-scale-x-100" : ""}`} loading={priority ? "eager" : "lazy"} decoding="async" draggable={false} />
+      </span>
+    );
   }
   return (
     <div aria-hidden className={`pointer-events-none grid place-items-center rounded-[28px] border-2 border-dashed border-accent/40 p-4 text-center ${className}`}>

@@ -226,6 +226,16 @@ p, li { text-wrap: pretty; }
   [data-motion="ok"] .crew-row { bottom: auto; top: min(calc(100svh - 21vw - 24px), 560px); translate: none; }
 }
 
+/* buddies stand on the page: a soft contact shadow under their feet + a gentle light wrap */
+/* in @layer components so Tailwind's absolute/relative utilities on the same element still win */
+@layer components { .grounded { display: block; position: relative; } }
+.grounded::before {
+  content: ""; position: absolute; left: 50%; bottom: 1%; width: 62%; height: 9%; translate: -50% 40%;
+  background: radial-gradient(closest-side, #0000003d, #0000001a 55%, transparent); border-radius: 50%; filter: blur(2px);
+}
+[data-theme="dark"] .grounded::before { background: radial-gradient(closest-side, #000000a6, #00000040 55%, transparent); }
+.grounded img { filter: drop-shadow(0 10px 14px #00000022) drop-shadow(0 2px 2px #00000014); }
+
 /* colour-cycling bot */
 .bot-in { animation: bot-in .75s cubic-bezier(.3,1.45,.55,1) both; }
 .bot-out { animation: bot-out .45s cubic-bezier(.5,0,.75,0) both; }

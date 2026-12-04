@@ -48,7 +48,7 @@ export type FaceMap = Partial<Record<CritterKind, string | null>>;
 function Face({ kind, id, faces, className }: { kind: CritterKind; id: string; faces: FaceMap; className: string }) {
   const src = faces[kind];
   // eslint-disable-next-line @next/next/no-img-element
-  if (src) return <img src={src} alt="" draggable={false} className={`${className} select-none object-contain ${kind === "retrying" ? "-scale-x-100 hue-rotate-[40deg]" : ""}`} />;
+  if (src) return <img src={src} alt="" draggable={false} className={`${className} select-none object-contain`} />;
   return <Critter kind={kind} id={id} className={className} />;
 }
 

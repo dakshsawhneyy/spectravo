@@ -16,11 +16,11 @@ function find(dir: string, name: string): string | null {
 /** Character art from public/art (see C:\\spectravo\\website_assets\\ART-PROMPTS.md). */
 // Until each scene has its own pose, use the bot from Daksh's set whose pose fits best.
 // The five "buddies" (Daksh's Gemini set): teal = new post (party hat), lavender = scheduled (nightcap),
-// yellow = not sure yet ("?"), green = live (stars), red = failed (plaster + note).
+// blue = retrying (sweatband), yellow = not sure yet ("?"), green = live (stars), red = failed (plaster + note).
 const SCENE_BOT: Record<string, string> = {
   "hero-wave": "buddy-post",
   install: "buddy-post",
-  connect: "buddy-unsure",
+  connect: "buddy-retrying",
   calendar: "buddy-scheduled",
   phone: "buddy-live",
   clock: "buddy-scheduled",
@@ -34,6 +34,7 @@ export const art = (name: string) => find("art", name) ?? (SCENE_BOT[name] ? fin
 export const BOT_SET = [
   { name: "post", color: "#1fd1c1" },
   { name: "scheduled", color: "#b49cf0" },
+  { name: "retrying", color: "#2f62e6" },
   { name: "unsure", color: "#ffd02e" },
   { name: "live", color: "#3fd24a" },
   { name: "failed", color: "#ff4b3e" },
@@ -47,7 +48,4 @@ export const shot = (name: string) => find("shots", name);
 
 export const FACE_KINDS = ["post", "scheduled", "retrying", "unsure", "live", "failed"] as const;
 export type FaceKind = (typeof FACE_KINDS)[number];
-// The buddies set has 5 characters; "retrying" borrows the teal one until it gets its own.
-const FACE_ALIAS: Partial<Record<FaceKind, FaceKind>> = { retrying: "post" };
-export const faces = () =>
-  Object.fromEntries(FACE_KINDS.map((k) => [k, find("art", `face-${k}`) ?? (FACE_ALIAS[k] ? find("art", `face-${FACE_ALIAS[k]}`) : null)])) as Record<FaceKind, string | null>;
+export const faces = () => Object.fromEntries(FACE_KINDS.map((k) => [k, find("art", `face-${k}`)])) as Record<FaceKind, string | null>;
