@@ -1,3 +1,4 @@
+import { Art } from "./art";
 
 type Cell = { t: string; good?: boolean };
 const COLS = ["Spectravo", "Typical hosted scheduler", "Typical self-hosted scheduler"];
@@ -18,7 +19,8 @@ export function Compare() {
         <h2 className="h2 max-w-[22ch]">How it compares.</h2>
         <p className="lead mt-4 max-w-[38rem]">If you&apos;d rather someone else ran it and you&apos;re happy paying monthly, a hosted tool is a fine choice. If you want it free and on your own machine, that&apos;s Spectravo.</p>
 
-        <div className="shell mt-12">
+        <div className="shell relative mt-20">
+          <Art name="buddy-scheduled" label="sleepy buddy" className="absolute -top-[92px] right-8 z-10 size-[110px]" />
           <div className="panel overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-left text-[14.5px]">
               <caption className="sr-only">Spectravo compared with typical hosted and self-hosted schedulers</caption>

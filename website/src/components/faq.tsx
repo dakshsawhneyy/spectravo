@@ -1,3 +1,4 @@
+import { Art } from "./art";
 import { PlusIcon } from "./icons";
 import { MAX_ATTEMPTS } from "~/lib/demo-states";
 
@@ -50,7 +51,10 @@ export function Faq() {
   return (
     <section id="faq" className="scroll-mt-20 py-24 sm:py-28">
       <div className="wrap grid gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
-        <h2 className="h2 lg:sticky lg:top-28 lg:self-start">Questions people ask.</h2>
+        <div className="lg:sticky lg:top-28 lg:self-start">
+          <Art name="buddy-unsure" label="the ? buddy" className="mb-4 size-[130px] -rotate-6" />
+          <h2 className="h2">Questions people ask.</h2>
+        </div>
         <div className="border-t border-line">
           {FAQS.map((f) => (
             <details key={f.q} name="faq" className="faq group border-b border-line">
