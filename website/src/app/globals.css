@@ -226,6 +226,20 @@ p, li { text-wrap: pretty; }
   [data-motion="ok"] .crew-row { bottom: auto; top: min(calc(100svh - 21vw - 24px), 560px); translate: none; }
 }
 
+/* colour-cycling bot */
+.bot-in { animation: bot-in .75s cubic-bezier(.3,1.45,.55,1) both; }
+.bot-out { animation: bot-out .45s cubic-bezier(.5,0,.75,0) both; }
+@keyframes bot-in { from { opacity: 0; transform: scale(.35) rotate(-16deg) translateY(30px); } 60% { opacity: 1; } }
+@keyframes bot-out { to { opacity: 0; transform: scale(.55) rotate(18deg) translateY(-18px); } }
+.bot-burst span {
+  position: absolute; left: 50%; top: 46%; width: 9px; height: 9px; margin: -4.5px; border-radius: 99px;
+  opacity: 0; animation: burst .8s cubic-bezier(.2,.8,.3,1) .12s both;
+}
+@keyframes burst {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-150px) scale(.3); }
+}
+
 .pop-in { animation: pop-in .45s cubic-bezier(.2,1.3,.4,1); }
 @keyframes pop-in { from { opacity: 0; scale: .85; translate: 0 6px; } }
 .state-swap { animation: state-in .22s var(--ease-out); }

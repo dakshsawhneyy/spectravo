@@ -1,4 +1,5 @@
-import { Art } from "./art";
+import { BotCycle } from "./bot-cycle";
+import { bots } from "~/lib/assets";
 import { ArrowRight, GitHubIcon } from "./icons";
 import { REPO_URL } from "~/lib/site";
 
@@ -19,7 +20,7 @@ export function Closing() {
               Star it on GitHub
             </a>
           </div>
-          <Art name="cheer" label="jumping, arms up" className="mx-auto mt-10 size-[220px] sm:size-[280px]" />
+          <BotCycle bots={bots()} className="mx-auto mt-10 size-[240px] sm:size-[300px]" />
         </div>
       </div>
     </section>

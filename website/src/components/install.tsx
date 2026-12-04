@@ -1,4 +1,6 @@
+import { BotCycle } from "./bot-cycle";
 import { CopyButton } from "./copy-button";
+import { bots } from "~/lib/assets";
 import { REPO_URL, repoFile } from "~/lib/site";
 
 const ONE_LINE = "curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh";
@@ -10,6 +12,7 @@ export function Install() {
   return (
     <section id="install" className="scroll-mt-20 py-24 sm:py-32">
       <div className="wrap max-w-[920px] text-center">
+        <BotCycle bots={bots()} interval={2200} className="mx-auto mb-4 size-[150px]" />
         <h2 className="h2">Install it with one line.</h2>
         <p className="lead mx-auto mt-4 max-w-[34rem]">Linux, or Windows through WSL (macOS should work, but isn&apos;t tested yet). You need Docker with Compose 2.24 or newer.</p>
 
