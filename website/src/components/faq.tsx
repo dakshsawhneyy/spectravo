@@ -64,7 +64,7 @@ export function Faq() {
       <div className="wrap max-w-[880px]">
         <div className="flex flex-col items-center text-center">
           <Critter kind="unsure" id="f-uns" className="mb-2 size-[104px] -rotate-6" />
-          <SectionHead eyebrow="FAQ" title={<>Straight answers. <span className="dim">Including &ldquo;not yet&rdquo;.</span></>} />
+          <SectionHead eyebrow="FAQ" title={<>Before you install it. <span className="dim">The questions people ask first.</span></>} />
         </div>
         <dl className="mt-12 divide-y divide-line border-y border-line">
           {FAQS.map((f) => (

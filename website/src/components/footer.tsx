@@ -10,9 +10,6 @@ export function Footer() {
           <p className="mt-4 text-[14px] leading-relaxed text-muted">
             Write once, post everywhere. An open-source social scheduler you run yourself. Built in public by Daksh Sawhney.
           </p>
-          <p className="mt-4">
-            <span className="badge badge-wip">Pre-launch</span>
-          </p>
         </div>
         <div className="grid grid-cols-2 gap-x-14 gap-y-2 text-[14px]">
           <p className="mb-1 font-mono text-[12px] uppercase tracking-wider text-faint">Product</p>

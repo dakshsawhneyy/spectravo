@@ -205,25 +205,25 @@ function Accessory({ kind, g, p }: { kind: CritterKind; g: (n: string) => string
     case "scheduled": // a droopy night cap
       return (
         <g>
-          <path d="M36 44 C40 26 62 16 78 22 C88 26 94 36 96 46 C80 40 54 40 36 44 Z" fill="#fff" />
+          <path d="M36 44 C40 26 62 16 78 22 C88 26 94 36 96 46 C80 40 54 40 36 44 Z" fill="#eef0ff" stroke="#00000022" strokeWidth="1.2" />
           <path d="M78 22 C88 26 94 36 96 46" fill="none" stroke={p.deep} strokeOpacity=".2" strokeWidth="1.5" />
           <path d="M35 44 C54 39 80 39 97 46 L97 50 C80 44 54 43 35 48 Z" fill={p.deep} opacity=".85" />
-          <circle cx="98" cy="49" r="5" fill="#fff" />
+          <circle cx="98" cy="49" r="5" fill="#eef0ff" stroke="#00000022" strokeWidth="1.2" />
           <text x="98" y="28" fontSize="10" fontWeight="700" fill={p.deep} opacity=".55" fontFamily="system-ui">z</text>
         </g>
       );
     case "retrying": // a sweatband
       return (
         <g>
-          <path d="M24 56 Q 60 40 96 56 L 97 63 Q 60 47 23 63 Z" fill="#fff" />
+          <path d="M24 56 Q 60 40 96 56 L 97 63 Q 60 47 23 63 Z" fill="#fff" stroke="#00000022" strokeWidth="1.2" />
           <path d="M25 59.5 Q 60 43.5 95 59.5" fill="none" stroke="#ff7a6e" strokeWidth="2" />
         </g>
       );
     case "unsure": // a little question bubble
       return (
         <g>
-          <circle cx="94" cy="28" r="10" fill="#fff" />
-          <path d="M86 35 L84 41 L90 36 Z" fill="#fff" />
+          <path d="M86 35 L84 41 L90 36 Z" fill="#fff7e0" stroke="#00000022" strokeWidth="1.2" strokeLinejoin="round" />
+          <circle cx="94" cy="28" r="10" fill="#fff7e0" stroke="#00000022" strokeWidth="1.2" />
           <text x="94" y="32.5" textAnchor="middle" fontSize="13" fontWeight="800" fill={p.deep} fontFamily="system-ui">?</text>
         </g>
       );

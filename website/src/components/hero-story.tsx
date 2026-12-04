@@ -10,14 +10,14 @@
 // Reduced motion (or no JS): everything renders static and readable.
 import { useEffect, useRef } from "react";
 import { CREW, Critter, type CritterKind } from "./critter";
-import { ArrowRight, BlueskyIcon, GitHubIcon } from "./icons";
+import { ArrowRight, GitHubIcon } from "./icons";
 import { BUILD_START, REPO_URL } from "~/lib/site";
 import type { DemoState } from "~/lib/demo-states";
 
 
 // The sentence. [kind] marks where that crew member sits.
 const SENTENCE =
-  "You write it once [vo] and Spectravo takes it from there. It waits for your time [scheduled], retries when a platform says slow down [retrying], checks instead of guessing [unsure], tells you when it's live [live] and tells you why when it isn't [failed]";
+  "You write it once [vo] and Spectravo takes it from there. It waits for your time [scheduled], retries when a platform says slow down [retrying], checks instead of guessing [unsure], tells you when it's live [live] and tells you why when it isn't [failed].";
 type Tok = { w: string } | { slot: CritterKind };
 const TOKENS: Tok[] = SENTENCE.split(" ").flatMap((part): Tok[] => {
   const m = part.match(/^\[(\w+)\](.*)$/);
@@ -25,6 +25,15 @@ const TOKENS: Tok[] = SENTENCE.split(" ").flatMap((part): Tok[] => {
   return m[2] ? [{ slot: m[1] as CritterKind }, { w: m[2] }] : [{ slot: m[1] as CritterKind }];
 });
 const N = TOKENS.length;
+// Groups that must stay on one line: "word [critter]," never splits.
+const GROUPS: number[][] = [];
+TOKENS.forEach((t, i) => {
+  const prev = TOKENS[i - 1];
+  const joinSlot = "slot" in t && GROUPS.length > 0;
+  const joinPunct = "w" in t && /^[,.:]/.test(t.w) && prev !== undefined && "slot" in prev;
+  if (joinSlot || joinPunct) GROUPS[GROUPS.length - 1].push(i);
+  else GROUPS.push([i]);
+});
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const map = (v: number, a: number, b: number) => clamp((v - a) / (b - a));
@@ -41,15 +50,15 @@ export function HeroStory({ states }: { states: DemoState[] }) {
     const root = block.current!;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const $ = <T extends Element>(s: string) => Array.from(root.querySelectorAll<T>(s));
-    const runway = root.querySelector<HTMLElement>(".hs-runway")!;
-    const intro = root.querySelector<HTMLElement>(".hs-intro")!;
-    const sentence = root.querySelector<HTMLElement>(".hs-sentence")!;
-    const card = root.querySelector<HTMLElement>(".hs-card")!;
-    const words = $<HTMLElement>(".hs-tok");
-    const rowSlots = $<HTMLElement>(".hs-rowslot");
-    const inSlots = $<HTMLElement>(".hs-inslot");
-    const targets = $<HTMLElement>(".hs-target");
-    const flyers = $<HTMLElement>(".hs-flyer");
+    const runway = root.querySelector<HTMLElement>(".story-track")!;
+    const intro = root.querySelector<HTMLElement>(".story-intro")!;
+    const sentence = root.querySelector<HTMLElement>(".story-words")!;
+    const ctas = root.querySelector<HTMLElement>(".story-ctas")!;
+    const words = $<HTMLElement>(".story-tok");
+    const rowSlots = $<HTMLElement>(".crew-spot");
+    const inSlots = $<HTMLElement>(".story-inslot");
+    const targets = $<HTMLElement>(".crew-target");
+    const flyers = $<HTMLElement>(".crew-flyer");
     const slotTok = CREW.map((k) => TOKENS.findIndex((t) => "slot" in t && t.slot === k));
 
     root.dataset.ready = "1";
@@ -65,19 +74,21 @@ export function HeroStory({ states }: { states: DemoState[] }) {
       const vh = innerHeight;
       const rr = runway.getBoundingClientRect();
       const p = clamp(-rr.top / Math.max(1, rr.height - vh));
-      const q = map(card.getBoundingClientRect().top, vh * 0.92, vh * 0.32); // the drop into the card
+      const q = map(targets[0].getBoundingClientRect().top, vh * 0.95, vh * 0.5); // the drop is keyed to the landing row, so the crew never crosses the card's heading
       const rects = CREW.map((_, k) => [rowSlots[k].getBoundingClientRect(), inSlots[k].getBoundingClientRect(), targets[k].getBoundingClientRect()]);
 
       // 2) WRITE
       if (p !== lastP || q !== lastQ) {
         const io = map(p, 0, 0.1);
         intro.style.opacity = String(1 - io);
-        intro.style.transform = `translateY(${-70 * io}px)`;
-        intro.style.visibility = io >= 1 ? "hidden" : "visible";
+        intro.style.transform = `translateY(${-40 * io}px) scale(${1 - 0.02 * io})`;
+        intro.style.pointerEvents = io >= 1 ? "none" : "";
+        ctas.inert = io >= 1;
         words.forEach((el, i) => {
           const o = map(p, tokStart(i) - 0.05, tokStart(i) + 0.015);
           el.style.opacity = String(o);
-          el.style.transform = o >= 1 ? "none" : `translateY(${10 * (1 - o)}px)`;
+          el.style.transform = o >= 1 ? "none" : `translateY(${14 * (1 - o)}px)`;
+          el.style.filter = o >= 1 ? "" : `blur(${(2 * (1 - o)).toFixed(2)}px)`;
         });
         sentence.style.opacity = String(1 - map(q, 0, 0.35));
         lastP = p;
@@ -102,7 +113,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
 
         const c = cur[k];
         const snap = !c.init || q >= 1 || Math.abs(c.y - y) > vh;
-        const a = snap ? 1 : 0.24;
+        const a = snap ? 1 : 0.12; // softer follow: the crew glides after the scroll instead of snapping to it
         c.x = lerp(c.x, x, a);
         c.y = lerp(c.y, y, a);
         c.s = lerp(c.s, s, a);
@@ -143,22 +154,13 @@ export function HeroStory({ states }: { states: DemoState[] }) {
   const label = Object.fromEntries(states.map((s) => [s.critter, s])) as Record<CritterKind, DemoState | undefined>;
 
   return (
-    <div ref={block} className="hs-block">
-      <section className="hs-runway" aria-label="Spectravo in one sentence">
-        <div className="hs-stage">
-          <div className="hs-intro wrap">
-            <div className="flex flex-wrap justify-center gap-2">
-              <span className="inline-flex h-8 items-center gap-2 rounded-full bg-surface pl-1 pr-3.5 text-[13px] font-medium shadow-[var(--sh-ring)]">
-                <span className="rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-white">Pre-launch</span>
-                Built in public since {BUILD_START}
-              </span>
-              <span className="hidden h-8 items-center gap-2 rounded-full bg-surface pl-1.5 pr-3.5 text-[13px] font-medium shadow-[var(--sh-ring)] sm:inline-flex">
-                <span className="grid size-5 place-items-center rounded-full bg-[#1185fe] text-white">
-                  <BlueskyIcon className="size-3" />
-                </span>
-                Posting to Bluesky today
-              </span>
-            </div>
+    <div ref={block} className="story">
+      <section className="story-track" aria-label="Spectravo in one sentence">
+        <div className="story-pin">
+          <div className="story-intro wrap">
+            <p className="text-[13.5px] font-medium text-muted">
+              <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · posting to Bluesky today
+            </p>
             <h1 className="mt-7 text-[clamp(2.6rem,6.4vw,5.2rem)] font-[560] leading-[1.04] tracking-[-0.055em]">
               Write it once.
               <br />
@@ -168,7 +170,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
               The open-source social scheduler you run yourself. It posts on time, and tells you when it&apos;s live, or the
               reason it isn&apos;t.
             </p>
-            <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <div className="story-ctas mt-8 flex flex-col justify-center gap-3 sm:flex-row">
               <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noopener noreferrer">
                 <GitHubIcon />
                 Star it on GitHub
@@ -180,29 +182,33 @@ export function HeroStory({ states }: { states: DemoState[] }) {
             </div>
           </div>
 
-          <p className="hs-sentence">
-            {TOKENS.map((t, i) => {
-              if ("w" in t) {
-                const tight = /^[,.:]/.test(t.w);
-                return (
-                  <span key={i} className={`hs-tok ${tight ? "-ml-[.25em]" : ""}`}>
-                    {t.w}
-                  </span>
-                );
-              }
-              const idx = CREW.indexOf(t.slot);
-              return (
-                <span key={i} className="hs-tok hs-inslot" data-k={idx}>
-                  <Critter kind={t.slot} id={`in-${t.slot}`} className="hs-static block size-full" />
-                </span>
-              );
-            })}
+          <p className="story-words">
+            {GROUPS.map((g) => (
+              <span key={g[0]} className="story-group">
+                {g.map((i) => {
+                  const t = TOKENS[i];
+                  if ("w" in t) {
+                    const tight = /^[,.:]/.test(t.w);
+                    return (
+                      <span key={i} className={`story-tok ${tight ? "-ml-[.25em]" : ""}`}>
+                        {t.w}
+                      </span>
+                    );
+                  }
+                  return (
+                    <span key={i} className="story-tok story-inslot">
+                      <Critter kind={t.slot} id={`in-${t.slot}`} className="story-static block size-full" />
+                    </span>
+                  );
+                })}
+              </span>
+            ))}
           </p>
 
-          <div className="hs-row" aria-hidden>
+          <div className="crew-row" aria-hidden>
             {CREW.map((k) => (
-              <span key={k} className="hs-rowslot">
-                <Critter kind={k} id={`row-${k}`} className="hs-static block size-full" />
+              <span key={k} className="crew-spot">
+                <Critter kind={k} id={`row-${k}`} className="story-static block size-full" />
               </span>
             ))}
           </div>
@@ -210,16 +216,16 @@ export function HeroStory({ states }: { states: DemoState[] }) {
       </section>
 
       {/* the flyers: what you actually see moving */}
-      <div className="hs-fly" aria-hidden>
+      <div className="crew-flight" aria-hidden>
         {CREW.map((k) => (
-          <div key={k} className="hs-flyer">
+          <div key={k} className="crew-flyer">
             <Critter kind={k} id={`fly-${k}`} className="block size-full" />
           </div>
         ))}
       </div>
 
       {/* landing card */}
-      <section className="hs-card wrap relative z-10" aria-labelledby="crew-title">
+      <section className="crew-card wrap relative z-10" aria-labelledby="crew-title">
         <div className="rounded-[30px] bg-surface px-4 pb-6 pt-8 shadow-[var(--sh-card)] sm:px-8 sm:pb-8 sm:pt-10">
           <div className="text-center">
             <p className="eyebrow">Meet the crew</p>
@@ -239,7 +245,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
                     <b className="block text-[13px]">{name}</b>
                     <span className="text-[12.5px] leading-snug text-[#555b57]">{line}</span>
                   </span>
-                  <span className="hs-target block size-[var(--crew)]">
+                  <span className="crew-target block size-[var(--crew)]">
                     <span className="bob block size-full">
                       <Critter kind={k} id={`t-${k}`} className="block size-full" />
                     </span>

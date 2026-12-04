@@ -22,7 +22,7 @@ function Card({ title, body, status, kind, tall = false, className = "", childre
     <article className={`flex flex-col overflow-hidden rounded-[24px] bg-surface shadow-[var(--sh-card)] ${className}`}>
       <div className={`relative overflow-hidden ${tall ? "min-h-[300px] flex-1" : "h-[210px]"} ${TILE[kind]}`}>
         <Critter kind={kind} id={`bn-${kind}`} className={`absolute -bottom-1 ${tall ? "left-1/2 size-[190px] -translate-x-1/2" : "left-4 size-[128px]"}`} />
-        <div className={tall ? "absolute inset-x-6 top-7 flex justify-center" : "absolute right-4 top-1/2 -translate-y-1/2"}>{children}</div>
+        <div className={tall ? "absolute inset-x-6 bottom-[200px] top-6 flex items-center justify-center" : "absolute right-4 top-1/2 -translate-y-1/2"}>{children}</div>
       </div>
       <div className="px-5 pb-5 pt-4">
         <span className={`text-[11.5px] font-medium ${status === "live" ? "text-accent-text" : "text-warn"}`}>{status === "live" ? "● Works today" : "○ Next up"}</span>
@@ -86,7 +86,10 @@ export function Bento() {
           </Card>
 
           <Card kind="failed" status="live" title="Says why it broke" body="The reason and what to do next, in the app's own words:">
-            <div className={`${chip} w-[150px] border-l-[3px] border-[#e0544a]`}>{REAL_LOGIN_ERROR.split(". ")[0]}.</div>
+            <div className={`${chip} w-[168px] border-l-[3px] border-[#e0544a]`}>
+              {REAL_LOGIN_ERROR.split(". ")[0]}.
+              <span className="mt-1 block text-[11.5px] leading-snug text-[#6b716d]">{REAL_LOGIN_ERROR.split(". ").slice(-1)[0]}</span>
+            </div>
           </Card>
         </div>
       </div>
