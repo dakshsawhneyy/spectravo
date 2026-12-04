@@ -1,0 +1,105 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { BlueskyIcon } from "./icons";
+
+export type DemoState = {
+  key: string;
+  tab: string;
+  tone: string;
+  label: string;
+  detail: string;
+  hasLink: boolean;
+  actions: string[];
+};
+
+const TONE: Record<string, { badge: string; box: string }> = {
+  live: { badge: "badge-live", box: "bg-accent-soft" },
+  failed: { badge: "badge-fail", box: "bg-fail-soft" },
+  missed: { badge: "badge-fail", box: "bg-fail-soft" },
+  unknown: { badge: "badge-wip", box: "bg-warn-soft" },
+  retrying: { badge: "badge-wip", box: "bg-warn-soft" },
+};
+const toneOf = (t: string) => TONE[t] ?? { badge: "badge-idle", box: "bg-subtle" };
+
+export function StatusSwitcher({ states }: { states: DemoState[] }) {
+  const [i, setI] = useState(0);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const s = states[i];
+  const t = toneOf(s.tone);
+
+  function onKey(e: React.KeyboardEvent) {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const n = (i + d + states.length) % states.length;
+    setI(n);
+    tabs.current[n]?.focus();
+  }
+
+  return (
+    <div className="shell">
+      <div className="panel overflow-hidden">
+        <div role="tablist" aria-label="Post states" onKeyDown={onKey} className="flex gap-1 overflow-x-auto border-b border-line p-2 [scrollbar-width:none]">
+          {states.map((st, n) => {
+            const on = n === i;
+            return (
+              <button
+                key={st.key}
+                ref={(el) => {
+                  tabs.current[n] = el;
+                }}
+                role="tab"
+                id={`tab-${st.key}`}
+                aria-selected={on}
+                aria-controls="status-panel"
+                tabIndex={on ? 0 : -1}
+                onClick={() => setI(n)}
+                className={`relative h-9 shrink-0 rounded-full px-3.5 text-[13.5px] font-medium transition-colors ${on ? "bg-fg text-bg" : "text-muted hover:bg-subtle hover:text-fg"}`}
+              >
+                {st.tab}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* A copy of the app's post page layout, made inert: you can look, not click. */}
+        <div id="status-panel" role="tabpanel" aria-labelledby={`tab-${s.key}`} className="p-5 sm:p-7">
+          <div inert className="select-none">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 place-items-center rounded-lg bg-[#1185fe] text-white">
+                <BlueskyIcon className="size-4" />
+              </span>
+              <p className="text-[17px] font-semibold tracking-[-0.02em]">Post to Bluesky (@you.bsky.social)</p>
+            </div>
+            <blockquote className="mt-5 rounded-xl px-4 py-3 text-[14px] leading-relaxed shadow-[var(--sh-ring)]">
+              Shipped scheduling today. Pick a time in your own time zone, and even on the night the clocks change, it posts
+              once. Not twice. Not never.
+            </blockquote>
+
+            <div key={s.key} className={`state-swap mt-4 rounded-xl px-4 py-4 ${t.box}`} aria-live="polite">
+              <div className="flex items-center gap-2">
+                <span className={`badge ${t.badge}`}>{s.label}</span>
+              </div>
+              <p className="mt-3 text-[14.5px] leading-relaxed">{s.detail}</p>
+              {s.hasLink ? <p className="mt-3 text-[14px] font-medium underline underline-offset-4">View it on Bluesky</p> : null}
+            </div>
+
+            <div className="mt-4 flex min-h-9 flex-wrap gap-2">
+              {s.actions.map((a, n) => (
+                <span
+                  key={a}
+                  className={`inline-flex h-9 items-center rounded-lg px-3.5 text-[13.5px] font-medium ${
+                    a.startsWith("Cancel") ? "bg-fail-soft text-fail" : n === 0 ? "bg-fg text-bg" : "shadow-[var(--sh-ring)]"
+                  }`}
+                >
+                  {a}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

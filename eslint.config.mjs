@@ -51,6 +51,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Generated bundles (npm run build:worker). Not our code, so do not lint it.
     "dist/**",
+    // The marketing site is its own app with its own lint config (website/eslint.config.mjs).
+    "website/**",
   ]),
 ]);
 
