@@ -2,18 +2,33 @@
 
 **Free. Light. Honest.** Write once, post to X, LinkedIn and Bluesky. Run it yourself with one command.
 
-> **Status: not usable yet.** Built in public, Day 1 (1 Dec 2026).
-> Right now this repo is a skeleton: a web app, a background worker and a database that start together and
-> talk to each other. You cannot connect an account or publish a post yet.
-> Next up: publishing one post to Bluesky, end to end.
+> **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
+> worker with retries and alerts. The composer (one idea, a version per platform), X and LinkedIn are next.
+> There is no login yet, so run it on your own machine only.
 
 ## Run it
 
-You need Docker with Compose v2.
+You need Docker with Compose 2.24 or newer. That is all: no Node, no manual key step.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh
+```
+
+(Linux, macOS, WSL or git-bash. On native Windows, use WSL or git-bash.) It checks Docker, downloads Spectravo
+into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never printed, never overwritten), starts
+everything, waits until it is healthy, and then tells you to open <http://localhost:3000>. It is safe to run twice.
+**Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
+If port 3000 is busy: `SPECTRAVO_PORT=3001 sh install.sh`.
+
+Prefer to read the script before you run it? It is [`install.sh`](install.sh), about 200 lines of plain shell.
+
+### The manual way
 
 ```bash
 git clone https://github.com/dakshsawhneyy/spectravo.git
 cd spectravo
+cp .env.example .env
+# put a key on the ENCRYPTION_KEY= line of .env:  openssl rand -base64 32   (or: npm run gen-key)
 docker compose up --build
 ```
 
@@ -21,8 +36,6 @@ Then open <http://localhost:3000>, or check `curl http://localhost:3000/api/heal
 You should see `{"ok":true,"db":"up"}`.
 
 The app listens on `127.0.0.1` only, because there is no login yet. Postgres is not exposed outside Docker.
-
-Optional: copy `.env.example` to `.env` to change settings. Before you connect real accounts (a later milestone), run `npm run gen-key` and put the key in `.env`.
 
 Check that web, worker and database really talk to each other (needs `curl`; run it from a Linux/macOS/WSL shell):
 
