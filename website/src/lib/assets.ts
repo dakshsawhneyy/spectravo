@@ -14,7 +14,7 @@ function find(dir: string, name: string): string | null {
 }
 
 /** Character art from public/art (see C:\\spectravo\\website_assets\\ART-PROMPTS.md). */
-export const art = (name: string) => find("art", name);
+export const art = (name: string) => find("art", name) ?? (name.startsWith("face-") ? find("art", "face") : find("art", "character"));
 /** Real app screenshots from public/shots (captured from the app with sample data). */
 export const shot = (name: string) => find("shots", name);
 

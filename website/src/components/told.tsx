@@ -5,7 +5,6 @@ import { Art } from "./art";
 import { CheckIcon } from "./icons";
 import { REAL_LOGIN_ERROR, type DemoState } from "~/lib/demo-states";
 import type { FaceKind } from "~/lib/assets";
-import { Critter, type CritterKind } from "./critter";
 
 const POST = "Shipped scheduling today. Pick a time in your own time zone, and even on the night the clocks change, it posts once.";
 const base = {
@@ -36,7 +35,7 @@ function Notification({ title, body, tone }: { title: string; body: string; tone
       </div>
       <p className="mt-1.5 text-[13px] font-semibold leading-snug">{title}</p>
       {lines.map((l, i) => (
-        <p key={i} className="mt-0.5 line-clamp-2 break-all text-[12px] leading-snug text-[#3d423e] [word-break:break-word]">
+        <p key={i} className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-[#3d423e] [overflow-wrap:anywhere]">
           {l}
         </p>
       ))}
@@ -81,7 +80,7 @@ export function Told({ states, faces }: { states: DemoState[]; faces: Partial<Re
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={src} alt="" className="size-11 shrink-0 object-contain" />
                   ) : (
-                    <Critter kind={s.critter as CritterKind} id={`told-${s.key}`} className="size-11 shrink-0" />
+                    <span className="size-11 shrink-0 rounded-full bg-subtle" />
                   )}
                   <div className="min-w-0">
                     <p className={`text-[14px] font-semibold ${TONE[s.tone] ?? ""}`}>{s.label}</p>

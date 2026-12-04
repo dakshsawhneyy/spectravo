@@ -22,7 +22,7 @@ function Step({ n, title, body, art, artLabel, children, flip = false }: { n: st
       </div>
       <div className="relative">
         {children}
-        <Art name={art} label={artLabel} className={`absolute -bottom-10 size-[150px] sm:size-[190px] ${flip ? "-left-6 sm:-left-12" : "-right-4 sm:-right-10"}`} />
+        <Art name={art} label={artLabel} flip={flip} className={`absolute -bottom-10 size-[150px] sm:size-[190px] ${flip ? "-left-6 sm:-left-12" : "-right-4 sm:-right-10"}`} />
       </div>
     </li>
   );
