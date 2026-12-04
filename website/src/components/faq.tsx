@@ -24,7 +24,7 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
   {
     q: "Is it free?",
     v: "yes",
-    a: "Running it yourself costs $0, and everything that exists today is in the free version. The one outside cost is X: through your own X developer account it charges about $0.015 per post, and $0.20 if the post contains a link (X's price, Dec 2026). Spectravo will show that before an X post is sent. Bluesky and LinkedIn cost nothing to post to.",
+    a: "Running it yourself costs $0, and everything that exists today is in the free version. The one outside cost is X: through your own X developer account it charges about $0.015 per post, and $0.20 if the post contains a link (X's price, Dec 2026). Spectravo will show that before an X post is sent. Bluesky costs nothing to post to. LinkedIn's cost depends on how we connect it, which isn't decided yet.",
   },
   {
     q: "Do I need a server?",

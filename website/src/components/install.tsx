@@ -19,7 +19,7 @@ export function Install() {
         <div>
           <p className="eyebrow">Install</p>
           <h2 className="h2 mt-4">
-            One command. <span className="dim">Then open localhost.</span>
+            Three commands. <span className="dim">Then open localhost.</span>
           </h2>
           <ul className="mt-8 grid gap-5">
             {POINTS.map((p) => (

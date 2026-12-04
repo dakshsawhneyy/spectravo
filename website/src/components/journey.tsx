@@ -6,7 +6,7 @@ type Entry = { when: string; title: string; body: string; link?: { label: string
 // Dated entries are real (git history + the verified first post). Undated ones are the plan, in order.
 const LOG: Entry[] = [
   { when: "1 Dec 2026", title: "Day 1: the plan, in public", body: "First commit: the licence (AGPL-3.0), the stack, and the promise: free, light, honest.", done: true },
-  { when: "2 Dec 2026", title: "It runs with one command", body: "App, worker and database start together. Every change is checked on a fresh machine before it lands.", done: true },
+  { when: "2 Dec 2026", title: "It runs with Docker Compose", body: "App, worker and database start together. Every change is checked on a fresh machine before it lands.", done: true },
   {
     when: "3 Dec 2026",
     title: "First real post, sent by Spectravo",
@@ -27,7 +27,7 @@ export function Journey() {
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHead align="left" eyebrow="Build log" title={<>What&apos;s shipped. <span className="dim">What&apos;s next.</span></>} />
           <p className="lead mt-5">
-            Every step gets shipped, tested, and posted about on X and LinkedIn: what worked, what broke, what I got wrong. No user counts or star
+            Every step gets shipped, tested, and posted about on X: what worked, what broke, what I got wrong. No user counts or star
             counts here until they&apos;re real.
           </p>
           <div className="mt-7 flex flex-wrap gap-2.5">

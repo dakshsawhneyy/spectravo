@@ -176,7 +176,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
                 Star it on GitHub
               </a>
               <a className="btn btn-ghost" href="#install">
-                Run it in one command
+                Install it
                 <ArrowRight />
               </a>
             </div>
