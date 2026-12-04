@@ -1,6 +1,6 @@
 import { Critter, type CritterKind } from "./critter";
 import { ArrowRight, GitHubIcon } from "./icons";
-import { BLUESKY_PROFILE, REPO_URL } from "~/lib/site";
+import { REPO_URL } from "~/lib/site";
 
 const LINEUP: CritterKind[] = ["scheduled", "retrying", "vo", "live", "unsure", "failed"];
 
@@ -14,7 +14,7 @@ export function Closing() {
             <h2 className="mx-auto max-w-[16ch] text-[clamp(2.4rem,6.4vw,5rem)] font-[560] leading-[1.02] tracking-[-0.055em]">
               Write it once. <span className="text-white/45">The crew does the rest.</span>
             </h2>
-            <p className="mx-auto mt-6 max-w-xl text-[17px] leading-relaxed text-white/65">
+            <p className="mx-auto mt-6 max-w-xl text-[17px] leading-relaxed text-white/80">
               It&apos;s early and built in the open. A star on GitHub is the simplest way to say &ldquo;I want this&rdquo;, and it
               tells me what to build next.
             </p>
@@ -23,8 +23,8 @@ export function Closing() {
                 <GitHubIcon />
                 Star it on GitHub
               </a>
-              <a className="btn bg-white/[0.07] text-white shadow-[inset_0_0_0_1px_#ffffff2e] hover:bg-white/[0.12]" href={BLUESKY_PROFILE} target="_blank" rel="noopener noreferrer">
-                Follow the build on Bluesky
+              <a className="btn bg-white/[0.07] text-white shadow-[inset_0_0_0_1px_#ffffff2e] hover:bg-white/[0.12]" href="#journey">
+                Read the build log
                 <ArrowRight />
               </a>
             </div>

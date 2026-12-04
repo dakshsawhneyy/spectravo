@@ -51,7 +51,7 @@ export function CrewStage({ states }: { states: DemoState[] }) {
           </div>
 
           <div className="rounded-[20px] bg-accent px-5 py-4 text-center text-[14.5px] font-medium sm:text-[15px]">
-            Never silent: if Spectravo isn&apos;t sure a post went out, it says so and checks, instead of sending it twice.
+            Not sure isn&apos;t the same as failed: when Spectravo can&apos;t tell if a post went out, it says so and checks before trying again.
           </div>
         </div>
       </div>

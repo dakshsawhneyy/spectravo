@@ -20,10 +20,11 @@ export function StatusSwitcher({ states }: { states: DemoState[] }) {
   const t = toneOf(s.tone);
 
   function onKey(e: React.KeyboardEvent) {
-    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!d) return;
+    const last = states.length - 1;
+    const n =
+      e.key === "ArrowRight" ? (i + 1) % states.length : e.key === "ArrowLeft" ? (i + last) % states.length : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    if (n < 0) return;
     e.preventDefault();
-    const n = (i + d + states.length) % states.length;
     setI(n);
     tabs.current[n]?.focus();
   }
@@ -61,8 +62,8 @@ export function StatusSwitcher({ states }: { states: DemoState[] }) {
           </div>
 
           {/* A copy of the app's post page, made inert: you can look, not click. */}
-          <div id="status-panel" role="tabpanel" aria-labelledby={`tab-${s.key}`} className="p-5 sm:p-7">
-            <div inert className="select-none">
+          <div id="status-panel" role="tabpanel" tabIndex={0} aria-labelledby={`tab-${s.key}`} className="p-5 sm:p-7">
+            <div>
               <div className="flex items-center gap-2.5">
                 <span className="grid size-8 place-items-center rounded-lg bg-[#1185fe] text-white">
                   <BlueskyIcon className="size-4" />
@@ -80,7 +81,8 @@ export function StatusSwitcher({ states }: { states: DemoState[] }) {
                 {s.hasLink ? <p className="mt-3 text-[14px] font-medium underline underline-offset-4">View it on Bluesky</p> : null}
               </div>
 
-              <div className="mt-4 flex min-h-9 flex-wrap gap-2">
+              <p className="sr-only">{s.actions.length ? `The post page offers: ${s.actions.join(", ")}.` : ""}</p>
+              <div inert aria-hidden className="mt-4 flex min-h-9 select-none flex-wrap gap-2">
                 {s.actions.map((a, n) => (
                   <span
                     key={a}

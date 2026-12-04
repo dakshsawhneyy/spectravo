@@ -74,7 +74,7 @@ export function Bento() {
           </Card>
 
           {/* 2. schedule */}
-          <Card className="lg:col-span-3" tint="scheduled" status="live" title="Goes out on your time" body="Pick a time in your own time zone. Clock changes are handled, so it never posts twice or skips.">
+          <Card className="lg:col-span-3" tint="scheduled" status="live" title="Goes out on your time" body="Pick a time in your own time zone. The nights the clocks change are handled: one post, on time.">
             <div className={`absolute left-6 top-7 w-[min(78%,330px)] ${mini} p-3.5`}>
               <p className="text-[11px] font-medium uppercase tracking-wide text-[#6b716d]">Goes out</p>
               <p className="mt-1 text-[15px] font-[560] tracking-[-0.01em]">Fri, 4 Dec 2026, 22:00</p>
@@ -88,7 +88,7 @@ export function Bento() {
           </Card>
 
           {/* 3. live ping */}
-          <Card className="lg:col-span-2" tint="live" status="live" title="Tells you when it's live" body="A ping on Discord or your phone (ntfy) the moment the post is up, with the link.">
+          <Card className="lg:col-span-2" tint="live" status="live" title="Tells you when it's live" body="Optional: a ping on Discord or your phone (ntfy) the moment the post is up, with the link.">
             <div className={`absolute left-5 right-5 top-6 ${mini} p-3`}>
               <div className="flex items-center gap-2.5">
                 <span className="grid size-8 place-items-center rounded-lg bg-[#1f7a52] text-white">
@@ -106,7 +106,7 @@ export function Bento() {
           </Card>
 
           {/* 4. never twice */}
-          <Card className="lg:col-span-2" tint="unsure" status="live" title="Never posts twice" body="Not sure it went out? It checks first. Every retry reuses the same post ID, so a duplicate is refused.">
+          <Card className="lg:col-span-2" tint="unsure" status="live" title="One post means one post" body="Not sure it went out? It asks the platform before trying again, and every retry reuses the same post ID, so a second copy is refused.">
             <div className="absolute left-5 right-5 top-6 grid gap-1.5">
               <div className={`${mini} flex items-center justify-between px-3 py-2 text-[12px]`}>
                 <span>Try 1 · post ID <span className="font-mono">…kjt</span></span>
@@ -121,7 +121,7 @@ export function Bento() {
           </Card>
 
           {/* 5. says why */}
-          <Card className="md:col-span-2 lg:col-span-2" tint="failed" status="live" title="When it breaks, it says why" body="Plain words, not error codes, and what to do next. This is the app's real message:">
+          <Card className="md:col-span-2 lg:col-span-2" tint="failed" status="live" title="When it breaks, it says why" body="The reason and what to do next, instead of an error code. This is the app's real message:">
             <div className={`absolute left-5 right-5 top-6 ${mini} border-l-[3px] border-[#d0473d] p-3 text-[12.5px] leading-relaxed`}>{REAL_LOGIN_ERROR}</div>
             <Critter kind="failed" id="b-fail" className="absolute -bottom-3 left-1/2 size-[124px] -translate-x-1/2" />
           </Card>

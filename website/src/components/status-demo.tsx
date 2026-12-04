@@ -15,7 +15,7 @@ export function StatusDemo() {
           </h2>
           <p className="lead mt-5">
             Flip through the states a real post goes through. This isn&apos;t a mockup: the words come from the same code the
-            app runs, so if the app&apos;s wording changes, this page changes with it.
+            app runs, so when the app&apos;s wording changes, this page changes with it on the next build.
           </p>
           <p className="mt-6 flex flex-wrap gap-2 text-[13px]">
             <a className="inline-flex h-8 items-center rounded-full bg-surface px-3 font-mono shadow-[var(--sh-ring)] hover:bg-subtle" href={repoFile("src/lib/status.ts")} target="_blank" rel="noopener noreferrer">

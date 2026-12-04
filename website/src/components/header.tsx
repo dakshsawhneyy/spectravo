@@ -1,5 +1,6 @@
 import { GitHubIcon } from "./icons";
 import { Logo } from "./logo";
+import { MobileMenu } from "./mobile-menu";
 import { ThemeToggle } from "./theme-toggle";
 import { REPO_URL } from "~/lib/site";
 
@@ -31,20 +32,7 @@ export function Header() {
             <span className="hidden sm:inline">Star on GitHub</span>
             <span className="sm:hidden">GitHub</span>
           </a>
-          <details className="relative lg:hidden">
-            <summary className="grid size-9 cursor-pointer list-none place-items-center rounded-full text-muted hover:bg-subtle hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="Open the section menu">
-              <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
-                <path d="M4 8h16M4 16h16" />
-              </svg>
-            </summary>
-            <nav aria-label="Sections" className="absolute right-0 top-11 grid w-56 gap-0.5 rounded-2xl bg-surface p-2 shadow-[var(--sh-pop)]">
-              {NAV.map((n) => (
-                <a key={n.href} href={n.href} className="rounded-xl px-3 py-2.5 text-[15px] font-medium hover:bg-subtle">
-                  {n.label}
-                </a>
-              ))}
-            </nav>
-          </details>
+          <MobileMenu items={NAV} />
         </div>
       </div>
     </header>

@@ -1,5 +1,5 @@
 import { Logo } from "./logo";
-import { BLUESKY_PROFILE, REPO_URL, repoFile } from "~/lib/site";
+import { REPO_URL, repoFile } from "~/lib/site";
 
 export function Footer() {
   return (
@@ -24,7 +24,7 @@ export function Footer() {
           <a className="py-1 text-muted hover:text-fg" href="#compare">Compare</a>
           <a className="py-1 text-muted hover:text-fg" href={repoFile("CONTRIBUTING.md")} target="_blank" rel="noopener noreferrer">Contributing</a>
           <a className="py-1 text-muted hover:text-fg" href="#faq">FAQ</a>
-          <a className="py-1 text-muted hover:text-fg" href={BLUESKY_PROFILE} target="_blank" rel="noopener noreferrer">Bluesky</a>
+          <a className="py-1 text-muted hover:text-fg" href="#journey">Build log</a>
         </div>
       </div>
       <div className="wrap mt-10 flex flex-col gap-2 border-t border-line pt-6 text-[13px] text-faint sm:flex-row sm:justify-between">

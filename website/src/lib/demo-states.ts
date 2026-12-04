@@ -4,7 +4,7 @@
 //   ../src/lib/retry-policy.ts         how many tries a post gets
 import { describeVariant, type VariantView } from "@/lib/status";
 import { explainRateLimited, explainRefusal } from "@/providers/bluesky-errors";
-import { MAX_ATTEMPTS } from "@/lib/retry-policy";
+import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "@/lib/retry-policy";
 import type { CritterKind } from "~/components/critter";
 
 const ZONE = "Asia/Kolkata";
@@ -34,7 +34,7 @@ const CASES: { key: string; tab: string; critter: CritterKind; actions: string[]
     tab: "Retrying",
     critter: "retrying",
     actions: ["Cancel this post", "Move it"],
-    view: { ...common, status: "scheduled", externalUrl: null, scheduledAt: DUE, retryAt: new Date("2026-12-04T16:35:00Z"), attemptCount: 1, attempt: { status: "failed", errorMessage: explainRateLimited() } },
+    view: { ...common, status: "scheduled", externalUrl: null, scheduledAt: DUE, retryAt: new Date(DUE.getTime() + RETRY_DELAYS_MS[0]), attemptCount: 1, attempt: { status: "failed", errorMessage: explainRateLimited() } },
   },
   { key: "unknown", tab: "Not sure yet", critter: "unsure", actions: [], view: { ...common, status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage: null } } },
   { key: "live", tab: "Live", critter: "live", actions: [], view: { ...common, status: "published", externalUrl: "#", attempt: { status: "succeeded", errorMessage: null } } },
@@ -42,7 +42,7 @@ const CASES: { key: string; tab: string; critter: CritterKind; actions: string[]
     key: "failed",
     tab: "Failed",
     critter: "failed",
-    actions: ["Post it now", "Schedule it again"],
+    actions: ["Post it now", "Schedule it"],
     view: { ...common, status: "failed", externalUrl: null, attemptCount: 1, attempt: { status: "failed", errorMessage: explainRefusal(401, "InvalidToken", "") } },
   },
 ];
@@ -61,4 +61,5 @@ export function demoStates(): DemoState[] {
 }
 
 /** The real plain-language error a user sees when Bluesky rejects a saved login. */
+export { MAX_ATTEMPTS };
 export const REAL_LOGIN_ERROR = explainRefusal(401, "InvalidToken", "");

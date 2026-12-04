@@ -24,12 +24,15 @@ export function Install() {
           <ul className="mt-8 grid gap-5">
             {POINTS.map((p) => (
               <li key={p.k} className="grid grid-cols-[72px_1fr] gap-3 text-[15px] leading-relaxed">
-                <b className="font-[560] text-accent">{p.k}</b>
+                <b className="font-[560] text-accent-text">{p.k}</b>
                 <span className="text-muted">{p.v}</span>
               </li>
             ))}
           </ul>
-          <p className="mt-7 text-[14px] text-faint">Needs Docker with Compose v2. A laptop works while it&apos;s awake; for 3 a.m. posts, use a small always-on server.</p>
+          <p className="mt-7 text-[14px] leading-relaxed text-faint">
+            Needs Docker with Compose 2.24 or newer. Before you connect an account, you add one generated key to <span className="kbd">.env</span> (one line, see the
+            README). A laptop works while it&apos;s awake; if it sleeps through a post by more than 15 minutes, that post is marked Missed, not sent late.
+          </p>
         </div>
 
         <div className="relative pt-[84px]">

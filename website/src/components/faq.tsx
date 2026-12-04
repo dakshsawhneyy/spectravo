@@ -1,63 +1,82 @@
 import { Critter } from "./critter";
-import { PlusIcon } from "./icons";
 import { SectionHead } from "./section-head";
+import { MAX_ATTEMPTS } from "~/lib/demo-states";
 
-const FAQS: { q: string; a: string }[] = [
+// Every answer starts with an honest one-word verdict, so "not yet" and "undecided" are visible at a glance.
+type Verdict = "yes" | "no" | "partly" | "notyet" | "undecided" | "today" | "local" | "agpl";
+const CHIP: Record<Verdict, { t: string; c: string }> = {
+  yes: { t: "Yes", c: "badge-live" },
+  no: { t: "No", c: "badge-live" },
+  partly: { t: "Partly", c: "badge-wip" },
+  notyet: { t: "Not yet", c: "badge-wip" },
+  undecided: { t: "Undecided", c: "badge-idle" },
+  today: { t: "Works today", c: "badge-live" },
+  local: { t: "On your machine", c: "badge-live" },
+  agpl: { t: "AGPL-3.0", c: "badge-idle" },
+};
+
+const FAQS: { q: string; v: Verdict; a: string }[] = [
   {
     q: "Can I use it today?",
-    a: "If you're comfortable with Docker and only need Bluesky: yes, and you'd be one of the first. For everyone else, not yet. X, LinkedIn and the write-once composer are still being built, and this page will say so until they work.",
+    v: "partly",
+    a: "If you're comfortable with Docker and only need Bluesky, yes, and you'd be one of the first. For everyone else, not yet: X, LinkedIn and the write-once composer aren't built, and this page will say so until they are.",
   },
   {
-    q: "Is it really free?",
-    a: "Yes. Running it yourself costs nothing and nothing is locked away. The only outside cost is X, which charges its own small fee per post through your own X developer account. Spectravo will show that cost before a post is sent. Bluesky and LinkedIn cost nothing to post to.",
+    q: "Is it free?",
+    v: "yes",
+    a: "Running it yourself costs $0, and everything that exists today is in the free version. The one outside cost is X: through your own X developer account it charges about $0.015 per post, and $0.20 if the post contains a link (X's price, Dec 2026). Spectravo will show that before an X post is sent. Bluesky and LinkedIn cost nothing to post to.",
   },
   {
     q: "Do I need a server?",
-    a: "No. Your laptop works while it's awake. If you want posts to go out at 3 a.m. with the lid closed, run it on a small always-on server.",
+    v: "no",
+    a: "A laptop works while it's awake. If it sleeps through a post's time by more than 15 minutes, that post is marked Missed and is not sent late; you choose what to do. For posts at 3 a.m. with the lid closed, run it on a small always-on server.",
   },
   {
     q: "What happens when a post fails?",
-    a: "You see the reason in plain words on the post's page (for example \"Bluesky rejected the saved login. Nothing was posted. Reconnect Bluesky...\"), and you can get a ping on Discord or your phone. Problems that are safe to retry, like \"slow down\" limits, are retried for you, up to four tries.",
+    v: "today",
+    a: `The post's page shows the reason and what to do next, and you can turn on a ping to Discord or your phone. Problems that are safe to retry, like "slow down" limits, are retried for you, up to ${MAX_ATTEMPTS} tries in all.`,
   },
   {
-    q: "Could it post the same thing twice?",
-    a: "It's built not to. If Spectravo isn't sure a post went out, it marks it \"not sure yet\" and checks with the platform instead of sending it again. Every retry reuses the same post ID, so the platform rejects a duplicate. We test this by killing the worker mid-post and racing two workers against each other.",
+    q: "Can a retry ever create a second copy?",
+    v: "no",
+    a: "That's the thing it's built around. When Spectravo can't tell whether a post went out, it marks it \"not sure yet\" and asks the platform before doing anything else. Every retry reuses the first try's post ID, so the platform refuses a duplicate. The tests kill the worker mid-post and race two workers against each other to prove it.",
   },
   {
     q: "Where are my logins stored?",
-    a: "In your own database, encrypted (AES-256-GCM) with a key that lives in your own .env file. They never leave your machine except to talk to the platform itself.",
+    v: "local",
+    a: "In your own database, encrypted (AES-256-GCM) with a key that lives in your own .env file. They only leave your machine to talk to the platform itself.",
   },
   {
     q: "Will there be a paid version?",
-    a: "Probably, later: a hosted version for people who don't want to run a server. The plan is that you'd pay for the hosting and convenience, not to unlock features. Details aren't decided, and nothing will be sold before real people are using the free version.",
+    v: "undecided",
+    a: "Probably, later: a hosted version for people who don't want to run a server. What exactly is free and what is paid isn't decided yet. What is decided: running it yourself stays free, and any paid plan will have one flat price, one-click cancel, a public refund policy and full export. Nothing will be sold before real people use the free version.",
   },
   {
     q: "What's the licence?",
-    a: "AGPL-3.0. You can run it, change it and share it. If you run a changed version as a service for others, you share your changes too.",
+    v: "agpl",
+    a: "AGPL-3.0. You can run it, change it and share it. If you run a changed version as a service for other people, you share your changes too.",
   },
 ];
 
 export function Faq() {
   return (
-    <section id="faq" className="scroll-mt-20 py-20 sm:py-24">
-      <div className="wrap grid gap-10 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
-        <div className="lg:sticky lg:top-28 lg:self-start">
-          <Critter kind="unsure" id="f-uns" className="mb-4 size-[110px] -rotate-6" />
-          <SectionHead align="left" eyebrow="FAQ" title={<>Straight answers. <span className="dim">Even the &ldquo;not yet&rdquo; ones.</span></>} />
+    <section id="faq" className="scroll-mt-20 py-20 sm:py-28">
+      <div className="wrap max-w-[880px]">
+        <div className="flex flex-col items-center text-center">
+          <Critter kind="unsure" id="f-uns" className="mb-2 size-[104px] -rotate-6" />
+          <SectionHead eyebrow="FAQ" title={<>Straight answers. <span className="dim">Including &ldquo;not yet&rdquo;.</span></>} />
         </div>
-        <div className="grid gap-2.5">
+        <dl className="mt-12 divide-y divide-line border-y border-line">
           {FAQS.map((f) => (
-            <details key={f.q} className="faq group rounded-2xl bg-surface shadow-[var(--sh-ring)] open:shadow-[var(--sh-card)]">
-              <summary className="flex items-center justify-between gap-6 rounded-2xl px-5 py-[18px] text-[16px] font-medium">
-                {f.q}
-                <span className="chev grid size-7 shrink-0 place-items-center rounded-full bg-subtle text-muted group-open:bg-accent group-open:text-white">
-                  <PlusIcon className="size-4" />
-                </span>
-              </summary>
-              <p className="px-5 pb-5 text-[15px] leading-relaxed text-muted">{f.a}</p>
-            </details>
+            <div key={f.q} className="grid gap-3 py-6 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] sm:gap-10">
+              <dt className="text-[17px] font-[560] tracking-[-0.015em]">{f.q}</dt>
+              <dd className="text-[15px] leading-relaxed text-muted">
+                <span className={`badge ${CHIP[f.v].c} mb-2.5 mr-2 align-[1px]`}>{CHIP[f.v].t}</span>
+                <span className="block">{f.a}</span>
+              </dd>
+            </div>
           ))}
-        </div>
+        </dl>
       </div>
     </section>
   );

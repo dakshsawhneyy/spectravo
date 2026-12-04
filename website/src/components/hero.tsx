@@ -13,7 +13,7 @@ export function Hero() {
             <span className="rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-white">Pre-launch</span>
             Built in public since {BUILD_START}
           </span>
-          <a href="#status" className="hidden h-8 items-center gap-2 rounded-full bg-accent-soft px-3.5 text-[13px] font-medium text-accent transition-shadow hover:shadow-[0_0_0_1px_var(--accent)] sm:inline-flex">
+          <a href="#status" className="hidden h-8 items-center gap-2 rounded-full bg-accent-soft px-3.5 text-[13px] font-medium text-accent-text transition-shadow hover:shadow-[0_0_0_1px_var(--accent)] sm:inline-flex">
             Meet the crew that tells you what happened →
           </a>
         </div>
@@ -37,7 +37,7 @@ export function Hero() {
 
         <p className="lead mt-7 max-w-[35rem]">
           The open-source social scheduler you run on your own machine. Write a post, pick a time, and it goes out. Then
-          it tells you it&apos;s live, or exactly why it isn&apos;t.
+          it tells you it&apos;s live, or the reason it isn&apos;t.
         </p>
 
         <ul className="mt-7 flex flex-wrap justify-center gap-2 text-[13.5px] font-medium">

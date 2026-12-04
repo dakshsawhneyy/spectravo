@@ -3,11 +3,11 @@ import { SectionHead } from "./section-head";
 type Cell = { t: string; good?: boolean };
 const COLS = ["Spectravo", "Typical hosted scheduler", "Typical self-hosted scheduler"];
 const ROWS: { k: string; cells: [Cell, Cell, Cell] }[] = [
-  { k: "What you pay", cells: [{ t: "$0 to self-host", good: true }, { t: "Monthly, often per channel or per seat" }, { t: "Free software; you pay for your server" }] },
+  { k: "What you pay", cells: [{ t: "$0 software; a small server if you want it always on. X charges its own per-post fee", good: true }, { t: "Monthly, often per channel or per seat" }, { t: "$0 software; a server if you want it always on", good: true }] },
   { k: "Where your posts and logins live", cells: [{ t: "Your machine", good: true }, { t: "Their servers" }, { t: "Your machine", good: true }] },
   { k: "Setup", cells: [{ t: "One command, two parts (app + Postgres)", good: true }, { t: "Sign up, nothing to install", good: true }, { t: "Varies; some need many services" }] },
-  { k: "When a post fails", cells: [{ t: "Plain reason + a ping, never silent", good: true }, { t: "Varies" }, { t: "Varies" }] },
-  { k: "Platforms today", cells: [{ t: "Bluesky only (X, LinkedIn, Threads in progress)" }, { t: "Many", good: true }, { t: "Many", good: true }] },
+  { k: "When a post fails", cells: [{ t: "The reason on the post's page; optional ping to Discord or your phone", good: true }, { t: "Varies" }, { t: "Varies" }] },
+  { k: "Platforms today", cells: [{ t: "Bluesky only, for now" }, { t: "Many", good: true }, { t: "Many", good: true }] },
   { k: "Maturity", cells: [{ t: "Pre-launch, built in public" }, { t: "Mature", good: true }, { t: "Varies" }] },
   { k: "Source code", cells: [{ t: "Open (AGPL-3.0)", good: true }, { t: "Closed" }, { t: "Open", good: true }] },
 ];
@@ -32,7 +32,7 @@ export function Compare() {
                     <span className="sr-only">Question</span>
                   </th>
                   {COLS.map((c, i) => (
-                    <th key={c} scope="col" className={`p-4 text-[15px] font-semibold ${i === 0 ? "bg-accent-soft/60 text-accent" : ""}`}>
+                    <th key={c} scope="col" className={`p-4 text-[15px] font-semibold ${i === 0 ? "bg-accent-soft/60 text-accent-text" : ""}`}>
                       {c}
                     </th>
                   ))}
@@ -46,9 +46,12 @@ export function Compare() {
                     </th>
                     {r.cells.map((c, i) => (
                       <td key={i} className={`p-4 align-top ${i === 0 ? "bg-accent-soft/60" : ""}`}>
-                        <span className="flex gap-2.5">
+                        <span className="relative flex gap-2.5">
                           <span aria-hidden className={`mt-[7px] size-2 shrink-0 rounded-full ${c.good ? "bg-accent" : "bg-line-strong"}`} />
-                          <span className={c.good ? "" : "text-muted"}>{c.t}</span>
+                          <span className={c.good ? "" : "text-muted"}>
+                            {c.t}
+                            {c.good ? <span className="sr-only"> (the better answer)</span> : null}
+                          </span>
                         </span>
                       </td>
                     ))}
