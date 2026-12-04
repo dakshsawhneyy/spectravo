@@ -217,6 +217,19 @@ body {
 [data-motion="ok"] .crew-spot { width: min(16vw, 200px); aspect-ratio: 1; margin: 0 -.6%; display: block; }
 [data-motion="ok"] .crew-card { margin-top: 0; }
 
+/* Desktop/tablet: the crew stands right under the buttons (not pinned to the bottom edge, where it was cut off
+   with a big gap above). Headline + buttons + crew are centred as one group on tall screens; the crew shrinks on
+   short ones so it is always fully in the first screen. Mobile (< 640px) keeps its own rule below. */
+@media (width >= 640px) {
+  [data-motion="ok"] .story { --hero-pad: max(120px, calc((100svh - 553px) / 2)); --hero-content: 380px; }
+  [data-motion="ok"] .story-intro { padding-top: var(--hero-pad); }
+  [data-motion="ok"] .crew-row { bottom: auto; top: calc(var(--hero-pad) + var(--hero-content)); translate: none; }
+  [data-motion="ok"] .crew-spot { width: clamp(96px, min(16vw, calc(100svh - 560px)), 200px); }
+}
+@media (width >= 1024px) {
+  [data-motion="ok"] .story { --hero-content: 417px; }
+}
+
 .story[data-ready] .story-static { visibility: hidden; }
 .story[data-ready] .crew-flight { display: block; position: fixed; inset: 0; z-index: 25; pointer-events: none; }
 .story[data-ready][data-flying="0"] .crew-flight { display: none; }
