@@ -25,7 +25,7 @@ export function Journey() {
     <section id="journey" className="scroll-mt-20 py-20 sm:py-24">
       <div className="wrap grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
         <div className="lg:sticky lg:top-28 lg:self-start">
-          <SectionHead center={false} eyebrow="Build log" title="Built in public, one day at a time." />
+          <SectionHead align="left" eyebrow="Build log" title={<>Built in public, <span className="dim">one day at a time.</span></>} />
           <p className="lead mt-5">
             Every step gets shipped, tested, and posted about: what worked, what broke, what I got wrong. No user counts or star
             counts here until they&apos;re real.

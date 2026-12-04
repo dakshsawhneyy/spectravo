@@ -18,7 +18,7 @@ export function Compare() {
       <div className="wrap">
         <SectionHead
           eyebrow="Honest comparison"
-          title="Where we win, and where we don't yet."
+          title={<>Where we win, <span className="dim">and where we don&apos;t yet.</span></>}
           lead="If you want someone else to run it and you're happy paying monthly, a hosted tool is a fine choice. If you want it free, yours, and on your own machine, that's what Spectravo is for."
         />
 

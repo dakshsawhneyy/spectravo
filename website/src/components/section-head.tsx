@@ -1,11 +1,9 @@
-export function SectionHead({ eyebrow, title, lead, center = false }: { eyebrow: string; title: React.ReactNode; lead?: React.ReactNode; center?: boolean }) {
+export function SectionHead({ eyebrow, title, lead, align = "center" }: { eyebrow?: string; title: React.ReactNode; lead?: React.ReactNode; align?: "center" | "left" }) {
   return (
-    <header className={center ? "mx-auto max-w-2xl text-center" : lead ? "grid gap-5 md:grid-cols-[1.3fr_1fr] md:items-end md:gap-12" : ""}>
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h2 className="h2 mt-4">{title}</h2>
-      </div>
-      {lead ? <p className={`lead ${center ? "mt-5" : "md:pb-1"}`}>{lead}</p> : null}
+    <header className={align === "center" ? "mx-auto max-w-[44rem] text-center" : "max-w-[40rem]"}>
+      {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+      <h2 className={`h2 ${eyebrow ? "mt-4" : ""}`}>{title}</h2>
+      {lead ? <p className={`lead mt-5 ${align === "center" ? "mx-auto max-w-[36rem]" : ""}`}>{lead}</p> : null}
     </header>
   );
 }

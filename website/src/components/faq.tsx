@@ -1,3 +1,4 @@
+import { Critter } from "./critter";
 import { PlusIcon } from "./icons";
 import { SectionHead } from "./section-head";
 
@@ -41,8 +42,8 @@ export function Faq() {
     <section id="faq" className="scroll-mt-20 py-20 sm:py-24">
       <div className="wrap grid gap-10 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
         <div className="lg:sticky lg:top-28 lg:self-start">
-          <SectionHead center={false} eyebrow="FAQ" title="Straight answers." />
-          <p className="lead mt-5">Including the ones where the answer is &ldquo;not yet&rdquo;.</p>
+          <Critter kind="unsure" id="f-uns" className="mb-4 size-[110px] -rotate-6" />
+          <SectionHead align="left" eyebrow="FAQ" title={<>Straight answers. <span className="dim">Even the &ldquo;not yet&rdquo; ones.</span></>} />
         </div>
         <div className="grid gap-2.5">
           {FAQS.map((f) => (

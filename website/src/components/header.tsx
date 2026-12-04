@@ -5,7 +5,7 @@ import { REPO_URL } from "~/lib/site";
 
 const NAV = [
   { href: "#how", label: "How it works" },
-  { href: "#status", label: "Status demo" },
+  { href: "#status", label: "Try it" },
   { href: "#install", label: "Install" },
   { href: "#compare", label: "Compare" },
   { href: "#journey", label: "Build log" },
@@ -26,7 +26,7 @@ export function Header() {
         </nav>
         <div className="flex items-center gap-1.5">
           <ThemeToggle />
-          <a href={REPO_URL} className="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer">
+          <a href={REPO_URL} className="btn btn-primary btn-sm" target="_blank" rel="noopener noreferrer">
             <GitHubIcon />
             <span className="hidden sm:inline">Star on GitHub</span>
             <span className="sm:hidden">GitHub</span>

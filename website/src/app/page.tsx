@@ -1,24 +1,26 @@
+import { Bento } from "~/components/bento";
 import { Closing } from "~/components/closing";
 import { Compare } from "~/components/compare";
+import { CrewStage } from "~/components/crew-stage";
 import { Faq } from "~/components/faq";
 import { Footer } from "~/components/footer";
 import { Header } from "~/components/header";
 import { Hero } from "~/components/hero";
-import { HowItWorks } from "~/components/how-it-works";
 import { Install } from "~/components/install";
 import { Journey } from "~/components/journey";
-import { Principles } from "~/components/principles";
 import { StatusDemo } from "~/components/status-demo";
+import { demoStates } from "~/lib/demo-states";
 
 export default function Home() {
+  const states = demoStates();
   return (
     <>
       <Header />
-      <main id="main">
+      <main id="main" className="overflow-x-clip">
         <Hero />
+        <CrewStage states={states} />
+        <Bento />
         <StatusDemo />
-        <HowItWorks />
-        <Principles />
         <Install />
         <Compare />
         <Journey />

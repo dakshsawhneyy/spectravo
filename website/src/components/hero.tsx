@@ -1,114 +1,78 @@
-import { ArrowRight, GitHubIcon, PLATFORM_ICON } from "./icons";
-import { BUILD_START, PLATFORMS, REPO_URL } from "~/lib/site";
-
-const POINTS = [
-  { k: "Free", v: "$0 to run yourself. No per-channel fees, no seats." },
-  { k: "Light", v: "One command. The app and a Postgres database. That's it." },
-  { k: "Honest", v: "When something breaks, it tells you, in plain words." },
-];
-
-// Row centres, in the SVG's 0-400 coordinate space (4 rows, evenly spaced).
-const ROW_Y = [50, 150, 250, 350];
+import { Critter } from "./critter";
+import { ArrowRight, BlueskyIcon, GitHubIcon, LinkedInIcon, ThreadsIcon, XIcon } from "./icons";
+import { BUILD_START, REPO_URL } from "~/lib/site";
 
 export function Hero() {
   return (
-    <section id="top" className="relative overflow-x-clip pt-14 pb-20 sm:pt-20 lg:pt-24">
-      <div className="wrap grid items-center gap-14 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)] lg:gap-12">
-        <div>
-          <p className="inline-flex items-center gap-2 rounded-full bg-surface py-1 pl-1 pr-3.5 text-[13px] font-medium shadow-[var(--sh-ring)]">
-            <span className="badge badge-wip">Pre-launch</span>
-            <span className="text-muted">Built in public since {BUILD_START}</span>
-          </p>
-          <h1 className="mt-6 text-[clamp(2.6rem,4.9vw,3.55rem)] font-[680] leading-[1.02]">
-            Write once.
-            <br />
-            <span className="text-accent">Post everywhere.</span>
-          </h1>
-          <p className="lead mt-6 max-w-[34rem] !text-[18px]">
-            Spectravo is an open-source social scheduler you run on your own machine. Write a post, pick a time, and it
-            goes out. Then it tells you it&apos;s live, or exactly why it isn&apos;t.
-          </p>
-
-          <ul className="mt-8 grid max-w-[36rem] gap-2.5 sm:grid-cols-3 sm:gap-3">
-            {POINTS.map((p) => (
-              <li key={p.k} className="rounded-2xl bg-surface p-3.5 shadow-[var(--sh-ring)]">
-                <p className="text-[15px] font-semibold">{p.k}.</p>
-                <p className="mt-1 text-[13.5px] leading-snug text-muted">{p.v}</p>
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noopener noreferrer">
-              <GitHubIcon />
-              Star it on GitHub
-            </a>
-            <a className="btn btn-ghost" href="#install">
-              Run it in one command
-              <ArrowRight />
-            </a>
-          </div>
+    <section id="top" className="relative pt-12 sm:pt-16">
+      {/* soft light from above */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[620px] bg-[radial-gradient(760px_420px_at_50%_0%,color-mix(in_oklab,var(--accent)_10%,transparent),transparent_70%)]" />
+      <div className="wrap flex flex-col items-center text-center">
+        <div className="flex flex-wrap justify-center gap-2">
+          <span className="inline-flex h-8 items-center gap-2 rounded-full bg-surface pl-1 pr-3.5 text-[13px] font-medium shadow-[var(--sh-ring)]">
+            <span className="rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-semibold text-white">Pre-launch</span>
+            Built in public since {BUILD_START}
+          </span>
+          <a href="#status" className="hidden h-8 items-center gap-2 rounded-full bg-accent-soft px-3.5 text-[13px] font-medium text-accent transition-shadow hover:shadow-[0_0_0_1px_var(--accent)] sm:inline-flex">
+            Meet the crew that tells you what happened →
+          </a>
         </div>
 
-        <FanDiagram />
+        <h1 className="mt-8 text-[clamp(2.6rem,6.6vw,5.4rem)] font-[560] leading-[1.06] tracking-[-0.055em]">
+          <span className="sm:whitespace-nowrap">
+            Write it once
+            <span className="tile tilt-l" aria-hidden>
+              <Critter kind="vo" id="h-vo" />
+            </span>
+          </span>
+          <br />
+          <span className="sm:whitespace-nowrap">
+            <span className="dim">post it</span>
+            <span className="tile tilt-r" aria-hidden>
+              <Critter kind="live" id="h-live" />
+            </span>
+            <span className="spectrum">everywhere.</span>
+          </span>
+        </h1>
+
+        <p className="lead mt-7 max-w-[35rem]">
+          The open-source social scheduler you run on your own machine. Write a post, pick a time, and it goes out. Then
+          it tells you it&apos;s live, or exactly why it isn&apos;t.
+        </p>
+
+        <ul className="mt-7 flex flex-wrap justify-center gap-2 text-[13.5px] font-medium">
+          <li className="inline-flex h-9 items-center gap-2 rounded-full bg-surface pl-1.5 pr-3.5 shadow-[var(--sh-ring)]">
+            <span className="grid size-6 place-items-center rounded-full bg-[#1185fe] text-white">
+              <BlueskyIcon className="size-3.5" />
+            </span>
+            Bluesky works today
+          </li>
+          <li className="inline-flex h-9 items-center gap-2 rounded-full bg-surface pl-1.5 pr-3.5 text-muted shadow-[var(--sh-ring)]">
+            <span className="flex -space-x-1.5">
+              {[XIcon, LinkedInIcon, ThreadsIcon].map((I, i) => (
+                <span key={i} className="grid size-6 place-items-center rounded-full bg-subtle ring-2 ring-surface">
+                  <I className="size-3" />
+                </span>
+              ))}
+            </span>
+            X, LinkedIn, Threads in progress
+          </li>
+          <li className="hidden h-9 items-center gap-2 rounded-full bg-surface px-3.5 text-muted shadow-[var(--sh-ring)] md:inline-flex">
+            $0 to run yourself · AGPL-3.0
+          </li>
+        </ul>
+
+        <div className="mt-8 flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
+          <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+            <GitHubIcon />
+            Star it on GitHub
+          </a>
+          <a className="btn btn-ghost" href="#install">
+            Run it in one command
+            <ArrowRight />
+          </a>
+        </div>
       </div>
     </section>
-  );
-}
-
-/** One post on the left fans out to each platform on the right, with each platform's real status today. */
-function FanDiagram() {
-  return (
-    <figure className="shell relative" aria-label="One post goes to each platform. Bluesky works today; X, LinkedIn and Threads are in progress.">
-      <div className="panel grid gap-5 p-4 sm:p-5 md:grid-cols-[minmax(0,0.82fr)_36px_minmax(0,1.18fr)] md:items-center md:gap-0">
-        {/* the one post */}
-        <div className="rounded-2xl bg-bg p-4 shadow-[var(--sh-ring)]">
-          <div className="flex items-center justify-between">
-            <span className="eyebrow !text-[11px]">Your post</span>
-            <span className="font-mono text-[11px] text-faint">Fri 22:00 IST</span>
-          </div>
-          <p className="mt-3 text-[14.5px] leading-relaxed">
-            Shipped scheduling today. Pick a time in your own time zone, and even on the night the clocks change, it
-            posts once. Not twice. Not never.
-          </p>
-          <div className="mt-4 flex items-center gap-2 border-t border-line pt-3 text-[12px] text-muted">
-            <span className="pulse-dot inline-block size-1.5 rounded-full bg-accent" />
-            Written once
-          </div>
-        </div>
-
-        {/* the fan (desktop only) */}
-        <svg viewBox="0 0 100 400" preserveAspectRatio="none" className="hidden h-full min-h-[300px] w-full md:block" aria-hidden>
-          {PLATFORMS.map((p, i) => {
-            const y = ROW_Y[i];
-            const d = `M0 200 C 55 200, 45 ${y}, 100 ${y}`;
-            return p.state === "live" ? (
-              <path key={p.id} className="fan-line" d={d} pathLength={1} fill="none" stroke="var(--accent)" strokeWidth={2.2} vectorEffect="non-scaling-stroke" />
-            ) : (
-              <path key={p.id} d={d} fill="none" stroke="var(--line-strong)" strokeWidth={1.6} strokeDasharray="3 5" vectorEffect="non-scaling-stroke" />
-            );
-          })}
-        </svg>
-
-        {/* the platforms */}
-        <ul className="grid min-w-0 gap-2.5 md:gap-[14px]">
-          {PLATFORMS.map((p) => {
-            const Icon = PLATFORM_ICON[p.id];
-            return (
-              <li key={p.id} className={`flex min-w-0 items-center gap-2.5 rounded-xl p-2 pr-2.5 shadow-[var(--sh-ring)] ${p.state === "live" ? "bg-surface" : "bg-bg"}`}>
-                <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${p.state === "live" ? "bg-accent text-white" : "bg-subtle text-muted"}`}>
-                  <Icon className="size-[18px]" />
-                </span>
-                <span className={`min-w-0 flex-1 truncate text-[14px] font-semibold ${p.state === "live" ? "" : "text-muted"}`}>{p.name}</span>
-                <span className={`badge ${p.state === "live" ? "badge-live" : "badge-wip"}`}>{p.note}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <figcaption className="px-3 pb-1.5 pt-2.5 text-[12.5px] text-muted">
-        Honest status, today: only Bluesky posts for real. The others are being built in the open.
-      </figcaption>
-    </figure>
   );
 }
