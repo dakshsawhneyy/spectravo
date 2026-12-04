@@ -1,68 +1,41 @@
 import { CopyButton } from "./copy-button";
-import { Critter } from "./critter";
-import { REPO_URL } from "~/lib/site";
+import { REPO_URL, repoFile } from "~/lib/site";
 
-const CMD = `git clone ${REPO_URL}.git
+const ONE_LINE = "curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh";
+const MANUAL = `git clone ${REPO_URL}.git
 cd spectravo
-docker compose up --build`;
-
-const POINTS = [
-  { k: "Free.", v: "$0 to run yourself. No per-channel fees, no seats, no trial that wants your card." },
-  { k: "Light.", v: "The app, one background worker and Postgres. No Redis, no pile of services to babysit." },
-  { k: "Yours.", v: "It listens on localhost only, and your logins are encrypted with a key in your own .env." },
-];
+sh install.sh`;
 
 export function Install() {
   return (
-    <section id="install" className="scroll-mt-20 py-20 sm:py-28">
-      <div className="wrap grid gap-14 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-center lg:gap-16">
-        <div>
-          <p className="eyebrow">Install</p>
-          <h2 className="h2 mt-4">
-            Three commands. <span className="dim">Then open localhost.</span>
-          </h2>
-          <ul className="mt-8 grid gap-5">
-            {POINTS.map((p) => (
-              <li key={p.k} className="grid grid-cols-[72px_1fr] gap-3 text-[15px] leading-relaxed">
-                <b className="font-[560] text-accent-text">{p.k}</b>
-                <span className="text-muted">{p.v}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-7 text-[14px] leading-relaxed text-faint">
-            Needs Docker with Compose 2.24 or newer. Before you connect an account, you add one generated key to <span className="kbd">.env</span> (one line, see the
-            README). A laptop works while it&apos;s awake; if it sleeps through a post by more than 15 minutes, that post is marked Missed, not sent late.
-          </p>
+    <section id="install" className="scroll-mt-20 py-24 sm:py-32">
+      <div className="wrap max-w-[920px] text-center">
+        <h2 className="h2">Install it with one line.</h2>
+        <p className="lead mx-auto mt-4 max-w-[34rem]">Linux, or Windows through WSL (macOS should work, but isn&apos;t tested yet). You need Docker with Compose 2.24 or newer.</p>
+
+        <div className="mt-10 flex items-center gap-3 rounded-[20px] bg-[var(--code-bg)] p-2 pl-5 text-left shadow-[0_30px_60px_-30px_#000000a0]">
+          <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3 font-mono text-[13.5px] text-[var(--code-fg)] [scrollbar-width:none]">
+            <span className="select-none text-[#5fd39a]">$ </span>
+            {ONE_LINE}
+          </code>
+          <CopyButton text={ONE_LINE} />
         </div>
 
-        <div className="relative pt-[84px]">
-          {/* Vo peeking over the terminal */}
-          <Critter kind="vo" id="i-vo" className="absolute right-10 top-0 z-0 size-[118px] rotate-[-6deg]" />
-          <div className="relative z-10 rounded-[24px] bg-[var(--code-bg)] p-2 shadow-[0_30px_60px_-28px_#000000a0]">
-            <div className="flex items-center justify-between px-3 pb-2 pt-1.5">
-              <div className="flex gap-1.5" aria-hidden>
-                <span className="size-2.5 rounded-full bg-white/15" />
-                <span className="size-2.5 rounded-full bg-white/15" />
-                <span className="size-2.5 rounded-full bg-white/15" />
-              </div>
-              <CopyButton text={CMD} />
-            </div>
-            <pre className="overflow-x-auto rounded-[18px] bg-white/[0.04] p-5 font-mono text-[13.5px] leading-[1.95] text-[var(--code-fg)]">
-              <code>
-                {CMD.split("\n").map((line) => (
-                  <span key={line} className="block">
-                    <span className="select-none text-[#5fd39a]">$ </span>
-                    {line}
-                  </span>
-                ))}
-              </code>
-            </pre>
-            <p className="px-3 pb-2 pt-3 font-mono text-[12px] leading-relaxed text-white/45">
-              # then open http://localhost:3000
-              <br /># check: curl localhost:3000/api/health → {"{"}&quot;ok&quot;:true,&quot;db&quot;:&quot;up&quot;{"}"}
-            </p>
-          </div>
+        <div className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-[14px] text-muted">
+          <a className="link" href={repoFile("install.sh")} target="_blank" rel="noopener noreferrer">
+            Read the script first
+          </a>
+          <span>Never prints or replaces your key</span>
+          <span>Safe to run twice</span>
         </div>
+
+        <details className="faq mx-auto mt-8 max-w-[560px] rounded-2xl bg-surface text-left shadow-[var(--sh-ring)]">
+          <summary className="flex items-center justify-between px-5 py-4 text-[15px] font-medium">
+            Prefer to clone it yourself?
+            <span className="chev text-muted">+</span>
+          </summary>
+          <pre className="mx-3 mb-3 overflow-x-auto rounded-xl bg-[var(--code-bg)] p-4 font-mono text-[13px] leading-[1.9] text-[var(--code-fg)]">{MANUAL}</pre>
+        </details>
       </div>
     </section>
   );

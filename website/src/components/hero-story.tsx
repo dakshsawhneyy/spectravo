@@ -43,7 +43,16 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const BASE = 200; // flyer art box, scaled per frame
 const tokStart = (i: number) => 0.1 + (i / N) * 0.5; // when token i appears (runway progress)
 
-export function HeroStory({ states }: { states: DemoState[] }) {
+// face art per crew member (public/art/face-*.webp); falls back to the vector placeholder until it exists
+export type FaceMap = Partial<Record<CritterKind, string | null>>;
+function Face({ kind, id, faces, className }: { kind: CritterKind; id: string; faces: FaceMap; className: string }) {
+  const src = faces[kind];
+  // eslint-disable-next-line @next/next/no-img-element
+  if (src) return <img src={src} alt="" draggable={false} className={`${className} select-none object-contain`} />;
+  return <Critter kind={kind} id={id} className={className} />;
+}
+
+export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?: FaceMap }) {
   const block = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -197,7 +206,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
                   }
                   return (
                     <span key={i} className="story-tok story-inslot">
-                      <Critter kind={t.slot} id={`in-${t.slot}`} className="story-static block size-full" />
+                      <Face faces={faces} kind={t.slot} id={`in-${t.slot}`} className="story-static block size-full" />
                     </span>
                   );
                 })}
@@ -208,7 +217,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
           <div className="crew-row" aria-hidden>
             {CREW.map((k) => (
               <span key={k} className="crew-spot">
-                <Critter kind={k} id={`row-${k}`} className="story-static block size-full" />
+                <Face faces={faces} kind={k} id={`row-${k}`} className="story-static block size-full" />
               </span>
             ))}
           </div>
@@ -219,7 +228,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
       <div className="crew-flight" aria-hidden>
         {CREW.map((k) => (
           <div key={k} className="crew-flyer">
-            <Critter kind={k} id={`fly-${k}`} className="block size-full" />
+            <Face faces={faces} kind={k} id={`fly-${k}`} className="block size-full" />
           </div>
         ))}
       </div>
@@ -247,7 +256,7 @@ export function HeroStory({ states }: { states: DemoState[] }) {
                   </span>
                   <span className="crew-target block size-[var(--crew)]">
                     <span className="bob block size-full">
-                      <Critter kind={k} id={`t-${k}`} className="block size-full" />
+                      <Face faces={faces} kind={k} id={`t-${k}`} className="block size-full" />
                     </span>
                   </span>
                   <span className="mt-2 inline-flex h-7 items-center rounded-full bg-subtle px-3 text-[12.5px] font-medium">{name}</span>

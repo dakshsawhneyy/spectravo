@@ -6,10 +6,8 @@ import { REPO_URL } from "~/lib/site";
 
 const NAV = [
   { href: "#how", label: "How it works" },
-  { href: "#status", label: "Try it" },
+  { href: "#features", label: "Features" },
   { href: "#install", label: "Install" },
-  { href: "#compare", label: "Compare" },
-  { href: "#journey", label: "Build log" },
   { href: "#faq", label: "FAQ" },
 ];
 

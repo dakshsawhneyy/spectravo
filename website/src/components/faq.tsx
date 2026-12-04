@@ -1,19 +1,7 @@
-import { Critter } from "./critter";
-import { SectionHead } from "./section-head";
+import { PlusIcon } from "./icons";
 import { MAX_ATTEMPTS } from "~/lib/demo-states";
 
-// Every answer starts with an honest one-word verdict, so "not yet" and "undecided" are visible at a glance.
 type Verdict = "yes" | "no" | "partly" | "notyet" | "undecided" | "today" | "local" | "agpl";
-const CHIP: Record<Verdict, { t: string; c: string }> = {
-  yes: { t: "Yes", c: "badge-live" },
-  no: { t: "No", c: "badge-live" },
-  partly: { t: "Partly", c: "badge-wip" },
-  notyet: { t: "Not yet", c: "badge-wip" },
-  undecided: { t: "Undecided", c: "badge-idle" },
-  today: { t: "Works today", c: "badge-live" },
-  local: { t: "On your machine", c: "badge-live" },
-  agpl: { t: "AGPL-3.0", c: "badge-idle" },
-};
 
 const FAQS: { q: string; v: Verdict; a: string }[] = [
   {
@@ -60,23 +48,22 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
 
 export function Faq() {
   return (
-    <section id="faq" className="scroll-mt-20 py-20 sm:py-28">
-      <div className="wrap max-w-[880px]">
-        <div className="flex flex-col items-center text-center">
-          <Critter kind="unsure" id="f-uns" className="mb-2 size-[104px] -rotate-6" />
-          <SectionHead eyebrow="FAQ" title={<>Before you install it. <span className="dim">The questions people ask first.</span></>} />
-        </div>
-        <dl className="mt-12 divide-y divide-line border-y border-line">
+    <section id="faq" className="scroll-mt-20 py-24 sm:py-28">
+      <div className="wrap grid gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
+        <h2 className="h2 lg:sticky lg:top-28 lg:self-start">Questions people ask.</h2>
+        <div className="border-t border-line">
           {FAQS.map((f) => (
-            <div key={f.q} className="grid gap-3 py-6 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] sm:gap-10">
-              <dt className="text-[17px] font-[560] tracking-[-0.015em]">{f.q}</dt>
-              <dd className="text-[15px] leading-relaxed text-muted">
-                <span className={`badge ${CHIP[f.v].c} mb-2.5 mr-2 align-[1px]`}>{CHIP[f.v].t}</span>
-                <span className="block">{f.a}</span>
-              </dd>
-            </div>
+            <details key={f.q} name="faq" className="faq group border-b border-line">
+              <summary className="flex items-center justify-between gap-6 py-5 text-[17px] font-[540] tracking-[-0.015em]">
+                {f.q}
+                <span className="chev grid size-8 shrink-0 place-items-center rounded-full bg-subtle text-muted transition-colors group-open:bg-fg group-open:text-bg">
+                  <PlusIcon className="size-4" />
+                </span>
+              </summary>
+              <p className="max-w-[40rem] pb-6 pr-12 text-[15.5px] leading-relaxed text-muted">{f.a}</p>
+            </details>
           ))}
-        </dl>
+        </div>
       </div>
     </section>
   );

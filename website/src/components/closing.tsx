@@ -1,38 +1,25 @@
-import { CREW, Critter } from "./critter";
+import { Art } from "./art";
 import { ArrowRight, GitHubIcon } from "./icons";
 import { REPO_URL } from "~/lib/site";
 
 export function Closing() {
   return (
-    <section className="pb-6 pt-16 sm:pt-24">
-      <div className="wrap text-center">
-        <h2 className="mx-auto max-w-[17ch] text-[clamp(2.3rem,5.6vw,4.4rem)] font-[560] leading-[1.03] tracking-[-0.055em]">
-          Write it once. <span className="dim">The crew takes it from there.</span>
-        </h2>
-        <p className="lead mx-auto mt-5 max-w-[34rem]">
-          It&apos;s early and built in the open. A star on GitHub is the simplest way to say &ldquo;I want this&rdquo;, and it tells me
-          it&apos;s worth building.
-        </p>
-        <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-          <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noopener noreferrer">
-            <GitHubIcon />
-            Star it on GitHub
-          </a>
-          <a className="btn btn-ghost" href="#journey">
-            Read the build log
-            <ArrowRight />
-          </a>
-        </div>
-        {/* the crew, walking along the bottom of the page */}
-        <div aria-hidden className="relative mx-auto mt-16 max-w-4xl">
-          <div className="flex items-end justify-center gap-[2%]">
-            {CREW.map((k, i) => (
-              <span key={k} className="crew-walk" style={{ animationDelay: `${-i * 0.35}s` }}>
-                <Critter kind={k} id={`c-${k}`} className={k === "vo" ? "size-[clamp(64px,13vw,128px)]" : "size-[clamp(48px,9.5vw,96px)]"} />
-              </span>
-            ))}
+    <section className="pb-12 pt-10 sm:pt-16">
+      <div className="wrap">
+        <div className="relative overflow-hidden rounded-[36px] bg-[linear-gradient(165deg,#e7f7ef,#eef1ff_60%,#fbeef6)] px-6 pb-0 pt-16 text-center [[data-theme=dark]_&]:bg-[linear-gradient(165deg,#12251c,#171a2e_60%,#271725)] sm:px-12 sm:pt-20">
+          <h2 className="mx-auto max-w-[16ch] text-[clamp(2.3rem,5.4vw,4.2rem)] font-[560] leading-[1.03] tracking-[-0.05em]">Write it once. Let it go out on time.</h2>
+          <p className="lead mx-auto mt-5 max-w-[32rem]">Free, open source, and running on your own machine in a few minutes.</p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <a className="btn btn-primary" href="#install">
+              Install it
+              <ArrowRight />
+            </a>
+            <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+              <GitHubIcon />
+              Star it on GitHub
+            </a>
           </div>
-          <div className="mt-1 h-px bg-[linear-gradient(90deg,transparent,var(--line-strong)_15%,var(--line-strong)_85%,transparent)]" />
+          <Art name="cheer" label="jumping, arms up" className="mx-auto mt-10 size-[220px] sm:size-[280px]" />
         </div>
       </div>
     </section>

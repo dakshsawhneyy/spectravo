@@ -1,4 +1,3 @@
-import { SectionHead } from "./section-head";
 
 type Cell = { t: string; good?: boolean };
 const COLS = ["Spectravo", "Typical hosted scheduler", "Typical self-hosted scheduler"];
@@ -16,11 +15,8 @@ export function Compare() {
   return (
     <section id="compare" className="scroll-mt-20 py-20 sm:py-24">
       <div className="wrap">
-        <SectionHead
-          eyebrow="Honest comparison"
-          title={<>Where we win, <span className="dim">and where we don&apos;t yet.</span></>}
-          lead="If you want someone else to run it and you're happy paying monthly, a hosted tool is a fine choice. If you want it free, yours, and on your own machine, that's what Spectravo is for."
-        />
+        <h2 className="h2 max-w-[22ch]">How it compares.</h2>
+        <p className="lead mt-4 max-w-[38rem]">If you&apos;d rather someone else ran it and you&apos;re happy paying monthly, a hosted tool is a fine choice. If you want it free and on your own machine, that&apos;s Spectravo.</p>
 
         <div className="shell mt-12">
           <div className="panel overflow-x-auto">
