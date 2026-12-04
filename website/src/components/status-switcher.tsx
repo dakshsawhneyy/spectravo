@@ -75,10 +75,12 @@ export function StatusSwitcher({ states }: { states: DemoState[] }) {
                 posts once. Not twice. Not never.
               </blockquote>
 
-              <div key={s.key} className={`state-swap mt-4 rounded-xl px-4 py-4 ${t.box}`} aria-live="polite">
-                <span className={`badge ${t.badge}`}>{s.label}</span>
-                <p className="mt-3 text-[14.5px] leading-relaxed">{s.detail}</p>
-                {s.hasLink ? <p className="mt-3 text-[14px] font-medium underline underline-offset-4">View it on Bluesky</p> : null}
+              <div aria-live="polite" className="mt-4">
+                <div key={s.key} className={`state-swap rounded-xl px-4 py-4 ${t.box}`}>
+                  <span className={`badge ${t.badge}`}>{s.label}</span>
+                  <p className="mt-3 text-[14.5px] leading-relaxed">{s.detail}</p>
+                  {s.hasLink ? <p className="mt-3 text-[14px] font-medium underline underline-offset-4">View it on Bluesky</p> : null}
+                </div>
               </div>
 
               <p className="sr-only">{s.actions.length ? `The post page offers: ${s.actions.join(", ")}.` : ""}</p>

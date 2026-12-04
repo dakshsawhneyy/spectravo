@@ -3,127 +3,90 @@ import { BlueskyIcon, CheckIcon, LinkedInIcon, ThreadsIcon, XIcon } from "./icon
 import { SectionHead } from "./section-head";
 import { REAL_LOGIN_ERROR } from "~/lib/demo-states";
 
+// Minimal cards: a title, one line, and a soft tile with ONE crew member and ONE small piece of real UI.
 type Status = "live" | "wip";
-const Badge = ({ s }: { s: Status }) => <span className={`badge ${s === "live" ? "badge-live" : "badge-wip"}`}>{s === "live" ? "Works today" : "In progress"}</span>;
 
-// Tinted "scene" tiles, one colour per crew member (not one brand colour everywhere).
-const TINT: Record<CritterKind, string> = {
-  vo: "bg-[linear-gradient(160deg,#e3f8ec,#c9efd9)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#173326,#10241b)]",
-  scheduled: "bg-[linear-gradient(160deg,#eeedff,#dcdaff)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#25233f,#1b1a30)]",
-  retrying: "bg-[linear-gradient(160deg,#e3f4ff,#cbe8fb)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#152c3b,#0f202c)]",
-  unsure: "bg-[linear-gradient(160deg,#fff5d9,#ffe6a8)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#352a12,#261e0c)]",
-  live: "bg-[linear-gradient(160deg,#ddf7e9,#bdeed4)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#143324,#0e2419)]",
-  failed: "bg-[linear-gradient(160deg,#ffe8e5,#ffd0ca)] [[data-theme=dark]_&]:bg-[linear-gradient(160deg,#3a1a17,#2a1210)]",
+const TILE: Record<CritterKind, string> = {
+  vo: "bg-[#d9f6f2] [[data-theme=dark]_&]:bg-[#123a36]",
+  scheduled: "bg-[#e8e6ff] [[data-theme=dark]_&]:bg-[#262350]",
+  retrying: "bg-[#dcf0fd] [[data-theme=dark]_&]:bg-[#13324a]",
+  unsure: "bg-[#fff0c7] [[data-theme=dark]_&]:bg-[#3d2f0f]",
+  live: "bg-[#d7f5e4] [[data-theme=dark]_&]:bg-[#123824]",
+  failed: "bg-[#ffe1dd] [[data-theme=dark]_&]:bg-[#40191a]",
 };
 
-function Card({ title, body, status, tint, className = "", children }: { title: string; body: string; status: Status; tint: CritterKind; className?: string; children: React.ReactNode }) {
+const chip = "rounded-2xl bg-white px-3.5 py-2.5 text-[12.5px] text-[#111311] shadow-[0_1px_2px_#0000000d,0_12px_28px_-12px_#0000004d]";
+
+function Card({ title, body, status, kind, tall = false, className = "", children }: { title: string; body: string; status: Status; kind: CritterKind; tall?: boolean; className?: string; children: React.ReactNode }) {
   return (
-    <article className={`shell ${className}`}>
-      <div className="panel flex h-full flex-col overflow-hidden">
-        <div className="p-5 pb-4">
-          <Badge s={status} />
-          <h3 className="mt-3 text-[17px] font-[560] tracking-[-0.02em]">{title}</h3>
-          <p className="mt-1.5 text-[14px] leading-relaxed text-muted">{body}</p>
-        </div>
-        <div className={`relative mx-1.5 mb-1.5 mt-auto min-h-[250px] overflow-hidden rounded-[14px] ${TINT[tint]}`}>{children}</div>
+    <article className={`flex flex-col overflow-hidden rounded-[24px] bg-surface shadow-[var(--sh-card)] ${className}`}>
+      <div className={`relative overflow-hidden ${tall ? "min-h-[300px] flex-1" : "h-[210px]"} ${TILE[kind]}`}>
+        <Critter kind={kind} id={`bn-${kind}`} className={`absolute -bottom-1 ${tall ? "left-1/2 size-[190px] -translate-x-1/2" : "left-4 size-[128px]"}`} />
+        <div className={tall ? "absolute inset-x-6 top-7 flex justify-center" : "absolute right-4 top-1/2 -translate-y-1/2"}>{children}</div>
+      </div>
+      <div className="px-5 pb-5 pt-4">
+        <span className={`text-[11.5px] font-medium ${status === "live" ? "text-accent-text" : "text-warn"}`}>{status === "live" ? "● Works today" : "○ Next up"}</span>
+        <h3 className="mt-1 text-[16.5px] font-[560] tracking-[-0.02em]">{title}</h3>
+        <p className="mt-1 text-[14px] leading-relaxed text-muted">{body}</p>
       </div>
     </article>
   );
 }
-
-const mini = "rounded-xl bg-white text-[#111311] shadow-[0_1px_2px_#0000000f,0_10px_24px_-10px_#0000003d]";
 
 export function Bento() {
   return (
     <section id="how" className="scroll-mt-20 py-20 sm:py-28">
       <div className="wrap">
         <SectionHead
-          eyebrow="How it works"
           title={
             <>
-              One idea in. <span className="dim">Every feed out.</span>
+              One idea in. <span className="dim">Each feed, its own way.</span>
             </>
           }
-          lead="Each card says plainly whether it works today or is still being built. Nothing here is a promise dressed up as a feature."
+          lead="Each card says whether it works today or is still being built."
         />
 
-        <div className="mt-14 grid gap-3 md:grid-cols-2 lg:grid-cols-6">
-          {/* 1. write once */}
-          <Card className="lg:col-span-3" tint="vo" status="wip" title="Write it once" body="One writing box, a tab for each platform with your text already in it, live previews and the right character counts.">
-            <div className={`absolute left-5 right-5 top-6 ${mini} p-3.5 sm:left-6 sm:right-32 sm:top-7`}>
-              <div className="flex gap-1">
-                {[
-                  { I: BlueskyIcon, n: "Bluesky", on: true },
-                  { I: XIcon, n: "X" },
-                  { I: LinkedInIcon, n: "LinkedIn" },
-                  { I: ThreadsIcon, n: "Threads" },
-                ].map(({ I, n, on }) => (
-                  <span key={n} className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium ${on ? "bg-[#111311] text-white" : "text-[#6b716d]"}`}>
-                    <I className="size-3" />
-                    <span className="hidden sm:inline">{n}</span>
+        <div className="mt-14 grid gap-4 md:grid-cols-2 lg:grid-cols-[1.1fr_1fr_1fr] lg:grid-rows-2">
+          <Card tall className="md:col-span-2 lg:col-span-1 lg:row-span-2" kind="vo" status="wip" title="Write it once" body="One box. A tab per platform, already filled in, with the right limits. This is the next piece being built.">
+            <div className={`${chip} w-full max-w-[290px]`}>
+              <div className="flex gap-1.5">
+                {[BlueskyIcon, XIcon, LinkedInIcon, ThreadsIcon].map((I, i) => (
+                  <span key={i} className={`grid size-7 place-items-center rounded-full ${i === 0 ? "bg-[#111311] text-white" : "bg-[#f1f1ef] text-[#6b716d]"}`}>
+                    <I className="size-3.5" />
                   </span>
                 ))}
               </div>
-              <p className="mt-3 text-[13px] leading-relaxed">Shipped scheduling today. It posts once, even on the night the clocks change.</p>
-              <div className="mt-3 flex items-center justify-between border-t border-black/5 pt-2.5 text-[11px] text-[#6b716d]">
-                <span>Linked to the main text</span>
-                <span className="font-mono">77 / 300</span>
-              </div>
+              <p className="mt-2.5 leading-relaxed">Shipped scheduling today. It posts once, even when the clocks change.</p>
+              <p className="mt-2 text-right font-mono text-[10.5px] text-[#6b716d]">69 / 300</p>
             </div>
-            <Critter kind="vo" id="b-vo" className="absolute -bottom-3 right-2 size-[96px] rotate-[8deg] sm:right-5 sm:size-[132px]" />
           </Card>
 
-          {/* 2. schedule */}
-          <Card className="lg:col-span-3" tint="scheduled" status="live" title="Goes out on your time" body="Pick a time in your own time zone. The nights the clocks change are handled: one post, on time.">
-            <div className={`absolute left-6 top-7 w-[min(78%,330px)] ${mini} p-3.5`}>
+          <Card kind="scheduled" status="live" title="Goes out on your time" body="Your time zone. The nights the clocks change are handled.">
+            <div className={`${chip} w-[178px]`}>
               <p className="text-[11px] font-medium uppercase tracking-wide text-[#6b716d]">Goes out</p>
-              <p className="mt-1 text-[15px] font-[560] tracking-[-0.01em]">Fri, 4 Dec 2026, 22:00</p>
-              <p className="mt-0.5 font-mono text-[11.5px] text-[#6b716d]">Asia/Kolkata = 2026-12-04 16:30 UTC</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                <span className="rounded-full bg-[#ecebff] px-2.5 py-1 text-[11px] font-medium text-[#4b45c4]">Clocks change? Still once.</span>
-                <span className="rounded-full bg-[#f1f1ef] px-2.5 py-1 text-[11px] font-medium text-[#555b57]">Up to 15 min late, never later</span>
-              </div>
+              <p className="mt-0.5 text-[14.5px] font-[560]">Fri 4 Dec, 22:00</p>
+              <p className="font-mono text-[10px] text-[#6b716d]">Asia/Kolkata = 16:30 UTC</p>
             </div>
-            <Critter kind="scheduled" id="b-sch" className="absolute -bottom-2 right-3 size-[96px] sm:right-8 sm:size-[130px]" />
           </Card>
 
-          {/* 3. live ping */}
-          <Card className="lg:col-span-2" tint="live" status="live" title="Tells you when it's live" body="Optional: a ping on Discord or your phone (ntfy) the moment the post is up, with the link.">
-            <div className={`absolute left-5 right-5 top-6 ${mini} p-3`}>
-              <div className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-[#1f7a52] text-white">
-                  <CheckIcon className="size-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex justify-between text-[12.5px] font-semibold">
-                    Live on Bluesky <span className="font-normal text-[#8a8f8b]">now</span>
-                  </p>
-                  <p className="truncate text-[12px] text-[#6b716d]">&ldquo;Shipped scheduling today. It posts once…&rdquo;</p>
-                </div>
-              </div>
+          <Card kind="live" status="live" title="Tells you it's live" body="Optional ping on Discord or your phone, with the link.">
+            <div className={`${chip} flex items-center gap-2`}>
+              <span className="grid size-6 place-items-center rounded-full bg-[#1f7a52] text-white">
+                <CheckIcon className="size-3.5" />
+              </span>
+              <span className="font-medium">Live on Bluesky</span>
             </div>
-            <Critter kind="live" id="b-live" className="absolute -bottom-3 left-1/2 size-[128px] -translate-x-1/2" />
           </Card>
 
-          {/* 4. never twice */}
-          <Card className="lg:col-span-2" tint="unsure" status="live" title="One post means one post" body="Not sure it went out? It asks the platform before trying again, and every retry reuses the same post ID, so a second copy is refused.">
-            <div className="absolute left-5 right-5 top-6 grid gap-1.5">
-              <div className={`${mini} flex items-center justify-between px-3 py-2 text-[12px]`}>
-                <span>Try 1 · post ID <span className="font-mono">…kjt</span></span>
-                <span className="rounded-full bg-[#fff1cc] px-2 py-0.5 text-[10.5px] font-semibold text-[#9a5f0b]">Not sure yet</span>
-              </div>
-              <div className={`${mini} flex items-center justify-between px-3 py-2 text-[12px]`}>
-                <span>Try 2 · same ID <span className="font-mono">…kjt</span></span>
-                <span className="rounded-full bg-[#e3f2e9] px-2 py-0.5 text-[10.5px] font-semibold text-[#1f7a52]">One post</span>
-              </div>
+          <Card kind="unsure" status="live" title="One post means one post" body="Not sure it went out? It checks first, and retries reuse the same post ID.">
+            <div className={`${chip} grid gap-1.5`}>
+              <span className="font-medium">Not sure yet</span>
+              <span className="text-[11.5px] text-[#6b716d]">Checking Bluesky…</span>
             </div>
-            <Critter kind="unsure" id="b-uns" className="absolute -bottom-3 left-1/2 size-[124px] -translate-x-1/2" />
           </Card>
 
-          {/* 5. says why */}
-          <Card className="md:col-span-2 lg:col-span-2" tint="failed" status="live" title="When it breaks, it says why" body="The reason and what to do next, instead of an error code. This is the app's real message:">
-            <div className={`absolute left-5 right-5 top-6 ${mini} border-l-[3px] border-[#d0473d] p-3 text-[12.5px] leading-relaxed`}>{REAL_LOGIN_ERROR}</div>
-            <Critter kind="failed" id="b-fail" className="absolute -bottom-3 left-1/2 size-[124px] -translate-x-1/2" />
+          <Card kind="failed" status="live" title="Says why it broke" body="The reason and what to do next, in the app's own words:">
+            <div className={`${chip} w-[150px] border-l-[3px] border-[#e0544a]`}>{REAL_LOGIN_ERROR.split(". ")[0]}.</div>
           </Card>
         </div>
       </div>

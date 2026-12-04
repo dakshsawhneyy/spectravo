@@ -41,7 +41,7 @@
   --subtle: #191d1a;
   --fg: #eef2ef;
   --muted: #a3aaa5;
-  --faint: #7d857f;
+  --faint: #8a928c;
   --line: #ffffff14;
   --line-strong: #ffffff26;
 
@@ -149,7 +149,7 @@ p, li { text-wrap: pretty; }
 
 /* One word per page gets the spectrum (spectrum + voice). */
 .spectrum {
-  background: linear-gradient(92deg, #1f9d63 0%, #17a5a8 30%, #4f7cf0 62%, #9a63ee 100%);
+  background: linear-gradient(92deg, #1c8f5a 0%, #12898b 30%, #4f7cf0 62%, #9a63ee 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   padding-bottom: .08em;
 }
@@ -167,21 +167,75 @@ p, li { text-wrap: pretty; }
 @keyframes tile-in { from { opacity: 0; scale: .4; } }
 @keyframes tile-float { 50% { translate: 0 -.05em; } }
 
-/* The crew: idle bob, lift on hover/focus, tooltip with the real status text. */
-.crew-member { position: relative; display: grid; justify-items: center; outline: none; }
+/* The crew in the landing card: idle bob, lift on hover/focus, tooltip with the real status text. */
+.crew-member { position: relative; display: grid; justify-items: center; border-radius: 16px; }
 .crew-member .bob { animation: bob 3.8s ease-in-out infinite; transition: transform .35s cubic-bezier(.2,.8,.2,1); }
-.crew-member:nth-child(2) .bob { animation-delay: -.7s; } .crew-member:nth-child(3) .bob { animation-delay: -1.5s; }
-.crew-member:nth-child(4) .bob { animation-delay: -2.2s; } .crew-member:nth-child(5) .bob { animation-delay: -2.9s; }
-.crew-member:nth-child(6) .bob { animation-delay: -3.3s; }
-.crew-member:hover .bob, .crew-member:focus-visible .bob { transform: translateY(-8px) scale(1.04); }
+.crew-member:nth-child(3) .bob { animation-delay: -.7s; } .crew-member:nth-child(4) .bob { animation-delay: -1.5s; }
+.crew-member:nth-child(5) .bob { animation-delay: -2.2s; } .crew-member:nth-child(6) .bob { animation-delay: -2.9s; }
+.crew-member:nth-child(7) .bob { animation-delay: -3.3s; }
+.crew-member:hover .bob, .crew-member:focus-visible .bob { transform: translateY(-8px) scale(1.05); }
 @keyframes bob { 50% { translate: 0 -3px; } }
+.crew-walk { display: block; animation: hop 2.6s ease-in-out infinite; }
+@keyframes hop { 0%, 60%, 100% { translate: 0 0; } 30% { translate: 0 -7px; } }
 .crew-tip {
-  position: absolute; left: 50%; bottom: calc(100% - 6px); z-index: 5; width: max-content; max-width: 230px;
+  position: absolute; left: 50%; bottom: calc(100% - 4px); z-index: 30; width: max-content; max-width: 220px;
   translate: -50% 6px; opacity: 0; pointer-events: none; text-align: left;
   background: #fff; color: #111311; border-radius: 12px; padding: 10px 12px;
   box-shadow: 0 12px 30px -8px #00000059, 0 0 0 1px #0000000f; transition: opacity .2s, translate .25s cubic-bezier(.2,.8,.2,1);
 }
 .crew-member:hover .crew-tip, .crew-member:focus-visible .crew-tip { opacity: 1; translate: -50% 0; }
+/* keep edge tooltips on screen: first/last column align to their side (li are nth-child 2..7; child 1 is the track line) */
+@media (width < 640px) {
+  .crew-member:is(:nth-child(2), :nth-child(5)) .crew-tip { left: 0; translate: 0 6px; }
+  .crew-member:is(:nth-child(4), :nth-child(7)) .crew-tip { left: auto; right: 0; translate: 0 6px; }
+  .crew-member:is(:nth-child(2), :nth-child(5), :nth-child(4), :nth-child(7)):is(:hover, :focus-visible) .crew-tip { translate: 0 0; }
+}
+@media (width >= 640px) {
+  .crew-member:nth-child(2) .crew-tip { left: 0; translate: 0 6px; }
+  .crew-member:nth-child(7) .crew-tip { left: auto; right: 0; translate: 0 6px; }
+  .crew-member:is(:nth-child(2), :nth-child(7)):is(:hover, :focus-visible) .crew-tip { translate: 0 0; }
+}
+
+/* ---------- Hero scroll story ----------
+   Default (no JS / reduced motion): a normal, readable page.
+   [data-motion=ok] on <html> (set before paint): pinned stage layout.
+   [data-ready] on the block (set by JS): the moving flyers take over from the static critters. */
+.hs-block { --crew: clamp(84px, 12.5vw, 150px); position: relative; }
+.hs-intro { padding-top: 56px; text-align: center; }
+.hs-sentence {
+  margin: 56px auto 0; width: min(980px, calc(100% - 32px)); text-align: center;
+  font-size: clamp(24px, 4vw, 50px); font-weight: 540; letter-spacing: -.04em; line-height: 1.22; text-wrap: balance;
+}
+.hs-tok { display: inline-block; margin-right: .25em; will-change: transform, opacity; }
+.hs-inslot { width: 1.05em; height: 1.05em; vertical-align: -.2em; margin-inline: .04em .3em; }
+.hs-row { display: none; }
+.hs-fly { display: none; }
+.hs-card { margin-top: 64px; }
+
+[data-motion="ok"] .hs-runway { height: 290vh; margin-top: -64px; }
+[data-motion="ok"] .hs-stage { position: sticky; top: 0; height: 100svh; overflow: clip; }
+[data-motion="ok"] .hs-intro { position: absolute; inset-inline: 0; top: 0; padding-top: 120px; z-index: 2; }
+[data-motion="ok"] .hs-sentence { position: absolute; left: 50%; top: 46%; translate: -50% -50%; margin: 0; z-index: 1; }
+[data-motion="ok"] .hs-tok { opacity: 0; }
+[data-motion="ok"] .hs-row {
+  display: flex; justify-content: center; position: absolute; inset-inline: 0; bottom: 0;
+  translate: 0 22%; pointer-events: none;
+}
+[data-motion="ok"] .hs-rowslot { width: min(16vw, 200px); aspect-ratio: 1; margin: 0 -.6%; display: block; }
+[data-motion="ok"] .hs-card { margin-top: 0; }
+
+.hs-block[data-ready] .hs-static { visibility: hidden; }
+.hs-block[data-ready] .hs-fly { display: block; position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+.hs-block[data-ready][data-flying="0"] .hs-fly { display: none; }
+.hs-flyer { position: absolute; left: 0; top: 0; width: 200px; height: 200px; transform-origin: 50% 50%; will-change: transform; }
+.hs-block[data-ready] .hs-target { opacity: 0; }
+
+@media (width < 640px) {
+  [data-motion="ok"] .hs-runway { height: 260vh; margin-top: -64px; }
+  [data-motion="ok"] .hs-intro { padding-top: 96px; }
+  [data-motion="ok"] .hs-rowslot { width: 19vw; margin: 0 -1.5%; }
+  [data-motion="ok"] .hs-row { translate: 0 12%; }
+}
 
 .pop-in { animation: pop-in .45s cubic-bezier(.2,1.3,.4,1); }
 @keyframes pop-in { from { opacity: 0; scale: .85; translate: 0 6px; } }

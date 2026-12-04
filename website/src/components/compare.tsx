@@ -5,7 +5,7 @@ const COLS = ["Spectravo", "Typical hosted scheduler", "Typical self-hosted sche
 const ROWS: { k: string; cells: [Cell, Cell, Cell] }[] = [
   { k: "What you pay", cells: [{ t: "$0 software; a small server if you want it always on. X charges its own per-post fee", good: true }, { t: "Monthly, often per channel or per seat" }, { t: "$0 software; a server if you want it always on", good: true }] },
   { k: "Where your posts and logins live", cells: [{ t: "Your machine", good: true }, { t: "Their servers" }, { t: "Your machine", good: true }] },
-  { k: "Setup", cells: [{ t: "One command, two parts (app + Postgres)", good: true }, { t: "Sign up, nothing to install", good: true }, { t: "Varies; some need many services" }] },
+  { k: "Setup", cells: [{ t: "One command; app, worker and Postgres start together", good: true }, { t: "Sign up, nothing to install", good: true }, { t: "Varies; some need many services" }] },
   { k: "When a post fails", cells: [{ t: "The reason on the post's page; optional ping to Discord or your phone", good: true }, { t: "Varies" }, { t: "Varies" }] },
   { k: "Platforms today", cells: [{ t: "Bluesky only, for now" }, { t: "Many", good: true }, { t: "Many", good: true }] },
   { k: "Maturity", cells: [{ t: "Pre-launch, built in public" }, { t: "Mature", good: true }, { t: "Varies" }] },
