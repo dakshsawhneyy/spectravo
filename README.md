@@ -4,7 +4,7 @@
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
 > worker with retries and alerts. The composer (one idea, a version per platform), X and LinkedIn are next.
-> There is no login yet, so run it on your own machine only.
+> The login is basic (no rate limiting yet), so keep it on your own machine.
 
 ## Run it
 
@@ -35,7 +35,7 @@ docker compose up --build
 Then open <http://localhost:3000>, or check `curl http://localhost:3000/api/health`.
 You should see `{"ok":true,"db":"up"}`.
 
-The app listens on `127.0.0.1` only, because there is no login yet. Postgres is not exposed outside Docker.
+The app listens on `127.0.0.1` only, because the login is basic (no rate limiting yet). Postgres is not exposed outside Docker.
 
 Check that web, worker and database really talk to each other (needs `curl`; run it from a Linux/macOS/WSL shell):
 

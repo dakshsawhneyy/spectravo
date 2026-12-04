@@ -168,6 +168,28 @@ case "$port" in
 esac
 export SPECTRAVO_PORT="$port"
 
+# Links inside alerts use APP_BASE_URL. If the port is not 3000, point it at the port we are really
+# using, but ONLY when it is unset or still the default: a value you chose is never touched.
+if [ "$port" != "3000" ]; then
+  current_base=$(sed -n 's/^APP_BASE_URL=//p' .env | tr -d '\r \t"'"'" | tail -n 1)
+  case "$current_base" in
+    '' | http://localhost:3000 | http://localhost:3000/)
+      KEY_TMP=".env.tmp.$$"
+      ( umask 077
+        BASE_VALUE="http://localhost:$port" awk '
+          BEGIN { v = ENVIRON["BASE_VALUE"]; done = 0 }
+          /^APP_BASE_URL=/ && !done { print "APP_BASE_URL=" v; done = 1; next }
+          { print }
+          END { if (!done) print "APP_BASE_URL=" v }
+        ' .env > "$KEY_TMP" )
+      chmod 600 "$KEY_TMP" 2>/dev/null || true
+      mv "$KEY_TMP" .env
+      KEY_TMP=""
+      say "Set APP_BASE_URL=http://localhost:$port in .env so links in alerts match your port." ;;
+    *) say "APP_BASE_URL is already set in .env: keeping it." ;;
+  esac
+fi
+
 # Is something other than Spectravo already using the port? curl exit code 7 means "connection refused",
 # i.e. nobody is listening, which is what we want. If Spectravo itself is already running (a second run
 # of this script), that is fine too.

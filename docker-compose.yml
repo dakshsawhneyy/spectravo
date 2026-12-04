@@ -61,7 +61,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
     ports:
-      # 127.0.0.1 only: there is no login yet, so do not expose it to your network.
+      # 127.0.0.1 only: the login is basic (no rate limiting yet), so keep it on your own machine.
       # Port 3000 busy? Set SPECTRAVO_PORT=3001 (in .env or the shell) to use another host port.
       - "127.0.0.1:${SPECTRAVO_PORT:-3000}:3000"
     depends_on:
