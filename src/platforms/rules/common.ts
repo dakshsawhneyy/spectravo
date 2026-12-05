@@ -49,7 +49,15 @@ export function normalizeNewlines(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
-/** The text exactly as it would be posted: LF line endings, no leading/trailing whitespace. */
+/**
+ * The text exactly as it would be posted: LF line endings, no leading/trailing whitespace.
+ *
+ * ONE NORMALISATION (S-051, review R2): drafts store the body UNTRIMMED (autosave must not eat the
+ * trailing newline a person is typing), the counter counts prepareText(body), and EVERY publish path
+ * (today's post-now / schedule forms and every provider) must check and send prepareText(body).
+ * That way "OK" in the composer always means the provider accepts exactly that string. A new provider
+ * (X, LinkedIn, Threads in M5) must do the same; never count or send the raw stored body.
+ */
 export function prepareText(text: string): string {
   return normalizeNewlines(text).trim();
 }

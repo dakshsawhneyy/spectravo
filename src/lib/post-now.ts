@@ -8,7 +8,8 @@
 // or a job without a variant. The worker (src/worker/jobs/publish.ts) does the rest.
 import { getPool } from "@/lib/db";
 import { PUBLISH_QUEUE, getQueueSender, sendInTransaction, type PublishJobData } from "@/lib/queue";
-import { BLUESKY_MAX_GRAPHEMES, countGraphemes } from "@/providers/bluesky";
+import { check as checkBluesky } from "@/platforms/rules/bluesky";
+import { prepareText } from "@/platforms/rules/common";
 
 export type PostNowResult =
   | { ok: true; postId: string; duplicate: boolean }
@@ -17,18 +18,17 @@ export type PostNowResult =
 /** Shown when this old one-button path is pointed at a post that autosave created as a draft. */
 export const DRAFT_REFUSAL = "That post is a saved draft, not a sent or scheduled post. Nothing was posted. Open the draft to schedule it.";
 
-/** The same text rules for "Post now" and "Schedule": trimmed, not empty, within Bluesky's limit. */
+/**
+ * The same text rules for "Post now" and "Schedule", and the SAME ones the composer counter and the
+ * Bluesky provider use (rules/bluesky.check: 300 graphemes AND 3,000 UTF-8 bytes), on the SAME
+ * normalised text (prepareText: LF line endings, trimmed). One normalisation, one check (S-051 R1/R2).
+ */
 export function checkText(raw: string): { ok: true; text: string } | { ok: false; code: "empty" | "too_long"; message: string } {
-  const text = raw.replace(/\r\n/g, "\n").trim();
-  if (!text) return { ok: false, code: "empty", message: "Write something first." };
-  if (countGraphemes(text) > BLUESKY_MAX_GRAPHEMES) {
-    return {
-      ok: false,
-      code: "too_long",
-      message: `Bluesky allows ${BLUESKY_MAX_GRAPHEMES} characters per post. This one is ${countGraphemes(text)}.`,
-    };
-  }
-  return { ok: true, text };
+  const text = prepareText(raw);
+  const verdict = checkBluesky(text);
+  if (verdict.ok) return { ok: true, text };
+  if (verdict.problems.some((p) => p.code === "empty")) return { ok: false, code: "empty", message: "Write something first." };
+  return { ok: false, code: "too_long", message: verdict.problems.map((p) => p.message).join(" ") };
 }
 
 export async function postNow(input: {
