@@ -2,12 +2,13 @@ import { buddies } from "~/lib/assets";
 import { Logo } from "./logo";
 import { REPO_URL, repoFile, FIRST_POST_URL } from "~/lib/site";
 
-export function Footer() {
+/** `home` is the front page's URL (with the base path); leave it out on the front page, where "#how" is enough. */
+export function Footer({ home = "" }: { home?: string }) {
   return (
     <footer className="border-t border-line py-12">
       <div className="wrap flex flex-col gap-10 md:flex-row md:items-start md:justify-between">
         <div className="max-w-sm">
-          <Logo />
+          <Logo href={home || "#top"} label={home ? "Spectravo, home" : undefined} />
           <p className="mt-4 text-[14px] leading-relaxed text-muted">
             Write once, post everywhere. An open-source social scheduler you run yourself. Built in public by Daksh Sawhney.
           </p>
@@ -15,13 +16,13 @@ export function Footer() {
         <div className="grid grid-cols-2 gap-x-14 gap-y-2 text-[14px]">
           <p className="mb-1 font-mono text-[12px] uppercase tracking-wider text-faint">Product</p>
           <p className="mb-1 font-mono text-[12px] uppercase tracking-wider text-faint">Project</p>
-          <a className="py-1 text-muted hover:text-fg" href="#how">How it works</a>
+          <a className="py-1 text-muted hover:text-fg" href={`${home}#how`}>How it works</a>
           <a className="py-1 text-muted hover:text-fg" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a className="py-1 text-muted hover:text-fg" href="#install">Install</a>
+          <a className="py-1 text-muted hover:text-fg" href={`${home}#install`}>Install</a>
           <a className="py-1 text-muted hover:text-fg" href={repoFile("LICENSE")} target="_blank" rel="noopener noreferrer">Licence (AGPL-3.0)</a>
-          <a className="py-1 text-muted hover:text-fg" href="#compare">Compare</a>
+          <a className="py-1 text-muted hover:text-fg" href={`${home}#compare`}>Compare</a>
           <a className="py-1 text-muted hover:text-fg" href={repoFile("CONTRIBUTING.md")} target="_blank" rel="noopener noreferrer">Contributing</a>
-          <a className="py-1 text-muted hover:text-fg" href="#faq">FAQ</a>
+          <a className="py-1 text-muted hover:text-fg" href={`${home}#faq`}>FAQ</a>
           <a className="py-1 text-muted hover:text-fg" href={FIRST_POST_URL} target="_blank" rel="noopener noreferrer">First post it sent</a>
         </div>
       </div>

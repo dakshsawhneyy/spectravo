@@ -14,9 +14,10 @@ export function LogoMark({ className = "" }: { className?: string }) {
   );
 }
 
-export function Logo() {
+/** `href` defaults to the page's own top; pages other than the front page pass the front page's URL. */
+export function Logo({ href = "#top", label = "Spectravo, back to top" }: { href?: string; label?: string }) {
   return (
-    <a href="#top" className="flex items-center gap-2.5 rounded-lg" aria-label="Spectravo, back to top">
+    <a href={href} className="flex items-center gap-2.5 rounded-lg" aria-label={label}>
       <LogoMark className="size-8" />
       <span className="text-[17px] font-semibold tracking-[-0.02em]">Spectravo</span>
     </a>
