@@ -11,22 +11,25 @@ const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-disp
 
 // Social-card image (1200x630) lives in public/og.png; the URL is built from the one site config value.
 const OG_IMAGE = new URL("og.png", SITE_URL).toString();
+// What link previews say (Open Graph + X card). The card must not promise more than the product does today (S-038 M1):
+// keep it in step with the pill on the page and the text in public/og.png.
+const SOCIAL_DESCRIPTION = "Pre-launch. Open-source scheduler you run yourself. Posting to Bluesky today; X and LinkedIn next. Built in public.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   alternates: { canonical: SITE_URL },
   title: "Spectravo: write once, post everywhere",
   description:
-    "An open-source social scheduler you run yourself. Write once, schedule it, and get told when it's live or why it isn't. Free, light, honest. Pre-launch, built in public.",
+    "Pre-launch, built in public. An open-source social scheduler you run yourself: write once, schedule it, and get told when it's live or why it isn't. Posting to Bluesky today; X and LinkedIn next.",
   openGraph: {
     title: "Spectravo: write once, post everywhere",
-    description: "Open-source social scheduler you run yourself. Free, light, honest. Built in public.",
+    description: SOCIAL_DESCRIPTION,
     type: "website",
     url: SITE_URL,
     siteName: "Spectravo",
     images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: "Spectravo: write once, post everywhere" }],
   },
-  twitter: { card: "summary_large_image", images: [OG_IMAGE] },
+  twitter: { card: "summary_large_image", description: SOCIAL_DESCRIPTION, images: [OG_IMAGE] },
 };
 
 export const viewport: Viewport = {
