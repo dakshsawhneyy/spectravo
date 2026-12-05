@@ -11,7 +11,7 @@
 //   * Double click / two tabs: the same client_request_id -> the unique index lets one post exist.
 import { getPool } from "@/lib/db";
 import { PUBLISH_QUEUE, getQueueSender, sendInTransaction, type PublishJobData } from "@/lib/queue";
-import { checkText } from "@/lib/post-now";
+import { DRAFT_REFUSAL, checkText } from "@/lib/post-now";
 import { checkScheduleWindow, resolveLocalTime } from "@/lib/schedule-time";
 
 export type ScheduledWhen = {
@@ -84,12 +84,16 @@ export async function schedulePost(input: {
       // Use the SAME connection (already out of the transaction): asking the pool for a second
       // one while holding this one starves the pool when many requests collide at once.
       const existing = await client.query(
-        `select p.id as post_id, v.id as variant_id
+        `select p.id as post_id, v.id as variant_id, v.status as variant_status
            from posts p join post_variants v on v.workspace_id = p.workspace_id and v.post_id = p.id
-          where p.workspace_id = $1 and p.client_request_id = $2 limit 1`,
+          where p.workspace_id = $1 and p.client_request_id = $2
+          order by (v.status = 'draft') desc limit 1`,
         [input.workspaceId, input.clientRequestId],
       );
-      const row = existing.rows[0] as { post_id: string; variant_id: string };
+      const row = existing.rows[0] as { post_id: string; variant_id: string; variant_status: string };
+      // M4 (design 1b, F3): a post autosave created is a draft. "ok, duplicate" would enqueue nothing
+      // and look like success: a silent no-post. Refuse until the one scheduling function (S3a) replaces this.
+      if (row.variant_status === "draft") return { ok: false, code: "is_draft", message: DRAFT_REFUSAL };
       return { ok: true, postId: row.post_id, variantId: row.variant_id, duplicate: true, when: null };
     }
     const postId = post.rows[0].id as string;

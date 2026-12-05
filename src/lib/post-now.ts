@@ -12,7 +12,10 @@ import { BLUESKY_MAX_GRAPHEMES, countGraphemes } from "@/providers/bluesky";
 
 export type PostNowResult =
   | { ok: true; postId: string; duplicate: boolean }
-  | { ok: false; code: "empty" | "too_long" | "no_connection" | "connection_inactive"; message: string };
+  | { ok: false; code: "empty" | "too_long" | "no_connection" | "connection_inactive" | "is_draft"; message: string };
+
+/** Shown when this old one-button path is pointed at a post that autosave created as a draft. */
+export const DRAFT_REFUSAL = "That post is a saved draft, not a sent or scheduled post. Nothing was posted. Open the draft to schedule it.";
 
 /** The same text rules for "Post now" and "Schedule": trimmed, not empty, within Bluesky's limit. */
 export function checkText(raw: string): { ok: true; text: string } | { ok: false; code: "empty" | "too_long"; message: string } {
@@ -73,9 +76,16 @@ export async function postNow(input: {
       await client.query("rollback");
       // Same connection, not a second one from the pool (a second one starves the pool under a stampede).
       const existing = await client.query(
-        "select id from posts where workspace_id = $1 and client_request_id = $2",
+        `select p.id,
+                exists(select 1 from post_variants v where v.workspace_id = p.workspace_id and v.post_id = p.id and v.status = 'draft') as is_draft
+           from posts p
+          where p.workspace_id = $1 and p.client_request_id = $2`,
         [input.workspaceId, input.clientRequestId],
       );
+      // M4 (design 1b, F3): autosave creates a post under this same client_request_id. Answering
+      // "ok, duplicate" here would enqueue nothing and tell the user it was posted: a silent no-post.
+      // Until the one all-or-nothing scheduling function replaces this path (S3a), refuse instead.
+      if (existing.rows[0].is_draft) return { ok: false, code: "is_draft", message: DRAFT_REFUSAL };
       return { ok: true, postId: existing.rows[0].id as string, duplicate: true };
     }
     const postId = post.rows[0].id as string;

@@ -8,6 +8,7 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
   bad_time: "Pick a date and a time.",
   bad_zone: "That time zone name is not one Spectravo knows. Use a name like Asia/Kolkata or America/New_York.",
   not_found: "That post does not exist.",
+  is_draft: "That post is a saved draft, not a sent or scheduled post. Nothing was posted. Open the draft to schedule it.",
   already_sending: "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.",
   already_live: "It already went out, so it can no longer be changed.",
   already_cancelled: "It is already cancelled.",
