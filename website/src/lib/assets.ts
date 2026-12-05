@@ -17,10 +17,11 @@ function find(dir: string, name: string): string | null {
 }
 
 /** Character art from public/art (see C:\\spectravo\\website_assets\\ART-PROMPTS.md). */
-// Until each scene has its own pose, use the bot from Daksh's set whose pose fits best.
-// The five "buddies" (Daksh's Gemini set): teal = new post (party hat), lavender = scheduled (nightcap),
-// blue = retrying (sweatband), yellow = not sure yet ("?"), green = live (stars), red = failed (plaster + note).
-const SCENE_BOT: Record<string, string> = {
+// Until each scene has its own pose, use the buddy from Daksh's set whose pose fits best.
+// The six "buddies" (Daksh's Gemini art): teal = new post (party hat), lavender = scheduled (nightcap),
+// blue = retrying (sweatband; its own Gemini image, not one of the original row), yellow = not sure yet ("?"),
+// green = live (stars), red = failed (plaster + note).
+const SCENE_BUDDY: Record<string, string> = {
   "hero-wave": "buddy-post",
   install: "buddy-post",
   connect: "buddy-retrying",
@@ -31,10 +32,10 @@ const SCENE_BOT: Record<string, string> = {
   note: "buddy-failed",
   cheer: "buddy-live",
 };
-export const art = (name: string) => find("art", name) ?? (SCENE_BOT[name] ? find("art", SCENE_BOT[name]) : null);
+export const art = (name: string) => find("art", name) ?? (SCENE_BUDDY[name] ? find("art", SCENE_BUDDY[name]) : null);
 
-/** The six bots, each with its main colour, for the colour-cycling bot. */
-export const BOT_SET = [
+/** The six buddies, each with its main colour, for the colour-cycling buddy. */
+export const BUDDY_SET = [
   { name: "post", color: "#1fd1c1" },
   { name: "scheduled", color: "#b49cf0" },
   { name: "retrying", color: "#2f62e6" },
@@ -42,7 +43,7 @@ export const BOT_SET = [
   { name: "live", color: "#3fd24a" },
   { name: "failed", color: "#ff4b3e" },
 ];
-export const bots = () => BOT_SET.flatMap((b) => {
+export const buddies = () => BUDDY_SET.flatMap((b) => {
   const src = find("art", `buddy-${b.name}`);
   return src ? [{ src, color: b.color }] : [];
 });

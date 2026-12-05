@@ -1,31 +1,31 @@
 "use client";
 
 // The hero scroll story (pinned stage, like a short film you scroll through):
-//   1. Intro: headline + CTAs, the crew standing in a row at the bottom of the screen.
-//   2. Scroll: the intro lifts away, a sentence writes itself word by word, and each crew member hops
+//   1. Intro: headline + CTAs, the buddies standing in a row at the bottom of the screen.
+//   2. Scroll: the intro lifts away, a sentence writes itself word by word, and each buddy hops
 //      from the row into its own spot inside the sentence.
-//   3. Keep scrolling: the sentence fades, the crew drops into the "Meet the crew" card below and hands
+//   3. Keep scrolling: the sentence fades, the buddies drop into the "Meet the buddies" card below and hands
 //      off to the card's own (static) characters.
 // No animation library: one rAF loop reading scroll position + measured rects, with light smoothing.
 // Reduced motion (or no JS): everything renders static and readable.
 import { useEffect, useRef } from "react";
-import { CREW, Critter, type CritterKind } from "./critter";
+import { BUDDIES, BuddySvg, type BuddyKind } from "./buddy-svg";
 import { ArrowRight, GitHubIcon } from "./icons";
 import { BUILD_START, REPO_URL } from "~/lib/site";
 import type { DemoState } from "~/lib/demo-states";
 
 
-// The sentence. [kind] marks where that crew member sits.
+// The sentence. [kind] marks where that buddy sits.
 const SENTENCE =
-  "You write it once [vo] and Spectravo takes it from there. It waits for your time [scheduled], retries when a platform says slow down [retrying], checks instead of guessing [unsure], tells you when it's live [live] and tells you why when it isn't [failed].";
-type Tok = { w: string } | { slot: CritterKind };
+  "You write it once [post] and Spectravo takes it from there. It waits for your time [scheduled], retries when a platform says slow down [retrying], checks instead of guessing [unsure], tells you when it's live [live] and tells you why when it isn't [failed].";
+type Tok = { w: string } | { slot: BuddyKind };
 const TOKENS: Tok[] = SENTENCE.split(" ").flatMap((part): Tok[] => {
   const m = part.match(/^\[(\w+)\](.*)$/);
   if (!m) return [{ w: part }];
-  return m[2] ? [{ slot: m[1] as CritterKind }, { w: m[2] }] : [{ slot: m[1] as CritterKind }];
+  return m[2] ? [{ slot: m[1] as BuddyKind }, { w: m[2] }] : [{ slot: m[1] as BuddyKind }];
 });
 const N = TOKENS.length;
-// Groups that must stay on one line: "word [critter]," never splits.
+// Groups that must stay on one line: "word [buddy]," never splits.
 const GROUPS: number[][] = [];
 TOKENS.forEach((t, i) => {
   const prev = TOKENS[i - 1];
@@ -43,13 +43,13 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const BASE = 200; // flyer art box, scaled per frame
 const tokStart = (i: number) => 0.1 + (i / N) * 0.5; // when token i appears (runway progress)
 
-// face art per crew member (public/art/face-*.webp); falls back to the vector placeholder until it exists
-export type FaceMap = Partial<Record<CritterKind, string | null>>;
-function Face({ kind, id, faces, className }: { kind: CritterKind; id: string; faces: FaceMap; className: string }) {
+// face art per buddy (public/art/face-*.webp); falls back to the vector placeholder until it exists
+export type FaceMap = Partial<Record<BuddyKind, string | null>>;
+function Face({ kind, id, faces, className }: { kind: BuddyKind; id: string; faces: FaceMap; className: string }) {
   const src = faces[kind];
   // eslint-disable-next-line @next/next/no-img-element
   if (src) return <img src={src} alt="" draggable={false} className={`${className} select-none object-contain`} />;
-  return <Critter kind={kind} id={id} className={className} />;
+  return <BuddySvg kind={kind} id={id} className={className} />;
 }
 
 export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?: FaceMap }) {
@@ -64,14 +64,14 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
     const sentence = root.querySelector<HTMLElement>(".story-words")!;
     const ctas = root.querySelector<HTMLElement>(".story-ctas")!;
     const words = $<HTMLElement>(".story-tok");
-    const rowSlots = $<HTMLElement>(".crew-spot");
+    const rowSlots = $<HTMLElement>(".buddy-spot");
     const inSlots = $<HTMLElement>(".story-inslot");
-    const targets = $<HTMLElement>(".crew-target");
-    const flyers = $<HTMLElement>(".crew-flyer");
-    const slotTok = CREW.map((k) => TOKENS.findIndex((t) => "slot" in t && t.slot === k));
+    const targets = $<HTMLElement>(".buddy-target");
+    const flyers = $<HTMLElement>(".buddy-flyer");
+    const slotTok = BUDDIES.map((k) => TOKENS.findIndex((t) => "slot" in t && t.slot === k));
 
     root.dataset.ready = "1";
-    const cur = CREW.map(() => ({ x: 0, y: 0, s: 0, r: 0, init: false }));
+    const cur = BUDDIES.map(() => ({ x: 0, y: 0, s: 0, r: 0, init: false }));
     let raf = 0;
     let visible = true;
 
@@ -83,8 +83,8 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
       const vh = innerHeight;
       const rr = runway.getBoundingClientRect();
       const p = clamp(-rr.top / Math.max(1, rr.height - vh));
-      const q = map(targets[0].getBoundingClientRect().top, vh * 0.95, vh * 0.5); // the drop is keyed to the landing row, so the crew never crosses the card's heading
-      const rects = CREW.map((_, k) => [rowSlots[k].getBoundingClientRect(), inSlots[k].getBoundingClientRect(), targets[k].getBoundingClientRect()]);
+      const q = map(targets[0].getBoundingClientRect().top, vh * 0.95, vh * 0.5); // the drop is keyed to the landing row, so the buddies never cross the card's heading
+      const rects = BUDDIES.map((_, k) => [rowSlots[k].getBoundingClientRect(), inSlots[k].getBoundingClientRect(), targets[k].getBoundingClientRect()]);
 
       // 2) WRITE
       if (p !== lastP || q !== lastQ) {
@@ -105,7 +105,7 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
       }
 
       let moving = false;
-      CREW.forEach((_, k) => {
+      BUDDIES.forEach((_, k) => {
         const [A, B, C] = rects[k];
         const t0 = tokStart(slotTok[k]);
         const f1 = ease(map(p, t0 - 0.03, t0 + 0.05));
@@ -122,7 +122,7 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
 
         const c = cur[k];
         const snap = !c.init || q >= 1 || Math.abs(c.y - y) > vh;
-        const a = snap ? 1 : 0.12; // softer follow: the crew glides after the scroll instead of snapping to it
+        const a = snap ? 1 : 0.12; // softer follow: the buddies glide after the scroll instead of snapping to it
         c.x = lerp(c.x, x, a);
         c.y = lerp(c.y, y, a);
         c.s = lerp(c.s, s, a);
@@ -160,7 +160,7 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
     };
   }, []);
 
-  const label = Object.fromEntries(states.map((s) => [s.critter, s])) as Record<CritterKind, DemoState | undefined>;
+  const label = Object.fromEntries(states.map((s) => [s.buddy, s])) as Record<BuddyKind, DemoState | undefined>;
 
   return (
     <div ref={block} className="story">
@@ -214,9 +214,9 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
             ))}
           </p>
 
-          <div className="crew-row" aria-hidden>
-            {CREW.map((k) => (
-              <span key={k} className="crew-spot">
+          <div className="buddy-row" aria-hidden>
+            {BUDDIES.map((k) => (
+              <span key={k} className="buddy-spot">
                 <Face faces={faces} kind={k} id={`row-${k}`} className="story-static block size-full" />
               </span>
             ))}
@@ -225,36 +225,36 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
       </section>
 
       {/* the flyers: what you actually see moving */}
-      <div className="crew-flight" aria-hidden>
-        {CREW.map((k) => (
-          <div key={k} className="crew-flyer">
+      <div className="buddy-flight" aria-hidden>
+        {BUDDIES.map((k) => (
+          <div key={k} className="buddy-flyer">
             <Face faces={faces} kind={k} id={`fly-${k}`} className="block size-full" />
           </div>
         ))}
       </div>
 
       {/* landing card */}
-      <section className="crew-card wrap relative z-10" aria-labelledby="crew-title">
+      <section className="buddy-card wrap relative z-10" aria-labelledby="buddy-title">
         <div className="rounded-[30px] bg-surface px-4 pb-6 pt-8 shadow-[var(--sh-card)] sm:px-8 sm:pb-8 sm:pt-10">
           <div className="text-center">
-            <p className="eyebrow">Meet the crew</p>
-            <h2 id="crew-title" className="h2 mx-auto mt-3 max-w-[22ch] !text-[clamp(1.7rem,3.2vw,2.4rem)]">
+            <p className="eyebrow">Meet the buddies</p>
+            <h2 id="buddy-title" className="h2 mx-auto mt-3 max-w-[22ch] !text-[clamp(1.7rem,3.2vw,2.4rem)]">
               The states you&apos;ll see most. <span className="dim">Spectravo tells you which.</span>
             </h2>
           </div>
           <ul className="relative mt-10 grid grid-cols-3 gap-y-8 sm:grid-cols-6">
-            <span aria-hidden className="absolute inset-x-[8%] top-[calc(var(--crew)*0.92)] hidden h-px bg-[repeating-linear-gradient(90deg,var(--line-strong)_0_6px,transparent_6px_12px)] sm:block" />
-            {CREW.map((k) => {
+            <span aria-hidden className="absolute inset-x-[8%] top-[calc(var(--buddy)*0.92)] hidden h-px bg-[repeating-linear-gradient(90deg,var(--line-strong)_0_6px,transparent_6px_12px)] sm:block" />
+            {BUDDIES.map((k) => {
               const s = label[k];
               const name = s ? s.label : "Your post";
-              const line = s ? s.short : "You write it once. Vo carries it out: to Bluesky today, more platforms next.";
+              const line = s ? s.short : "You write it once. Spectravo carries it out: to Bluesky today, more platforms next.";
               return (
-                <li key={k} className="crew-member" tabIndex={0} aria-label={`${name}: ${line}`}>
-                  <span className="crew-tip" aria-hidden>
+                <li key={k} className="buddy-member" tabIndex={0} aria-label={`${name}: ${line}`}>
+                  <span className="buddy-tip" aria-hidden>
                     <b className="block text-[13px]">{name}</b>
                     <span className="text-[12.5px] leading-snug text-[#555b57]">{line}</span>
                   </span>
-                  <span className="crew-target block size-[var(--crew)]">
+                  <span className="buddy-target block size-[var(--buddy)]">
                     <span className="bob block size-full">
                       <Face faces={faces} kind={k} id={`t-${k}`} className="block size-full" />
                     </span>

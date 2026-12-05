@@ -1,16 +1,16 @@
-// The Spectravo crew: chubby glossy "gummy mochi" characters, drawn in SVG.
+// The Spectravo buddies: chubby glossy "gummy mochi" characters, drawn in SVG.
 // Cute comes from restraint: a squishy round body, small dark eyes set low and wide, rosy cheeks,
 // a tiny mouth, little nub feet, and AT MOST one small accessory each.
-// Every critter sits in a square box and stands on the box's bottom edge, so rendered art can
+// Every buddy sits in a square box and stands on the box's bottom edge, so rendered art can
 // replace these later without layout changes.
 
-export type CritterKind = "vo" | "scheduled" | "retrying" | "unsure" | "live" | "failed";
-/** The crew, in story order. */
-export const CREW: CritterKind[] = ["vo", "scheduled", "retrying", "unsure", "live", "failed"];
+export type BuddyKind = "post" | "scheduled" | "retrying" | "unsure" | "live" | "failed";
+/** The buddies, in story order. */
+export const BUDDIES: BuddyKind[] = ["post", "scheduled", "retrying", "unsure", "live", "failed"];
 
 type Palette = { hi: string; base: string; deep: string; foot: string };
-const PALETTE: Record<CritterKind, Palette> = {
-  vo: { hi: "#e8fffd", base: "#45cfc3", deep: "#169a90", foot: "#12837a" },
+const PALETTE: Record<BuddyKind, Palette> = {
+  post: { hi: "#e8fffd", base: "#45cfc3", deep: "#169a90", foot: "#12837a" },
   scheduled: { hi: "#f3f1ff", base: "#aaa5f7", deep: "#6e66e0", foot: "#5f57cc" },
   retrying: { hi: "#eaf7ff", base: "#6cc4f5", deep: "#2b8fd0", foot: "#2479b3" },
   unsure: { hi: "#fffbea", base: "#ffcd5c", deep: "#e59a12", foot: "#c9850c" },
@@ -18,13 +18,13 @@ const PALETTE: Record<CritterKind, Palette> = {
   failed: { hi: "#fff1ef", base: "#ff8f84", deep: "#e0544a", foot: "#c8463d" },
 };
 
-export const CRITTER_COLOR = Object.fromEntries(Object.entries(PALETTE).map(([k, p]) => [k, p.base])) as Record<CritterKind, string>;
+export const BUDDY_COLOR = Object.fromEntries(Object.entries(PALETTE).map(([k, p]) => [k, p.base])) as Record<BuddyKind, string>;
 
 const INK = "#2a2233";
 
 // One soft mochi silhouette family; small per-character tweaks.
-const BODY: Record<CritterKind, string> = {
-  vo: "M60 34 C86 34 102 52 102 76 C102 98 86 108 60 108 C34 108 18 98 18 76 C18 52 34 34 60 34 Z",
+const BODY: Record<BuddyKind, string> = {
+  post: "M60 34 C86 34 102 52 102 76 C102 98 86 108 60 108 C34 108 18 98 18 76 C18 52 34 34 60 34 Z",
   scheduled: "M60 38 C88 38 104 56 104 78 C104 99 88 108 60 108 C32 108 16 99 16 78 C16 56 32 38 60 38 Z",
   retrying: "M60 32 C85 32 100 51 100 75 C100 98 85 108 60 108 C35 108 20 98 20 75 C20 51 35 32 60 32 Z",
   unsure: "M60 36 C87 36 103 54 103 77 C103 99 87 108 60 108 C33 108 17 99 17 77 C17 54 33 36 60 36 Z",
@@ -47,7 +47,7 @@ const Sleepy = ({ x, y }: { x: number; y: number }) => (
 );
 const Cheek = ({ x, y }: { x: number; y: number }) => <ellipse cx={x} cy={y} rx="6.5" ry="3.8" fill="#ff6f91" opacity=".42" />;
 
-export function Critter({ kind, id, className = "", title }: { kind: CritterKind; id: string; className?: string; title?: string }) {
+export function BuddySvg({ kind, id, className = "", title }: { kind: BuddyKind; id: string; className?: string; title?: string }) {
   const p = PALETTE[kind];
   const g = (n: string) => `${id}-${n}`;
   const body = BODY[kind];
@@ -115,7 +115,7 @@ export function Critter({ kind, id, className = "", title }: { kind: CritterKind
   );
 }
 
-function Face({ kind, eyeY: y }: { kind: CritterKind; eyeY: number }) {
+function Face({ kind, eyeY: y }: { kind: BuddyKind; eyeY: number }) {
   const L = 46;
   const R = 74;
   const cheeks = (
@@ -125,7 +125,7 @@ function Face({ kind, eyeY: y }: { kind: CritterKind; eyeY: number }) {
     </>
   );
   switch (kind) {
-    case "vo":
+    case "post":
       return (
         <g>
           <Dot x={L} y={y} />
@@ -188,9 +188,9 @@ function Face({ kind, eyeY: y }: { kind: CritterKind; eyeY: number }) {
   }
 }
 
-function Accessory({ kind, g, p }: { kind: CritterKind; g: (n: string) => string; p: Palette }) {
+function Accessory({ kind, g, p }: { kind: BuddyKind; g: (n: string) => string; p: Palette }) {
   switch (kind) {
-    case "vo": // a tiny glass prism on its head, splitting light
+    case "post": // a tiny glass prism on its head, splitting light
       return (
         <g>
           <path d="M60 14 L71 34 L49 34 Z" fill={`url(#${g("prism")})`} stroke="#ffffff" strokeWidth="1.5" strokeLinejoin="round" />

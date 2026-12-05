@@ -1,5 +1,5 @@
-import { BotCycle } from "./bot-cycle";
-import { bots } from "~/lib/assets";
+import { BuddyCycle } from "./buddy-cycle";
+import { buddies } from "~/lib/assets";
 import { ArrowRight, GitHubIcon } from "./icons";
 import { REPO_URL } from "~/lib/site";
 
@@ -20,7 +20,7 @@ export function Closing() {
               Star it on GitHub
             </a>
           </div>
-          <BotCycle bots={bots()} className="mx-auto mt-10 size-[240px] sm:size-[300px]" />
+          <BuddyCycle buddies={buddies()} className="mx-auto mt-10 size-[240px] sm:size-[300px]" />
         </div>
       </div>
     </section>

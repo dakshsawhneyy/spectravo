@@ -159,40 +159,40 @@ body {
 }
 [data-theme="dark"] .spectrum { background-image: linear-gradient(92deg, #45d08c 0%, #3cc6d0 30%, #7d9cff 62%, #bb8cff 100%); }
 
-/* The crew in the landing card: idle bob, lift on hover/focus, tooltip with the real status text. */
-.crew-member { position: relative; display: grid; justify-items: center; border-radius: 16px; }
-.crew-member .bob { animation: bob 3.8s ease-in-out infinite; transition: transform .45s cubic-bezier(.34,1.56,.64,1); }
-.crew-member:nth-child(3) .bob { animation-delay: -.7s; } .crew-member:nth-child(4) .bob { animation-delay: -1.5s; }
-.crew-member:nth-child(5) .bob { animation-delay: -2.2s; } .crew-member:nth-child(6) .bob { animation-delay: -2.9s; }
-.crew-member:nth-child(7) .bob { animation-delay: -3.3s; }
-.crew-member:hover .bob, .crew-member:focus-visible .bob { transform: translateY(-12px) rotate(-3deg); }
+/* The buddies in the landing card: idle bob, lift on hover/focus, tooltip with the real status text. */
+.buddy-member { position: relative; display: grid; justify-items: center; border-radius: 16px; }
+.buddy-member .bob { animation: bob 3.8s ease-in-out infinite; transition: transform .45s cubic-bezier(.34,1.56,.64,1); }
+.buddy-member:nth-child(3) .bob { animation-delay: -.7s; } .buddy-member:nth-child(4) .bob { animation-delay: -1.5s; }
+.buddy-member:nth-child(5) .bob { animation-delay: -2.2s; } .buddy-member:nth-child(6) .bob { animation-delay: -2.9s; }
+.buddy-member:nth-child(7) .bob { animation-delay: -3.3s; }
+.buddy-member:hover .bob, .buddy-member:focus-visible .bob { transform: translateY(-12px) rotate(-3deg); }
 @keyframes bob { 50% { translate: 0 -3px; } }
-.crew-walk { display: block; animation: hop 2.6s ease-in-out infinite; }
+.buddy-walk { display: block; animation: hop 2.6s ease-in-out infinite; }
 @keyframes hop { 0%, 60%, 100% { translate: 0 0; } 30% { translate: 0 -7px; } }
-.crew-tip {
+.buddy-tip {
   position: absolute; left: 50%; bottom: calc(100% - 4px); z-index: 30; width: max-content; max-width: 220px;
   translate: -50% 6px; opacity: 0; pointer-events: none; text-align: left;
   background: #fff; color: #111311; border-radius: 12px; padding: 10px 12px;
   box-shadow: 0 12px 30px -8px #00000059, 0 0 0 1px #0000000f; transition: opacity .2s, translate .25s cubic-bezier(.2,.8,.2,1);
 }
-.crew-member:hover .crew-tip, .crew-member:focus-visible .crew-tip { opacity: 1; translate: -50% 0; }
+.buddy-member:hover .buddy-tip, .buddy-member:focus-visible .buddy-tip { opacity: 1; translate: -50% 0; }
 /* keep edge tooltips on screen: first/last column align to their side (li are nth-child 2..7; child 1 is the track line) */
 @media (width < 640px) {
-  .crew-member:is(:nth-child(2), :nth-child(5)) .crew-tip { left: 0; translate: 0 6px; }
-  .crew-member:is(:nth-child(4), :nth-child(7)) .crew-tip { left: auto; right: 0; translate: 0 6px; }
-  .crew-member:is(:nth-child(2), :nth-child(5), :nth-child(4), :nth-child(7)):is(:hover, :focus-visible) .crew-tip { translate: 0 0; }
+  .buddy-member:is(:nth-child(2), :nth-child(5)) .buddy-tip { left: 0; translate: 0 6px; }
+  .buddy-member:is(:nth-child(4), :nth-child(7)) .buddy-tip { left: auto; right: 0; translate: 0 6px; }
+  .buddy-member:is(:nth-child(2), :nth-child(5), :nth-child(4), :nth-child(7)):is(:hover, :focus-visible) .buddy-tip { translate: 0 0; }
 }
 @media (width >= 640px) {
-  .crew-member:nth-child(2) .crew-tip { left: 0; translate: 0 6px; }
-  .crew-member:nth-child(7) .crew-tip { left: auto; right: 0; translate: 0 6px; }
-  .crew-member:is(:nth-child(2), :nth-child(7)):is(:hover, :focus-visible) .crew-tip { translate: 0 0; }
+  .buddy-member:nth-child(2) .buddy-tip { left: 0; translate: 0 6px; }
+  .buddy-member:nth-child(7) .buddy-tip { left: auto; right: 0; translate: 0 6px; }
+  .buddy-member:is(:nth-child(2), :nth-child(7)):is(:hover, :focus-visible) .buddy-tip { translate: 0 0; }
 }
 
 /* ---------- Hero scroll story ----------
    Default (no JS / reduced motion): a normal, readable page.
    [data-motion=ok] on <html> (set before paint): pinned stage layout.
-   [data-ready] on the block (set by JS): the moving flyers take over from the static critters. */
-.story { --crew: clamp(84px, 12.5vw, 150px); position: relative; }
+   [data-ready] on the block (set by JS): the moving flyers take over from the static buddies. */
+.story { --buddy: clamp(84px, 12.5vw, 150px); position: relative; }
 .story-intro { padding-top: 56px; text-align: center; }
 .story-words {
   margin: 56px auto 0; width: min(920px, calc(100% - 48px)); text-align: center;
@@ -201,46 +201,46 @@ body {
 .story-group { white-space: nowrap; }
 .story-tok { display: inline-block; margin-right: .25em; will-change: transform, opacity; }
 .story-inslot { width: 1.05em; height: 1.05em; vertical-align: -.2em; margin-inline: .04em .3em; }
-.crew-row { display: none; }
-.crew-flight { display: none; }
-.crew-card { margin-top: 64px; }
+.buddy-row { display: none; }
+.buddy-flight { display: none; }
+.buddy-card { margin-top: 64px; }
 
 [data-motion="ok"] .story-track { height: 400vh; margin-top: -64px; }
 [data-motion="ok"] .story-pin { position: sticky; top: 0; height: 100svh; overflow: clip; }
 [data-motion="ok"] .story-intro { position: absolute; inset-inline: 0; top: 0; padding-top: 120px; z-index: 2; }
 [data-motion="ok"] .story-words { position: absolute; left: 50%; top: 46%; translate: -50% -50%; margin: 0; z-index: 1; }
 [data-motion="ok"] .story-tok { opacity: 0; }
-[data-motion="ok"] .crew-row {
+[data-motion="ok"] .buddy-row {
   display: flex; justify-content: center; position: absolute; inset-inline: 0; bottom: 0;
   translate: 0 22%; pointer-events: none;
 }
-[data-motion="ok"] .crew-spot { width: min(16vw, 200px); aspect-ratio: 1; margin: 0 -.6%; display: block; }
-[data-motion="ok"] .crew-card { margin-top: 0; }
+[data-motion="ok"] .buddy-spot { width: min(16vw, 200px); aspect-ratio: 1; margin: 0 -.6%; display: block; }
+[data-motion="ok"] .buddy-card { margin-top: 0; }
 
-/* Desktop/tablet: the crew stands right under the buttons (not pinned to the bottom edge, where it was cut off
-   with a big gap above). Headline + buttons + crew are centred as one group on tall screens; the crew shrinks on
+/* Desktop/tablet: the buddies stand right under the buttons (not pinned to the bottom edge, where it was cut off
+   with a big gap above). Headline + buttons + buddies are centred as one group on tall screens; the buddies shrink on
    short ones so it is always fully in the first screen. Mobile (< 640px) keeps its own rule below. */
 @media (width >= 640px) {
   [data-motion="ok"] .story { --hero-pad: max(120px, calc((100svh - 553px) / 2)); --hero-content: 380px; }
   [data-motion="ok"] .story-intro { padding-top: var(--hero-pad); }
-  [data-motion="ok"] .crew-row { bottom: auto; top: calc(var(--hero-pad) + var(--hero-content)); translate: none; }
-  [data-motion="ok"] .crew-spot { width: clamp(96px, min(16vw, calc(100svh - 560px)), 200px); }
+  [data-motion="ok"] .buddy-row { bottom: auto; top: calc(var(--hero-pad) + var(--hero-content)); translate: none; }
+  [data-motion="ok"] .buddy-spot { width: clamp(96px, min(16vw, calc(100svh - 560px)), 200px); }
 }
 @media (width >= 1024px) {
   [data-motion="ok"] .story { --hero-content: 417px; }
 }
 
 .story[data-ready] .story-static { visibility: hidden; }
-.story[data-ready] .crew-flight { display: block; position: fixed; inset: 0; z-index: 25; pointer-events: none; }
-.story[data-ready][data-flying="0"] .crew-flight { display: none; }
-.crew-flyer { position: absolute; left: 0; top: 0; width: 200px; height: 200px; transform-origin: 50% 50%; will-change: transform; }
-.story[data-ready] .crew-target { opacity: 0; }
+.story[data-ready] .buddy-flight { display: block; position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+.story[data-ready][data-flying="0"] .buddy-flight { display: none; }
+.buddy-flyer { position: absolute; left: 0; top: 0; width: 200px; height: 200px; transform-origin: 50% 50%; will-change: transform; }
+.story[data-ready] .buddy-target { opacity: 0; }
 
 @media (width < 640px) {
   [data-motion="ok"] .story-track { height: 340vh; margin-top: -64px; }
   [data-motion="ok"] .story-intro { padding-top: 96px; }
-  [data-motion="ok"] .crew-spot { width: 19vw; margin: 0 -1.5%; }
-  [data-motion="ok"] .crew-row { bottom: auto; top: min(calc(100svh - 21vw - 24px), 560px); translate: none; }
+  [data-motion="ok"] .buddy-spot { width: 19vw; margin: 0 -1.5%; }
+  [data-motion="ok"] .buddy-row { bottom: auto; top: min(calc(100svh - 21vw - 24px), 560px); translate: none; }
 }
 
 /* buddies stand on the page: a soft contact shadow under their feet + a gentle light wrap */
@@ -253,12 +253,12 @@ body {
 [data-theme="dark"] .grounded::before { background: radial-gradient(closest-side, #000000a6, #00000040 55%, transparent); }
 .grounded img { filter: drop-shadow(0 10px 14px #00000022) drop-shadow(0 2px 2px #00000014); }
 
-/* colour-cycling bot */
-.bot-in { animation: bot-in .75s cubic-bezier(.3,1.45,.55,1) both; }
-.bot-out { animation: bot-out .45s cubic-bezier(.5,0,.75,0) both; }
-@keyframes bot-in { from { opacity: 0; transform: scale(.35) rotate(-16deg) translateY(30px); } 60% { opacity: 1; } }
-@keyframes bot-out { to { opacity: 0; transform: scale(.55) rotate(18deg) translateY(-18px); } }
-.bot-burst span {
+/* colour-cycling buddy */
+.buddy-in { animation: buddy-in .75s cubic-bezier(.3,1.45,.55,1) both; }
+.buddy-out { animation: buddy-out .45s cubic-bezier(.5,0,.75,0) both; }
+@keyframes buddy-in { from { opacity: 0; transform: scale(.35) rotate(-16deg) translateY(30px); } 60% { opacity: 1; } }
+@keyframes buddy-out { to { opacity: 0; transform: scale(.55) rotate(18deg) translateY(-18px); } }
+.buddy-burst span {
   position: absolute; left: 50%; top: 46%; width: 9px; height: 9px; margin: -4.5px; border-radius: 99px;
   opacity: 0; animation: burst .8s cubic-bezier(.2,.8,.3,1) .12s both;
 }

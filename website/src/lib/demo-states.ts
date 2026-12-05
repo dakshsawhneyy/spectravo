@@ -5,7 +5,7 @@
 import { describeVariant, type VariantView } from "@/lib/status";
 import { explainRateLimited, explainRefusal } from "@/providers/bluesky-errors";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "@/lib/retry-policy";
-import type { CritterKind } from "~/components/critter";
+import type { BuddyKind } from "~/components/buddy-svg";
 
 const ZONE = "Asia/Kolkata";
 const NOW = new Date("2026-12-04T15:00:00Z"); // fixed, so the build is reproducible
@@ -16,7 +16,7 @@ const common = { scheduledTimezone: ZONE, maxAttempts: MAX_ATTEMPTS, graceMinute
 export type DemoState = {
   key: string;
   tab: string;
-  critter: CritterKind;
+  buddy: BuddyKind;
   tone: string;
   label: string;
   detail: string;
@@ -27,21 +27,21 @@ export type DemoState = {
   actions: string[];
 };
 
-const CASES: { key: string; tab: string; critter: CritterKind; actions: string[]; view: VariantView }[] = [
-  { key: "scheduled", tab: "Scheduled", critter: "scheduled", actions: ["Cancel this post", "Move it"], view: { ...common, status: "scheduled", externalUrl: null, attempt: null, scheduledAt: DUE } },
+const CASES: { key: string; tab: string; buddy: BuddyKind; actions: string[]; view: VariantView }[] = [
+  { key: "scheduled", tab: "Scheduled", buddy: "scheduled", actions: ["Cancel this post", "Move it"], view: { ...common, status: "scheduled", externalUrl: null, attempt: null, scheduledAt: DUE } },
   {
     key: "retrying",
     tab: "Retrying",
-    critter: "retrying",
+    buddy: "retrying",
     actions: ["Cancel this post", "Move it"],
     view: { ...common, status: "scheduled", externalUrl: null, scheduledAt: DUE, retryAt: new Date(DUE.getTime() + RETRY_DELAYS_MS[0]), attemptCount: 1, attempt: { status: "failed", errorMessage: explainRateLimited() } },
   },
-  { key: "unknown", tab: "Not sure yet", critter: "unsure", actions: [], view: { ...common, status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage: null } } },
-  { key: "live", tab: "Live", critter: "live", actions: [], view: { ...common, status: "published", externalUrl: "#", attempt: { status: "succeeded", errorMessage: null } } },
+  { key: "unknown", tab: "Not sure yet", buddy: "unsure", actions: [], view: { ...common, status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage: null } } },
+  { key: "live", tab: "Live", buddy: "live", actions: [], view: { ...common, status: "published", externalUrl: "#", attempt: { status: "succeeded", errorMessage: null } } },
   {
     key: "failed",
     tab: "Failed",
-    critter: "failed",
+    buddy: "failed",
     actions: ["Post it now", "Schedule it"],
     view: { ...common, status: "failed", externalUrl: null, attemptCount: 1, attempt: { status: "failed", errorMessage: explainRefusal(401, "InvalidToken", "") } },
   },
@@ -56,7 +56,7 @@ const firstSentence = (s: string) => {
 export function demoStates(): DemoState[] {
   return CASES.map((c) => {
     const s = describeVariant(c.view);
-    return { key: c.key, tab: c.tab, critter: c.critter, tone: s.state, label: s.label, detail: s.detail.trim(), short: firstSentence(s.detail), hasLink: Boolean(s.link), actions: c.actions };
+    return { key: c.key, tab: c.tab, buddy: c.buddy, tone: s.state, label: s.label, detail: s.detail.trim(), short: firstSentence(s.detail), hasLink: Boolean(s.link), actions: c.actions };
   });
 }
 

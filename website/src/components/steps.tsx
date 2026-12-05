@@ -14,7 +14,7 @@ const INSTALL_OUT = [
 
 function Step({ n, title, body, art, artLabel, children, flip = false }: { n: string; title: string; body: string; art: string; artLabel: string; children: React.ReactNode; flip?: boolean }) {
   return (
-    <li className={`grid items-center gap-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-14 ${flip ? "lg:[&>*:first-child]:order-2" : ""}`}>
+    <li className={`grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-14 ${flip ? "lg:[&>*:first-child]:order-2" : ""}`}>
       <div>
         <span className="grid size-10 place-items-center rounded-full bg-accent font-mono text-[14px] font-semibold text-white">{n}</span>
         <h3 className="mt-5 text-[clamp(1.6rem,2.6vw,2.1rem)] font-[560] leading-[1.1] tracking-[-0.035em]">{title}</h3>
@@ -38,7 +38,7 @@ export function Steps() {
             <div className="overflow-hidden rounded-[18px] bg-[var(--code-bg)] p-5 font-mono sm:pr-36 text-[12.5px] leading-[1.9] text-[var(--code-fg)] shadow-[0_24px_50px_-28px_#000000a0] sm:p-6 sm:text-[13px]">
               {INSTALL_OUT.map(([p, t], i) => (
                 <p key={i} className={i === 0 ? "mb-2 break-all" : "overflow-hidden text-ellipsis whitespace-nowrap"}>
-                  <span className={p === "✓" ? "text-[#5fd39a]" : p === "$" ? "select-none text-[#5fd39a]" : "text-white/40"}>{p} </span>
+                  <span className={p === "✓" ? "text-[#5fd39a]" : p === "$" ? "select-none text-[#5fd39a]" : "text-white/55"}>{p} </span>
                   <span className={i === 0 ? "" : p === "✓" ? "text-white" : "text-white/70"}>{t}</span>
                 </p>
               ))}

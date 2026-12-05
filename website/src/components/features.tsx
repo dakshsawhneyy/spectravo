@@ -6,7 +6,7 @@ const CARDS = [
   { title: "On time, in your time zone", body: "Up to 15 minutes late if your machine was asleep. Later than that, it waits for you instead of posting stale.", shot: "crop-scheduled", alt: "A post page showing when the post goes out, in local time and UTC", art: "clock", artLabel: "leaning on a big clock" },
   { title: "Checks before it retries", body: "If Bluesky doesn't answer clearly, Spectravo asks it before trying again, and every retry reuses the same post ID.", shot: "crop-unsure", alt: "A post page in the 'Not sure yet' state", art: "magnifier", artLabel: "holding a magnifier" },
   { title: "Says why it didn't go out", body: "The reason and what to do next, in plain words. Then one click: post it now, or pick a new time.", shot: "crop-failed", alt: "A post page explaining why a post failed", art: "note", artLabel: "holding out a note" },
-  { title: "Runs on your machine", body: "The app, a worker and Postgres in Docker. Your logins are encrypted with a key that never leaves your .env.", shot: "posts-list", alt: "The list of recent posts with their statuses", art: "hero-wave", artLabel: "waving" },
+  { title: "Runs on your machine", body: "The app, a worker and Postgres in Docker. Your logins are encrypted with a key that never leaves your machine.", shot: "posts-list", alt: "The list of recent posts with their statuses", art: "hero-wave", artLabel: "waving" },
 ];
 
 export function Features() {

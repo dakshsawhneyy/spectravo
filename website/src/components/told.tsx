@@ -1,6 +1,6 @@
-// "Get told what happened": the phone shows the app's REAL alert text (buildAlertMessage in ../src/lib/alerts.ts,
+// "Every post tells you what happened": the phone shows the app's REAL alert text (buildAlertMessage in ../src/lib/alert-message.ts,
 // rendered at build time), next to the list of states with the app's real status lines.
-import { buildAlertMessage } from "@/lib/alerts";
+import { buildAlertMessage } from "@/lib/alert-message";
 import { Art } from "./art";
 import { CheckIcon } from "./icons";
 import { REAL_LOGIN_ERROR, type DemoState } from "~/lib/demo-states";
@@ -27,7 +27,7 @@ function Notification({ title, body, tone }: { title: string; body: string; tone
   const lines = body.split("\n").filter((l) => !l.startsWith("Details:") && !l.startsWith("Open it"));
   return (
     <div className="min-w-0 overflow-hidden rounded-[18px] bg-white/85 p-3 text-[#111311] shadow-[0_8px_24px_-10px_#00000059] backdrop-blur">
-      <div className="flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-wide text-[#6b716d]">
+      <div className="flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-wide text-[#555b57]">
         <span className={`grid size-4 place-items-center rounded-[5px] ${tone === "ok" ? "bg-[#1f7a52]" : "bg-[#d0473d]"} text-white`}>
           {tone === "ok" ? <CheckIcon className="size-2.5" /> : <span className="text-[9px] font-bold">!</span>}
         </span>
@@ -65,14 +65,14 @@ export function Told({ states, faces }: { states: DemoState[]; faces: Partial<Re
 
         {/* states */}
         <div>
-          <h2 className="h2 max-w-[16ch]">Get told what happened. Every time.</h2>
+          <h2 className="h2 max-w-[16ch]">Every post tells you what happened.</h2>
           <p className="lead mt-5 max-w-[30rem]">
-            A ping on your phone (ntfy) or Discord when a post goes live, and the reason when it doesn&apos;t. The notification text is the
-            app&apos;s own.
+            Every post&apos;s page shows its state and the reason. Turn on ntfy or Discord and your phone gets a ping when a post goes live,
+            or when it doesn&apos;t. The notification text is the app&apos;s own.
           </p>
           <ul className="mt-9 grid gap-2">
             {states.map((s) => {
-              const fk = KIND_TO_FACE[s.critter];
+              const fk = KIND_TO_FACE[s.buddy];
               const src = fk ? faces[fk] : null;
               return (
                 <li key={s.key} className="flex items-start gap-3.5 rounded-2xl bg-surface p-3 shadow-[var(--sh-ring)]">

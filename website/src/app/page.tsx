@@ -18,7 +18,7 @@ export default function Home() {
     <>
       <Header />
       <main id="main" className="overflow-x-clip">
-        <HeroStory states={states} faces={{ vo: f.post, scheduled: f.scheduled, retrying: f.retrying, unsure: f.unsure, live: f.live, failed: f.failed }} />
+        <HeroStory states={states} faces={{ post: f.post, scheduled: f.scheduled, retrying: f.retrying, unsure: f.unsure, live: f.live, failed: f.failed }} />
         <Steps />
         <Told states={states} faces={f} />
         <Features />

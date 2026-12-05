@@ -1,4 +1,4 @@
-import { bots } from "~/lib/assets";
+import { buddies } from "~/lib/assets";
 import { Logo } from "./logo";
 import { REPO_URL, repoFile, FIRST_POST_URL } from "~/lib/site";
 
@@ -27,9 +27,9 @@ export function Footer() {
       </div>
       <div className="wrap mt-10 flex flex-col gap-2 border-t border-line pt-6 text-[13px] text-faint sm:flex-row sm:justify-between">
         <p>© 2026 Spectravo contributors. Free software under AGPL-3.0.</p>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-4">
           <span className="flex items-end -space-x-2" aria-hidden>
-            {bots().map((b) => (
+            {buddies().map((b) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img key={b.src} src={b.src} alt="" loading="lazy" className="h-9 w-auto transition-transform hover:-translate-y-1" />
             ))}
