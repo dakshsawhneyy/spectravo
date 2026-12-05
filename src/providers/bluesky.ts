@@ -15,6 +15,9 @@
 // goes through `providerFetch` (12 s timeout). Never log tokens or the app password.
 import { PROVIDER_HTTP_TIMEOUT_MS, ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { newTid } from "@/lib/tid";
+// ONE grapheme counter for the whole app (M4 S1): the same function the composer and the server rules use.
+import { LIMIT as BLUESKY_LIMIT } from "@/platforms/rules/bluesky";
+import { countGraphemes } from "@/platforms/rules/common";
 import { explainRefusal, explainUnsure } from "./bluesky-errors";
 import type {
   Credentials,
@@ -26,7 +29,8 @@ import type {
 } from "./types";
 
 const COLLECTION = "app.bsky.feed.post";
-export const BLUESKY_MAX_GRAPHEMES = 300;
+export const BLUESKY_MAX_GRAPHEMES = BLUESKY_LIMIT;
+export { countGraphemes };
 
 /** Where the XRPC calls go. Default is Bluesky's own entryway; tests/local PDS override it. */
 export function blueskyServiceUrl(): string {
@@ -59,17 +63,6 @@ function serverSays(body: unknown): string {
 function errorName(body: unknown): string {
   const b = asObject(body) as XrpcError;
   return typeof b.error === "string" ? b.error : "";
-}
-
-export function countGraphemes(text: string): number {
-  const Segmenter = (Intl as unknown as { Segmenter?: new (l?: string, o?: object) => { segment(s: string): Iterable<unknown> } }).Segmenter;
-  if (!Segmenter) return Array.from(text).length;
-  let n = 0;
-  for (const _ of new Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
-    void _;
-    n += 1;
-  }
-  return n;
 }
 
 /** The "scope" claim inside a Bluesky access token (the token is NOT verified here, only read). */
