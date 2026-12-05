@@ -262,25 +262,6 @@ main() {
   esac
   export SPECTRAVO_PORT="$port"
 
-  # A port chosen on the command line is saved, so a later `docker compose up` or a second run of this
-  # script keeps it (otherwise the app would quietly move back to 3000).
-  if [ "$port" != "$env_port" ] && { [ -n "$env_port" ] || [ "$port" != "3000" ]; }; then
-    set_env_var SPECTRAVO_PORT "$port"
-    say "Saved SPECTRAVO_PORT=$port in .env so it sticks."
-  fi
-
-  # Links inside alerts use APP_BASE_URL. If the port is not 3000, point it at the port we are really
-  # using, but ONLY when it is unset or still the default: a value you chose is never touched.
-  if [ "$port" != "3000" ]; then
-    current_base=$(get_env_var APP_BASE_URL)
-    case "$current_base" in
-      '' | http://localhost:3000 | http://localhost:3000/)
-        set_env_var APP_BASE_URL "http://localhost:$port"
-        say "Set APP_BASE_URL=http://localhost:$port in .env so links in alerts match your port." ;;
-      *) say "APP_BASE_URL is already set in .env: keeping it." ;;
-    esac
-  fi
-
   # Is something other than Spectravo already using the port? curl exit code 7 means "connection refused",
   # i.e. nobody is listening, which is what we want. If Spectravo itself is already running (a second run
   # of this script), that is fine too. (refuse_to_take_over already made sure that copy is THIS folder's.)
@@ -293,6 +274,26 @@ main() {
         "Stop whatever is using it, or pick another port and run this again:" \
         "  cd $(quoted_dir "$dir") && SPECTRAVO_PORT=$next_port sh install.sh"
     fi
+  fi
+
+  # A port chosen on the command line is saved, so a later `docker compose up` or a second run of this
+  # script keeps it (otherwise the app would quietly move back to 3000).
+  if [ "$port" != "$env_port" ] && { [ -n "$env_port" ] || [ "$port" != "3000" ]; }; then
+    set_env_var SPECTRAVO_PORT "$port"
+    say "Saved SPECTRAVO_PORT=$port in .env so it sticks."
+  fi
+
+  # Links inside alerts use APP_BASE_URL. If the port is not 3000, point it at the port we are really
+  # using, but ONLY when it is unset, still the default, or the address we wrote for the previous port:
+  # a value you chose is never touched.
+  if [ "$port" != "3000" ]; then
+    current_base=$(get_env_var APP_BASE_URL)
+    case "$current_base" in
+      '' | http://localhost:3000 | http://localhost:3000/ | "http://localhost:$env_port")
+        set_env_var APP_BASE_URL "http://localhost:$port"
+        say "Set APP_BASE_URL=http://localhost:$port in .env so links in alerts match your port." ;;
+      *) say "APP_BASE_URL is already set in .env: keeping it." ;;
+    esac
   fi
 
   docker compose up -d --build </dev/null || fail "'docker compose up -d --build' failed." \
