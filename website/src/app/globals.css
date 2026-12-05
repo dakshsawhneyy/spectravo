@@ -113,9 +113,9 @@ body {
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
     height: 44px; padding: 0 20px; border-radius: 999px; font-weight: 550; font-size: 15px;
-    white-space: nowrap; transition: background-color .15s, box-shadow .15s, transform .12s;
+    white-space: nowrap; transition: background-color .15s ease, box-shadow .15s ease, transform .16s cubic-bezier(.23, 1, .32, 1);
   }
-  .btn:active { transform: scale(.985); }
+  .btn:active { transform: scale(.97); }
   .btn svg { width: 18px; height: 18px; }
   .btn-primary { background: var(--accent); color: var(--accent-fg); box-shadow: inset 0 1px 0 #ffffff26, 0 1px 2px #0000001f; }
   .btn-primary:hover { background: var(--accent-strong); }
@@ -151,13 +151,14 @@ body {
 }
 
 
-/* One word per page gets the spectrum (spectrum + voice). */
-.spectrum {
-  background: linear-gradient(92deg, #1c8f5a 0%, #12898b 30%, #4f7cf0 62%, #9a63ee 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  padding-bottom: .08em;
+/* One word per page gets the spectrum (spectrum + voice): solid text with a four-band bar under it, one band per
+   platform. (Gradient-filled text was flagged by the Impeccable detector as a generic AI tell.) */
+.spectrum { position: relative; white-space: nowrap; }
+.spectrum::after {
+  content: ""; position: absolute; left: .03em; right: .42em; bottom: -.04em; height: .1em; border-radius: 99px;
+  background: linear-gradient(90deg, #1c8f5a 0 25%, #12898b 25% 50%, #3d6fe0 50% 75%, #f0603f 75%);
 }
-[data-theme="dark"] .spectrum { background-image: linear-gradient(92deg, #45d08c 0%, #3cc6d0 30%, #7d9cff 62%, #bb8cff 100%); }
+[data-theme="dark"] .spectrum::after { background: linear-gradient(90deg, #45d08c 0 25%, #3cc6d0 25% 50%, #7d9cff 50% 75%, #ff8a6b 75%); }
 
 /* The buddies in the landing card: idle bob, lift on hover/focus, tooltip with the real status text. */
 .buddy-member { position: relative; display: grid; justify-items: center; border-radius: 16px; }

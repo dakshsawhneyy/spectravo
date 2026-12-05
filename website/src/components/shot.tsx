@@ -10,7 +10,7 @@ export function Shot({ name, alt, label, className = "", crop = false }: { name:
           <span className="size-2 rounded-full bg-line-strong" />
           <span className="size-2 rounded-full bg-line-strong" />
           <span className="size-2 rounded-full bg-line-strong" />
-          <span className="ml-2 font-mono text-[10.5px] text-faint">localhost:3000</span>
+          <span className="ml-2 font-mono text-[11px] text-faint">localhost:3000</span>
         </div>
       )}
       {src ? (

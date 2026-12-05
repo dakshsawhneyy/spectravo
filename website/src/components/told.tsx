@@ -27,7 +27,7 @@ function Notification({ title, body, tone }: { title: string; body: string; tone
   const lines = body.split("\n").filter((l) => !l.startsWith("Details:") && !l.startsWith("Open it"));
   return (
     <div className="min-w-0 overflow-hidden rounded-[18px] bg-white/85 p-3 text-[#111311] shadow-[0_8px_24px_-10px_#00000059] backdrop-blur">
-      <div className="flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-wide text-[#555b57]">
+      <div className="flex items-center gap-2 text-[11.5px] font-medium uppercase tracking-wide text-[#555b57]">
         <span className={`grid size-4 place-items-center rounded-[5px] ${tone === "ok" ? "bg-[#1f7a52]" : "bg-[#d0473d]"} text-white`}>
           {tone === "ok" ? <CheckIcon className="size-2.5" /> : <span className="text-[9px] font-bold">!</span>}
         </span>
@@ -50,7 +50,7 @@ export function Told({ states, faces }: { states: DemoState[]; faces: Partial<Re
         {/* phone */}
         <div className="relative mx-auto w-full max-w-[400px]">
           <div className="relative mx-auto w-[280px] rounded-[44px] bg-[#111311] p-[10px] shadow-[0_40px_80px_-30px_#00000080]">
-            <div className="relative h-[540px] overflow-hidden rounded-[35px] bg-[linear-gradient(160deg,#a6e3c7,#7aa7e8_55%,#b394e8)]">
+            <div className="relative h-[540px] overflow-hidden rounded-[35px] bg-[linear-gradient(160deg,#17694c,#1d5a80_55%,#243c74)]">
               <div className="absolute left-1/2 top-2.5 h-6 w-24 -translate-x-1/2 rounded-full bg-[#111311]" />
               <p className="mt-16 text-center text-[54px] font-[300] leading-none tracking-[-0.04em] text-white/95">22:00</p>
               <p className="mt-1 text-center text-[13px] font-medium text-white/85">Friday, 4 December</p>

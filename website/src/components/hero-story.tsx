@@ -237,8 +237,7 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
       <section className="buddy-card wrap relative z-10" aria-labelledby="buddy-title">
         <div className="rounded-[30px] bg-surface px-4 pb-6 pt-8 shadow-[var(--sh-card)] sm:px-8 sm:pb-8 sm:pt-10">
           <div className="text-center">
-            <p className="eyebrow">Meet the buddies</p>
-            <h2 id="buddy-title" className="h2 mx-auto mt-3 max-w-[22ch] !text-[clamp(1.7rem,3.2vw,2.4rem)]">
+            <h2 id="buddy-title" className="h2 mx-auto max-w-[22ch] !text-[clamp(1.7rem,3.2vw,2.4rem)]">
               The states you&apos;ll see most. <span className="dim">Spectravo tells you which.</span>
             </h2>
           </div>

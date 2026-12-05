@@ -19,9 +19,9 @@ export function Compare() {
         <h2 className="h2 max-w-[22ch]">How it compares.</h2>
         <p className="lead mt-4 max-w-[38rem]">If you&apos;d rather someone else ran it and you&apos;re happy paying monthly, a hosted tool is a fine choice. If you want it free and on your own machine, that&apos;s Spectravo.</p>
 
-        <div className="shell relative mt-20">
+        <div className="relative mt-20">
           <Art name="buddy-scheduled" label="sleepy buddy" className="absolute -top-[92px] right-8 z-10 size-[110px]" />
-          <div className="panel overflow-x-auto">
+          <div className="panel overflow-x-auto !rounded-[22px]">
             <table className="w-full min-w-[720px] border-collapse text-left text-[14.5px]">
               <caption className="sr-only">Spectravo compared with typical hosted and self-hosted schedulers</caption>
               <thead>
