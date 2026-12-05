@@ -17,7 +17,7 @@ function Step({ n, title, body, art, artLabel, children, flip = false }: { n: st
     <li className={`grid grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-14 ${flip ? "lg:[&>*:first-child]:order-2" : ""}`}>
       <div>
         <span className="grid size-10 place-items-center rounded-full bg-accent font-mono text-[14px] font-semibold text-white">{n}</span>
-        <h3 className="mt-5 text-[clamp(1.6rem,2.6vw,2.1rem)] font-[560] leading-[1.1] tracking-[-0.035em]">{title}</h3>
+        <h3 className="mt-5 text-[clamp(1.6rem,2.6vw,2.1rem)] font-[640] leading-[1.1] tracking-[-0.02em]">{title}</h3>
         <p className="mt-3 max-w-[28rem] text-[16px] leading-relaxed text-muted">{body}</p>
       </div>
       <div className="relative">

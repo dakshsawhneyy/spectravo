@@ -1,8 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
+import { Bricolage_Grotesque } from "next/font/google";
 import "./globals.css";
 import { SITE_URL } from "~/lib/site";
+
+// Headings only (Daksh, 5 Dec): more character than Geist, which every Next starter uses. Self-hosted at build
+// time by next/font: no request to Google from visitors' browsers.
+const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", display: "swap", axes: ["opsz"] });
 
 // Social-card image (1200x630) lives in public/og.png; the URL is built from the one site config value.
 const OG_IMAGE = new URL("og.png", SITE_URL).toString();
@@ -36,7 +41,7 @@ const THEME_SCRIPT = `try{var t=localStorage.getItem('theme')||(matchMedia('(pre
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+    <html lang="en" data-theme="light" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable} ${display.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

@@ -170,7 +170,7 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
             <p className="text-[13.5px] font-medium text-muted">
               <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · posting to Bluesky today
             </p>
-            <h1 className="mt-7 text-[clamp(2.6rem,6.4vw,5.2rem)] font-[560] leading-[1.04] tracking-[-0.055em]">
+            <h1 className="mt-7 text-[clamp(2.6rem,6.4vw,5.2rem)] font-[640] leading-[1.04] tracking-[-0.026em]">
               Write it once.
               <br />
               <span className="dim">Post it</span> <span className="spectrum">everywhere.</span>
