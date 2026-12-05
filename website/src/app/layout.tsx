@@ -2,8 +2,14 @@ import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
+import { SITE_URL } from "~/lib/site";
+
+// Social-card image (1200x630) lives in public/og.png; the URL is built from the one site config value.
+const OG_IMAGE = new URL("og.png", SITE_URL).toString();
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  alternates: { canonical: SITE_URL },
   title: "Spectravo: write once, post everywhere",
   description:
     "An open-source social scheduler you run yourself. Write once, schedule it, and get told when it's live or why it isn't. Free, light, honest. Pre-launch, built in public.",
@@ -11,7 +17,11 @@ export const metadata: Metadata = {
     title: "Spectravo: write once, post everywhere",
     description: "Open-source social scheduler you run yourself. Free, light, honest. Built in public.",
     type: "website",
+    url: SITE_URL,
+    siteName: "Spectravo",
+    images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: "Spectravo: write once, post everywhere" }],
   },
+  twitter: { card: "summary_large_image", images: [OG_IMAGE] },
 };
 
 export const viewport: Viewport = {

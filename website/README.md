@@ -9,6 +9,22 @@ npm run dev      # http://localhost:4321
 npm run build    # writes ./out (plain static files, host anywhere)
 ```
 
+## Where it is served from
+
+Two build-time env vars, read in one place (`src/lib/site.ts`); both default to "served at the root":
+
+| Var | Meaning | Example |
+|---|---|---|
+| `SITE_BASE_PATH` | `""` = domain root; `/spectravo` = GitHub Pages project site | `SITE_BASE_PATH=/spectravo npm run build` |
+| `SITE_ORIGIN` | scheme + host, used for canonical / Open Graph URLs | `https://dakshsawhneyy.github.io` (default) |
+
+Next adds the base path to `/_next/*`, the favicon and in-site links. Plain `<img src>` / CSS `url()` do not get it,
+so every image URL goes through `withBase()` (see `src/lib/assets.ts`); never hard-code `"/art/..."` in a component.
+`.github/workflows/pages.yml` builds with `SITE_BASE_PATH=/spectravo` and deploys `out/` to
+https://dakshsawhneyy.github.io/spectravo/. When a domain is added, change the two env values in that workflow
+(`SITE_BASE_PATH: ""`, `SITE_ORIGIN: https://your-domain`). `public/og.png` is the 1200x630 social card;
+`public/.nojekyll` is copied to `out/` so a Jekyll-based host would not drop `_next/`.
+
 Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in the ops workspace):
 
 - **Every claim is true today, or labelled as planned.** Platform badges say what works now.

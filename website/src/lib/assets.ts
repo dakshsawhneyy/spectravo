@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 // Art and screenshots arrive over time; a missing file renders a clearly-labelled placeholder instead.
 import fs from "node:fs";
 import path from "node:path";
+import { withBase } from "./site";
 
 const PUBLIC = path.join(process.cwd(), "public");
 const EXT = [".webp", ".png", ".jpg"];
@@ -11,7 +12,7 @@ function find(dir: string, name: string): string | null {
   for (const e of EXT) {
     const file = path.join(PUBLIC, dir, name + e);
     // ?v=<content hash>: when an image is replaced its URL changes, so browsers never show a stale cached copy
-    if (fs.existsSync(file)) return `/${dir}/${name}${e}?v=${crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex").slice(0, 8)}`;
+    if (fs.existsSync(file)) return withBase(`/${dir}/${name}${e}?v=${crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex").slice(0, 8)}`);
   }
   return null;
 }
