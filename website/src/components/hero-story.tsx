@@ -52,7 +52,9 @@ function Face({ kind, id, faces, className }: { kind: BuddyKind; id: string; fac
   return <BuddySvg kind={kind} id={id} className={className} />;
 }
 
-export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?: FaceMap }) {
+export type HeroShot = { src: string; alt: string };
+
+export function HeroStory({ states, faces = {}, shots = [] }: { states: DemoState[]; faces?: FaceMap; shots?: HeroShot[] }) {
   const block = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -150,9 +152,13 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
     obs.observe(root);
     addEventListener("resize", kick);
     addEventListener("scroll", kick, { passive: true });
+    const ro = new ResizeObserver(kick);
+    ro.observe(intro);
+    document.fonts?.ready.then(kick);
     kick();
     return () => {
       obs.disconnect();
+      ro.disconnect();
       removeEventListener("resize", kick);
       removeEventListener("scroll", kick);
       if (raf) cancelAnimationFrame(raf);
@@ -189,6 +195,32 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
                 <ArrowRight />
               </a>
             </div>
+
+            {/* The crew stands on top of the real app (sample data). In the pinned layout the windows run off the bottom of
+                the screen; with reduced motion they are a normal, faded-out preview. */}
+            <div className="hero-stage">
+              <div className="buddy-row" aria-hidden>
+                {BUDDIES.map((k) => (
+                  <span key={k} className="buddy-spot">
+                    <Face faces={faces} kind={k} id={`row-${k}`} className="story-static block size-full" />
+                  </span>
+                ))}
+              </div>
+              <div className="hero-shots">
+                {shots.map((s, i) => (
+                  <figure key={s.src} className={`hero-shot ${i === 0 ? "hero-shot-a" : "hero-shot-b"}`}>
+                    <div className="flex items-center gap-1.5 border-b border-line bg-subtle px-3 py-2" aria-hidden>
+                      <span className="size-2.5 rounded-full bg-[#ff5f57]" />
+                      <span className="size-2.5 rounded-full bg-[#febc2e]" />
+                      <span className="size-2.5 rounded-full bg-[#28c840]" />
+                      <span className="ml-3 rounded-md bg-surface px-2.5 py-0.5 font-mono text-[11px] text-faint shadow-[var(--sh-ring)]">localhost:3000</span>
+                    </div>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={s.src} alt={s.alt} className="block h-auto w-full" decoding="async" fetchPriority={i === 1 ? "high" : "auto"} />
+                  </figure>
+                ))}
+              </div>
+            </div>
           </div>
 
           <p className="story-words">
@@ -214,13 +246,6 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
             ))}
           </p>
 
-          <div className="buddy-row" aria-hidden>
-            {BUDDIES.map((k) => (
-              <span key={k} className="buddy-spot">
-                <Face faces={faces} kind={k} id={`row-${k}`} className="story-static block size-full" />
-              </span>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -228,7 +253,9 @@ export function HeroStory({ states, faces = {} }: { states: DemoState[]; faces?:
       <div className="buddy-flight" aria-hidden>
         {BUDDIES.map((k) => (
           <div key={k} className="buddy-flyer">
-            <Face faces={faces} kind={k} id={`fly-${k}`} className="block size-full" />
+            <div className="buddy-idle">
+              <Face faces={faces} kind={k} id={`fly-${k}`} className="block size-full" />
+            </div>
           </div>
         ))}
       </div>

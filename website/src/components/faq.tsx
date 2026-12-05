@@ -49,7 +49,7 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
 
 export function Faq() {
   return (
-    <section id="faq" className="scroll-mt-20 py-24 sm:py-28">
+    <section id="faq" className="band band-mint scroll-mt-20 py-24 sm:py-28">
       <div className="wrap grid gap-10 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <Art name="buddy-unsure" label="the ? buddy" className="mb-4 size-[130px] -rotate-6" />

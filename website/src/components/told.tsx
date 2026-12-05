@@ -45,7 +45,7 @@ function Notification({ title, body, tone }: { title: string; body: string; tone
 
 export function Told({ states, faces }: { states: DemoState[]; faces: Partial<Record<FaceKind, string | null>> }) {
   return (
-    <section className="py-24 sm:py-32">
+    <section className="band band-deep py-28 sm:py-36">
       <div className="wrap grid items-center gap-16 lg:grid-cols-2 lg:gap-12">
         {/* phone */}
         <div className="relative mx-auto w-full max-w-[400px]">
@@ -60,7 +60,7 @@ export function Told({ states, faces }: { states: DemoState[]; faces: Partial<Re
               </div>
             </div>
           </div>
-          <Art name="phone" label="holding up a phone" className="absolute -bottom-8 -left-4 size-[170px] sm:-left-16 sm:size-[200px]" />
+          <Art name="phone" label="holding up a phone" className="absolute -bottom-8 left-0 size-[170px] sm:size-[200px] xl:-left-16" />
         </div>
 
         {/* states */}

@@ -10,7 +10,7 @@ sh install.sh`;
 
 export function Install() {
   return (
-    <section id="install" className="scroll-mt-20 py-24 sm:py-32">
+    <section id="install" className="band band-ink scroll-mt-20 py-24 sm:py-32">
       <div className="wrap max-w-[920px] text-center">
         <BuddyCycle buddies={buddies()} interval={2200} className="mx-auto mb-4 size-[150px]" />
         <h2 className="h2">Install it with one line.</h2>
