@@ -1,6 +1,6 @@
 # Spectravo
 
-**Free. Light. Honest.** Write once, post to X, LinkedIn and Bluesky. Run it yourself with one command.
+**Free. Light. Honest.** The idea: write once, post everywhere. Today it posts to Bluesky; X and LinkedIn are next. Run it yourself with one command.
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
 > worker with retries and alerts. The composer (one idea, a version per platform), X and LinkedIn are next.
@@ -14,13 +14,24 @@ You need Docker with Compose 2.24 or newer. That is all: no Node, no manual key 
 curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh
 ```
 
-(Linux, macOS, WSL or git-bash. On native Windows, use WSL or git-bash.) It checks Docker, downloads Spectravo
-into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never printed, never overwritten), starts
-everything, waits until it is healthy, and then tells you to open <http://localhost:3000>. It is safe to run twice.
-**Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
-If port 3000 is busy: `SPECTRAVO_PORT=3001 sh install.sh`.
+**Where it has been tested:** Linux (Ubuntu in WSL, with Docker 29 and Compose 2.40). macOS should work, but is not
+tested yet. git-bash on Windows is not tested either; on native Windows, use WSL.
 
-Prefer to read the script before you run it? It is [`install.sh`](install.sh), about 200 lines of plain shell.
+It checks Docker, downloads Spectravo into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never
+printed, never overwritten), starts everything, waits until it is healthy, and then tells you to open
+<http://localhost:3000>. It is safe to run twice.
+**Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
+
+- **Port 3000 busy?** Run it again from the folder it printed, with another port:
+  `cd spectravo && SPECTRAVO_PORT=3001 sh install.sh` (from a clone you are already in: `SPECTRAVO_PORT=3001 sh install.sh`).
+  The port is saved in `.env`, so later `docker compose up` calls keep it.
+- **Already installed somewhere else?** The installer stops instead of touching that copy (all copies share one Docker
+  project and one database). Run it in the folder you installed it in, or for a second copy use another project name:
+  `COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh`. (A second copy rebuilds the shared `spectravo:local`
+  image tag, so do not run two different versions side by side yet.)
+
+Prefer to read the script before you run it? It is [`install.sh`](install.sh), plain shell, no Node. Read it top to bottom
+in a few minutes.
 
 ### The manual way
 
