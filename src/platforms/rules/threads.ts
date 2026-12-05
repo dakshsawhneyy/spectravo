@@ -3,7 +3,7 @@
 // Source (read 5 Dec 2026, "Updated Oct 30, 2026"): https://developers.facebook.com/documentation/threads/posts
 // How ZWJ emoji sequences count is NOT stated (UNVERIFIED). We count one whole emoji sequence (a
 // grapheme) as its UTF-8 byte length, which is the largest sensible reading: it can over-count, never under-count.
-import { extractHashtags, extractUrlsWithIndices } from "twitter-text";
+import { extractHashtags, extractUrlsWithIndices } from "./twitter";
 import { EMPTY_PROBLEM, finish, graphemes, prepareText, utf8ByteLength, type PlatformRules, type RuleResult } from "./common";
 
 export const LIMIT = 500;

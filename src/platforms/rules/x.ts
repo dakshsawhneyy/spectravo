@@ -4,7 +4,7 @@
 // twitter-text 3.1.0 is from 2020. Newer emoji it does not know are counted as separate emoji,
 // which OVER-counts: the safe direction (we may warn early, never let an over-long post through).
 // Premium long posts: not in v1 (UNVERIFIED).
-import { hasInvalidCharacters, parseTweet } from "twitter-text";
+import { hasInvalidCharacters, parseTweet } from "./twitter";
 import { EMPTY_PROBLEM, finish, prepareText, type PlatformRules, type RuleResult } from "./common";
 
 export const LIMIT = 280;
