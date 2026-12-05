@@ -22,7 +22,10 @@ function Step({ n, title, body, art, artLabel, children, flip = false }: { n: st
       </div>
       <div className="relative">
         {children}
-        <Art name={art} label={artLabel} flip={flip} className={`-mt-8 ml-auto size-[120px] sm:absolute sm:-bottom-10 sm:mt-0 sm:size-[190px] ${flip ? "sm:-left-12" : "sm:-right-10"}`} />
+        {/* Flipped step (the Bluesky form): its screenshot has text right down to the bottom corners, so this buddy
+            hangs BELOW the window and only touches its bottom edge (it used to cover the Alerts text). It stays
+            at the right in one column and moves to the left once the text sits beside the shot (lg). */}
+        <Art name={art} label={artLabel} flip={flip} className={`-mt-8 ml-auto size-[120px] sm:absolute sm:mt-0 ${flip ? "sm:-bottom-[128px] sm:-right-5 sm:size-[150px] lg:right-auto lg:-left-6" : "sm:-bottom-10 sm:-right-10 sm:size-[190px]"}`} />
       </div>
     </li>
   );
