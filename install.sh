@@ -89,6 +89,7 @@ quoted_dir() {
 refuse_to_take_over() {
   will_make_key="$1"
   here=$(pwd)
+  here_phys=$(pwd -P)
 
   # Which compose project does this folder use? COMPOSE_PROJECT_NAME (shell or .env) beats `name:`.
   project=$(docker compose config 2>/dev/null </dev/null | sed -n 's/^name: *//p' | head -n 1 | tr -d '\r"'"'") || project=""
@@ -99,7 +100,6 @@ refuse_to_take_over() {
   # Which of those containers belong to THIS folder? (The label holds the folder the stack was started in.)
   mine_ids=""
   if [ -n "$all_ids" ]; then
-    here_phys=$(pwd -P)
     here_win=$(pwd -W 2>/dev/null || true) # git-bash only: the C:/... form
     for candidate in "$here" "$here_phys" "$here_win"; do
       [ -n "$candidate" ] || continue
@@ -113,8 +113,13 @@ $found"
   other_dir=""
   for id in $all_ids; do
     if ! printf '%s\n' "$mine_ids" | grep -qx "$id"; then
-      other_dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" </dev/null 2>/dev/null || true)
-      [ -n "$other_dir" ] || other_dir="another folder"
+      label=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" </dev/null 2>/dev/null || true)
+      # Compose stores the folder as it was typed, so a run through a symlink leaves the symlink path in
+      # the label. If that path leads to THIS folder, the container is mine after all.
+      if [ -n "$label" ] && [ "$(cd "$label" 2>/dev/null && pwd -P)" = "$here_phys" ]; then
+        continue
+      fi
+      other_dir="${label:-another folder}"
       break
     fi
   done
@@ -123,7 +128,8 @@ $found"
     fail "Spectravo is already installed in $other_dir." \
       "Run it there, or set COMPOSE_PROJECT_NAME for a second copy." \
       "Nothing was changed: your running Spectravo and its database were not touched." \
-      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh"
+      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh" \
+      "  (Both copies build the same image tag, spectravo:local, so the second copy's build replaces the first copy's image. Re-run sh install.sh in the first copy to rebuild it.)"
   fi
 
   # No running copy elsewhere. But a fresh key next to an old database would lock that database's
@@ -138,7 +144,8 @@ $found"
     fail "Spectravo is already installed in another folder (the database volume ${project}_pgdata exists)." \
       "Run it there, or set COMPOSE_PROJECT_NAME for a second copy." \
       "Nothing was changed. A new key would not open the saved tokens in the old database." \
-      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh"
+      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh" \
+      "  (Both copies build the same image tag, spectravo:local, so the second copy's build replaces the first copy's image. Re-run sh install.sh in the first copy to rebuild it.)"
   fi
 }
 
@@ -265,7 +272,15 @@ main() {
   # Is something other than Spectravo already using the port? curl exit code 7 means "connection refused",
   # i.e. nobody is listening, which is what we want. If Spectravo itself is already running (a second run
   # of this script), that is fine too. (refuse_to_take_over already made sure that copy is THIS folder's.)
-  if [ -z "$(docker compose ps --status running -q web 2>/dev/null || true)" ]; then
+  # The same goes for a port CHANGE on a running install: web is up, but on the old port, so the new port
+  # must be free too (otherwise `up` fails with "address already in use" and the app is left down).
+  running_port=""
+  if [ -n "$(docker compose ps --status running -q web 2>/dev/null || true)" ]; then
+    running_port=$(docker compose port web 3000 </dev/null 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | head -n 1 || true)
+    # If we cannot tell which port it is on, assume it is the one we were asked for (skip the check).
+    [ -n "$running_port" ] || running_port="$port"
+  fi
+  if [ "$running_port" != "$port" ]; then
     rc=0
     curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$port/" || rc=$?
     if [ "$rc" -ne 7 ]; then
@@ -283,15 +298,22 @@ main() {
     say "Saved SPECTRAVO_PORT=$port in .env so it sticks."
   fi
 
-  # Links inside alerts use APP_BASE_URL. If the port is not 3000, point it at the port we are really
-  # using, but ONLY when it is unset, still the default, or the address we wrote for the previous port:
-  # a value you chose is never touched.
-  if [ "$port" != "3000" ]; then
-    current_base=$(get_env_var APP_BASE_URL)
+  # Links inside alerts use APP_BASE_URL. Keep it pointing at the port we are really using, but ONLY when
+  # it is unset, still the default, or the address we wrote for the previous port: a value you chose is
+  # never touched. (This also runs when you go back to 3000, and writes nothing if nothing changes.)
+  want_base="http://localhost:$port"
+  current_base=$(get_env_var APP_BASE_URL)
+  if [ "$current_base" = "$want_base" ] || { [ "$port" = "3000" ] && [ "$current_base" = "http://localhost:3000/" ]; }; then
+    :   # already right
+  else
     case "$current_base" in
       '' | http://localhost:3000 | http://localhost:3000/ | "http://localhost:$env_port")
-        set_env_var APP_BASE_URL "http://localhost:$port"
-        say "Set APP_BASE_URL=http://localhost:$port in .env so links in alerts match your port." ;;
+        if [ -z "$current_base" ] && [ "$port" = "3000" ]; then
+          :   # unset at the default port: the app's default is already right
+        else
+          set_env_var APP_BASE_URL "$want_base"
+          say "Set APP_BASE_URL=$want_base in .env so links in alerts match your port."
+        fi ;;
       *) say "APP_BASE_URL is already set in .env: keeping it." ;;
     esac
   fi
