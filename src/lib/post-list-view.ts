@@ -30,6 +30,15 @@ export function firstLine(text: string, max = 90): string {
   return line.length > max ? `${line.slice(0, max - 1).trim()}\u2026` : line;
 }
 
+// The title is the first line of what the post says. But once a tab has left draft, the main text can be edited
+// afterwards (copy-only tabs stay editable) and then it is NOT what went out or what will go out. Then the row
+// names the text of the first tab that left draft, so "Bluesky · Live" never sits next to words Bluesky never got.
+export function rowTitle(item: PostListItem): string {
+  const sent = item.tabs.filter((t) => t.status !== "draft");
+  if (sent.length > 0 && sent.some((t) => t.body !== item.main)) return firstLine(sent[0].body);
+  return firstLine(item.main);
+}
+
 export function summarizePost(item: PostListItem, opts: { graceMinutes: number; maxAttempts: number; now?: Date }): RowSummary {
   const chips: RowChip[] = [];
   const states: Array<ShownState | "draft"> = [];
@@ -81,5 +90,5 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
         : state === "draft"
           ? "Draft"
           : null;
-  return { postId: item.postId, title: firstLine(item.main), state, when, href: item.allDraft ? `/compose/${item.postId}` : `/posts/${item.postId}`, chips };
+  return { postId: item.postId, title: rowTitle(item), state, when, href: item.allDraft ? `/compose/${item.postId}` : `/posts/${item.postId}`, chips };
 }

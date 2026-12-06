@@ -4,7 +4,7 @@ import type { PostListItem, PostListTab } from "./post-view";
 
 const opts = { graceMinutes: 15, maxAttempts: 4, now: new Date("2026-12-06T10:00:00Z") };
 const tab = (platform: PostListTab["platform"], over: Partial<PostListTab> = {}): PostListTab => ({
-  variantId: `v-${platform}`, platform, status: "draft", body: "x", connected: false, included: true, scheduledAt: null, scheduledTimezone: null,
+  variantId: `v-${platform}`, platform, status: "draft", body: "Hello there\nsecond line", connected: false, included: true, scheduledAt: null, scheduledTimezone: null,
   retryAt: null, externalUrl: null, attemptStatus: null, attemptError: null, attemptCount: 0, ...over,
 });
 const item = (tabs: PostListTab[], main = "Hello there\nsecond line", allDraft = tabs.every((t) => t.status === "draft")): PostListItem => ({ postId: "p1", main, updatedAt: new Date(), tabs, allDraft });
@@ -58,5 +58,30 @@ describe("one row per post, one chip per tab", () => {
 
   it("the text is only ever data: a tag in the title stays a tag (the page renders it as text)", () => {
     expect(summarizePost(item([tab("bluesky")], "<script>alert(1)</script>"), opts).title).toBe("<script>alert(1)</script>");
+  });
+});
+
+describe("the title is never text that did not go out (S-063 R3)", () => {
+  const live = { connected: true, status: "published" as const, externalUrl: "https://bsky.app/x" };
+  it("main text edited after Bluesky went out: the title is what Bluesky got", () => {
+    const s = summarizePost(item([tab("bluesky", { ...live, body: "Written in tab A." }), tab("x")], "Written in tab A. typed in stale tab B"), opts);
+    expect(s.title).toBe("Written in tab A.");
+    expect(s.chips[0].text).toBe("Bluesky · Live");
+  });
+  it("a scheduled tab that holds older text than the main text: the title is the scheduled text", () => {
+    const s = summarizePost(item([tab("x"), tab("bluesky", { ...sched, body: "Original text." })], "Original text. EDITED LATER"), opts);
+    expect(s.title).toBe("Original text.");
+  });
+  it("the first tab that left draft decides, even when another tab is still a draft with the new text", () => {
+    const s = summarizePost(item([tab("threads", { connected: true, body: "New main text" }), tab("bluesky", { ...sched, body: "Old text\nline 2" })], "New main text"), opts);
+    expect(s.title).toBe("Old text");
+  });
+  it("nothing changed after sending: the title is the main text, as before", () => {
+    const s = summarizePost(item([tab("bluesky", { ...live, body: "Same text" })], "Same text"), opts);
+    expect(s.title).toBe("Same text");
+  });
+  it("only drafts: the title is the main text, whatever the draft tabs hold", () => {
+    const s = summarizePost(item([tab("bluesky", { connected: true, body: "old draft body" })], "Fresh main"), opts);
+    expect(s.title).toBe("Fresh main");
   });
 });
