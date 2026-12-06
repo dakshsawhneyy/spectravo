@@ -88,6 +88,9 @@ jobs:
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # docker-compose.yml has no default project name (see its top comment); a fresh CI checkout has no .env.
+      COMPOSE_PROJECT_NAME: spectravo-ci
     steps:
       - uses: actions/checkout@v4
 
@@ -103,7 +106,7 @@ jobs:
           {
             echo '### Image size and memory'
             echo '```'
-            docker images spectravo:local --format 'image {{.Repository}}:{{.Tag}} {{.Size}}'
+            docker images "${COMPOSE_PROJECT_NAME}:local" --format 'image {{.Repository}}:{{.Tag}} {{.Size}}'
             docker stats --no-stream --format '{{.Name}}  {{.MemUsage}}'
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
