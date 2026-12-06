@@ -16,6 +16,7 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
   over_limit: "The text is longer than the platform allows, so nothing was scheduled. Shorten it.",
   nothing_to_schedule: "Nothing to schedule: connect a platform or include a tab. Tabs that are copy-only or left out are never sent.",
   already_scheduled: "Already scheduled. Nothing was changed.",
+  already_scheduled_different_text: "This post is already scheduled with different text. Nothing was changed. Open it to see what will go out.",
   state_changed: "Nothing was scheduled because the post changed meanwhile. Reload it and look at each tab.",
   text_changed: "The text is not what you saw (it changed somewhere else), so nothing was scheduled. Reload it and check the text.",
   text_differs: "This tab would post OLD text: it follows the main text, but the main text changed since. Use the main text, or keep this tab's text.",
