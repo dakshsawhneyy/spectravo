@@ -5,9 +5,10 @@ import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
-import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor } from "@/lib/schedule-messages";
+import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
+import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import {
   connectBlueskyAction,
@@ -29,11 +30,7 @@ const MESSAGES: Record<string, string> = {
   weak_password: "Use a password of at least 10 characters.",
   already_set_up: "This Spectravo already has an account. Sign in instead.",
   bad_login: "That email and password do not match.",
-  empty: "Write something first.",
-  too_long: "That is longer than Bluesky allows (300 characters). Shorten it and try again.",
   no_connection: "Connect Bluesky first.",
-  connection_inactive: "The Bluesky connection needs to be reconnected before posting.",
-  bad_request: "That request was not valid. Reload the page and try again.",
   ...SCHEDULE_MESSAGES,
   ...CONNECT_ERRORS,
 };
@@ -41,13 +38,14 @@ const MESSAGES: Record<string, string> = {
 const field =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-function Notice({ code }: { code?: string }) {
+function Notice({ code, platforms = [] }: { code?: string; platforms?: PlatformId[] }) {
   if (!code) return null;
   if (code === "connected") return <p className="rounded-lg bg-muted px-3 py-2 text-sm">Bluesky connected.</p>;
   if (SCHEDULE_OK_CODES.has(code)) return <p className="rounded-lg bg-muted px-3 py-2 text-sm">{messageFor(MESSAGES, code)}</p>;
+  const known = messageFor(MESSAGES, code);
   return (
     <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
-      {messageFor(MESSAGES, code) ?? "Something went wrong. Nothing was posted."}
+      {known ? withPlatforms(known, platforms) : "Something went wrong. Nothing was posted."}
     </p>
   );
 }
@@ -55,10 +53,11 @@ function Notice({ code }: { code?: string }) {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ e?: string; c?: string; p?: string }>;
+  searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string }>;
 }) {
   const q = await searchParams;
   const notice = q.e ?? q.c ?? q.p;
+  const noticePlatforms = platformsFromParam(q.pl);
 
   const user = await getCurrentUser();
   if (!user) {
@@ -106,6 +105,9 @@ export default async function Home({
           where post_variant_id = v.id order by attempt_number desc limit 1
        ) a on true
       where p.workspace_id = $1
+        -- Interim until slice S3b-safety (N4, grouped per-post list): show only the tabs that are on the
+        -- calendar (connected AND included), so copy-only / left-out tabs do not appear as extra "draft" rows.
+        and v.connection_id is not null and v.included
       order by p.created_at desc
       limit 10`,
     [user.workspaceId],
@@ -126,7 +128,7 @@ export default async function Home({
         </form>
       </header>
 
-      <Notice code={notice} />
+      <Notice code={notice} platforms={noticePlatforms} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">Bluesky</h2>

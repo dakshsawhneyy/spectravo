@@ -21,7 +21,7 @@ describe.skipIf(!url)("counter, stored body and publish path agree (Postgres)", 
     await p?.cleanup();
   }, 60_000);
 
-  /** Save a draft, then do by hand what S3a's schedule step will do to the Bluesky tab (draft -> scheduled, due now). */
+  /** Save a draft, then FORCE the Bluesky tab to scheduled by hand (bypassing moveToScheduled), so the worker's own check is tested as the last line of defence. */
   async function draftThenSend(main: string) {
     const r = await saveDraft({ workspaceId: p.workspaceId, userId: p.userId, clientRequestId: randomUUID(), baseRevision: null, main, tabs: [] });
     if (!r.ok || !r.saved) throw new Error(`save failed: ${JSON.stringify(r)}`);
@@ -69,15 +69,34 @@ describe.skipIf(!url)("counter, stored body and publish path agree (Postgres)", 
     expect(p.fake.records.size).toBe(0);
   });
 
-  it("the old Post now / Schedule forms use the same check and the same trimmed text", async () => {
-    const { checkText } = await import("@/lib/post-now");
-    expect(checkText("a".repeat(300) + "\r\n")).toEqual({ ok: true, text: "a".repeat(300) });
-    expect(checkText("a\rb")).toEqual({ ok: true, text: "a\nb" }); // a lone CR too (the old code only fixed CRLF)
-    expect(checkText("  \n")).toMatchObject({ ok: false, code: "empty" });
-    expect(checkText("a".repeat(301))).toMatchObject({ ok: false, code: "too_long", message: "Bluesky allows 300 characters per post. This one is 301." });
-    const bytes = checkText("क्षि".repeat(300));
-    expect(bytes).toMatchObject({ ok: false, code: "too_long" });
-    if (!bytes.ok) expect(bytes.message).toContain("3,000 bytes");
+  it("moveToScheduled runs the SAME rules on the SAME trimmed text (S3a): 300 + newline / lone CR are accepted, 301 and the byte case are refused", async () => {
+    const schedule = async (main: string) => {
+      const d = await p.draft(main);
+      return { d, r: await p.moveDraft(d.postId, { kind: "now" }) };
+    };
+    const fine = await schedule("a".repeat(300) + "\r\n");
+    expect(fine.r).toMatchObject({ ok: true });
+    const lone = await schedule("a\rb");
+    expect(lone.r).toMatchObject({ ok: true });
+    expect((await p.drafts.getDraft(p.workspaceId, { postId: lone.d.postId }))!.main).toBe("a\nb"); // stored LF, never a lone CR
+    await expect(p.draft("  \n")).rejects.toThrow(); // whitespace only: autosave keeps no row, so there is nothing to move
+  });
+  it("moveToScheduled: 301 graphemes, and 300 Devanagari conjuncts (3,000-byte limit), are refused with the counter's own words; nothing queued", async () => {
+    const jobs = async () => Number((await p.pool.query("select count(*)::int n from pgboss.job where name = $1", [p.queue.PUBLISH_QUEUE])).rows[0].n);
+    const jobs0 = await jobs();
+    const d1 = await p.draft("a".repeat(301));
+    const r1 = await p.moveDraft(d1.postId, { kind: "now" });
+    expect(r1).toMatchObject({ ok: false, code: "over_limit", platforms: ["bluesky"] });
+    if (!r1.ok) expect(r1.message).toContain("Bluesky allows 300 characters per post. This one is 301.");
+    const d2 = await p.draft("क्षि".repeat(300));
+    const r2 = await p.moveDraft(d2.postId, { kind: "now" });
+    expect(r2).toMatchObject({ ok: false, code: "over_limit" });
+    if (!r2.ok) expect(r2.message).toContain("3,000 bytes");
+    expect(await jobs()).toBe(jobs0);
+    for (const d of [d1, d2]) {
+      const after = (await p.drafts.getDraft(p.workspaceId, { postId: d.postId }))!;
+      expect(after.tabs.every((t) => t.status === "draft")).toBe(true);
+    }
   });
 
   it("301 graphemes (+ newline) is refused by the counter AND by the worker: both say no", async () => {

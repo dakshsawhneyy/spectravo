@@ -6,9 +6,10 @@
 import { redirect } from "next/navigation";
 import { checkLogin, checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, startSession } from "@/lib/auth";
 import { saveConnection } from "@/lib/connections";
+import { composeAndMove } from "@/lib/compose";
 import { getPool } from "@/lib/db";
-import { postNow } from "@/lib/post-now";
-import { cancelVariant, rescheduleVariant, schedulePost } from "@/lib/schedule";
+import { moveToScheduled } from "@/lib/move-to-scheduled";
+import { cancelVariant } from "@/lib/schedule";
 import { CONNECT_ERRORS, normalizeHandle } from "@/providers/bluesky";
 import { getProvider } from "@/providers";
 
@@ -71,7 +72,16 @@ export async function connectBlueskyAction(form: FormData) {
   redirect("/?c=connected");
 }
 
-// ---- post now -----------------------------------------------------------------------------
+// ---- post now ------------------------------------------------------------------------------
+// M4 S3a: the old one-button path is gone. "Post now" and "Schedule" are the same thing as everything else
+// that puts a post on the calendar: save the text as a draft, then ONE function (moveToScheduled) moves it.
+// These two forms are deliberately unstyled; the real composer comes later (slice S3 UI).
+
+/** A refusal travels in the URL as short fixed codes only: the code and the platform ids (closed list). */
+function refusalQuery(r: { code: string; platforms?: readonly string[] }): string {
+  const pl = r.platforms?.length ? `&pl=${r.platforms.join(",")}` : "";
+  return `${encodeURIComponent(r.code)}${pl}`;
+}
 
 export async function postNowAction(form: FormData) {
   const user = await getCurrentUser();
@@ -79,20 +89,14 @@ export async function postNowAction(form: FormData) {
   const clientRequestId = text(form, "clientRequestId");
   if (!/^[0-9a-f-]{36}$/i.test(clientRequestId)) redirect("/?p=bad_request");
 
-  const conn = await getPool().query(
-    "select id from connections where workspace_id = $1 and platform = 'bluesky' order by created_at limit 1",
-    [user.workspaceId],
-  );
-  if (conn.rowCount === 0) redirect("/?p=no_connection");
-
-  const result = await postNow({
+  const result = await composeAndMove({
     workspaceId: user.workspaceId,
     userId: user.userId,
-    connectionId: conn.rows[0].id as string,
     clientRequestId,
     text: text(form, "text"),
+    at: { kind: "now" },
   });
-  if (!result.ok) redirect(`/?p=${result.code}`);
+  if (!result.ok) redirect(`/?p=${refusalQuery(result)}`);
   redirect(`/posts/${result.postId}`);
 }
 
@@ -108,22 +112,14 @@ export async function scheduleAction(form: FormData) {
   const clientRequestId = text(form, "clientRequestId");
   if (!UUID.test(clientRequestId)) redirect("/?p=bad_request");
 
-  const conn = await getPool().query(
-    "select id from connections where workspace_id = $1 and platform = 'bluesky' order by created_at limit 1",
-    [user.workspaceId],
-  );
-  if (conn.rowCount === 0) redirect("/?p=no_connection");
-
-  const result = await schedulePost({
+  const result = await composeAndMove({
     workspaceId: user.workspaceId,
     userId: user.userId,
-    connectionId: conn.rows[0].id as string,
     clientRequestId,
     text: text(form, "text"),
-    localDateTime: text(form, "localDateTime"),
-    timeZone: text(form, "timeZone").trim(),
+    at: { kind: "local", localDateTime: text(form, "localDateTime"), timeZone: text(form, "timeZone").trim() },
   });
-  if (!result.ok) redirect(`/?p=${encodeURIComponent(result.code)}`);
+  if (!result.ok) redirect(`/?p=${refusalQuery(result)}`);
   // ?m=... tells the status page to say "scheduled" (and, after a DST adjustment, why the time moved).
   const note = result.when && result.when.kind !== "normal" ? `scheduled_${result.when.kind}` : "scheduled";
   redirect(`/posts/${result.postId}?m=${note}`);
@@ -145,6 +141,26 @@ export async function cancelAction(form: FormData) {
   redirect(`/posts/${postId}?m=${r.ok ? "cancelled" : encodeURIComponent(r.code)}`);
 }
 
+/**
+ * What the post page showed when the form was drawn: the revision and the exact text of the tab. The server
+ * refuses if either changed (design 1b: nothing is scheduled that the screen did not show).
+ */
+function seenFrom(form: FormData, variantId: string) {
+  const revision = Number(text(form, "seenRevision"));
+  const main = form.get("seenMain");
+  return {
+    revision: Number.isInteger(revision) ? revision : -1,
+    texts: { [variantId]: text(form, "seenText") },
+    mainText: typeof main === "string" ? main : undefined,
+  };
+}
+
+function choiceFrom(form: FormData): "use_main" | "keep" | undefined {
+  const c = text(form, "choice");
+  return c === "use_main" || c === "keep" ? c : undefined;
+}
+
+/** "Schedule again" (cancelled / missed / failed) and "Change the time" (scheduled): one tab, a new time. */
 export async function rescheduleAction(form: FormData) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
@@ -152,16 +168,18 @@ export async function rescheduleAction(form: FormData) {
   if (!UUID.test(variantId)) redirect("/?p=bad_request");
   const postId = await postIdOf(variantId, user.workspaceId);
   if (!postId) redirect("/?p=not_found");
-  const r = await rescheduleVariant({
+  const r = await moveToScheduled({
     workspaceId: user.workspaceId,
-    variantId,
+    scope: { kind: "variant", variantId },
     at: { kind: "local", localDateTime: text(form, "localDateTime"), timeZone: text(form, "timeZone").trim() },
+    seen: seenFrom(form, variantId),
+    choice: choiceFrom(form),
   });
-  const note = r.ok ? (r.when && r.when.kind !== "normal" ? `scheduled_${r.when.kind}` : "scheduled") : encodeURIComponent(r.code);
+  const note = r.ok ? (r.when && r.when.kind !== "normal" ? `scheduled_${r.when.kind}` : "scheduled") : refusalQuery(r);
   redirect(`/posts/${postId}?m=${note}`);
 }
 
-/** "Post it now": for a missed, cancelled or failed post (a reschedule to this very moment). */
+/** "Post it now": for a missed, cancelled or failed post (a move to this very moment). */
 export async function postItNowAction(form: FormData) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
@@ -169,6 +187,13 @@ export async function postItNowAction(form: FormData) {
   if (!UUID.test(variantId)) redirect("/?p=bad_request");
   const postId = await postIdOf(variantId, user.workspaceId);
   if (!postId) redirect("/?p=not_found");
-  const r = await rescheduleVariant({ workspaceId: user.workspaceId, variantId, at: { kind: "now" } });
-  redirect(`/posts/${postId}${r.ok ? "" : `?m=${encodeURIComponent(r.code)}`}`);
+  const r = await moveToScheduled({
+    workspaceId: user.workspaceId,
+    scope: { kind: "variant", variantId },
+    at: { kind: "now" },
+    seen: seenFrom(form, variantId),
+    choice: choiceFrom(form),
+  });
+  redirect(`/posts/${postId}${r.ok ? "" : `?m=${refusalQuery(r)}`}`);
 }
+

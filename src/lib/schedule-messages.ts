@@ -1,3 +1,5 @@
+import { PLATFORM_IDS, PLATFORM_RULES, isPlatformId, type PlatformId } from "@/platforms/rules";
+
 // Plain-language sentences for the short codes that travel in the URL after a schedule / cancel /
 // reschedule (?p=... on the dashboard, ?m=... on a post page). Only a fixed code ever goes in a URL,
 // never a sentence, so a crafted link cannot put words in Spectravo's mouth.
@@ -8,7 +10,19 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
   bad_time: "Pick a date and a time.",
   bad_zone: "That time zone name is not one Spectravo knows. Use a name like Asia/Kolkata or America/New_York.",
   not_found: "That post does not exist.",
-  is_draft: "That post is a saved draft, not a sent or scheduled post. Nothing was posted. Open the draft to schedule it.",
+  // M4: refusals of moveToScheduled (the one scheduling function). Wording is fixed here; the platform(s) the
+  // refusal is about travel as a second short code list (?pl=bluesky,x) and are named by `withPlatforms`.
+  empty: "That tab is empty. Write something first. Nothing was scheduled.",
+  over_limit: "The text is longer than the platform allows, so nothing was scheduled. Shorten it.",
+  nothing_to_schedule: "Nothing to schedule: connect a platform or include a tab. Tabs that are copy-only or left out are never sent.",
+  already_scheduled: "Already scheduled. Nothing was changed.",
+  state_changed: "Nothing was scheduled because the post changed meanwhile. Reload it and look at each tab.",
+  text_changed: "The text is not what you saw (it changed somewhere else), so nothing was scheduled. Reload it and check the text.",
+  text_differs: "This tab would post OLD text: it follows the main text, but the main text changed since. Use the main text, or keep this tab's text.",
+  frozen: "This text can no longer be changed: an attempt to send it may already be live. Copy it into a new post instead.",
+  connection_inactive: "The account needs to be reconnected before scheduling. Nothing was scheduled.",
+  unavailable: "Nothing was scheduled. The database did not answer. Try again in a moment.",
+  bad_request: "That request was not valid. Reload the page and try again.",
   already_sending: "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.",
   already_live: "It already went out, so it can no longer be changed.",
   already_cancelled: "It is already cancelled.",
@@ -24,6 +38,21 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
 
 /** Codes that are good news (shown without the red "alert" styling). */
 export const SCHEDULE_OK_CODES = new Set(["scheduled", "scheduled_gap", "scheduled_overlap", "cancelled"]);
+
+/**
+ * "?pl=bluesky,x" -> the platform ids the refusal is about. The value comes from the URL, so only ids from the
+ * closed list survive (nothing the visitor typed is ever shown).
+ */
+export function platformsFromParam(param: string | undefined): PlatformId[] {
+  if (!param) return [];
+  return [...new Set(param.split(",").map((s) => s.trim()))].filter((s): s is PlatformId => isPlatformId(s)).slice(0, PLATFORM_IDS.length);
+}
+
+/** Append the names of the platforms a refusal is about: "... Platform: Bluesky, X." */
+export function withPlatforms(message: string, platforms: PlatformId[]): string {
+  if (platforms.length === 0) return message;
+  return `${message} Platform: ${platforms.map((p) => PLATFORM_RULES[p].label).join(", ")}.`;
+}
 
 /**
  * Look a code up in a message table. Codes come from the URL, so they are attacker-chosen:

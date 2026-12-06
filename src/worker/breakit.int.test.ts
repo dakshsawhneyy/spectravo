@@ -137,9 +137,8 @@ describe.skipIf(!url)("break-it with real worker processes (Postgres + fake Blue
         const text = `race-${tag}-job-${i}`;
         const r = await p.postNow({ workspaceId: p.workspaceId, userId: p.userId, connectionId: p.connectionId, clientRequestId: randomUUID(), text });
         if (!r.ok) throw new Error(r.message);
-        const v = await p.pool.query("select id from post_variants where post_id = $1", [r.postId]);
         texts.push(text);
-        ids.push(v.rows[0].id);
+        ids.push(r.variantId);
       }
       for (let i = 0; i < 6; i++) {
         const text = `race-${tag}-sweep-${i}`;

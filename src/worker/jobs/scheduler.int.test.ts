@@ -75,7 +75,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
       const { variantId } = await p.scheduled("missed then rescued", -30 * 60_000);
       await p.sweep.sweepDue();
       expect((await p.variant(variantId)).status).toBe("missed");
-      const r = await p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
+      const r = await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
       expect(r).toMatchObject({ ok: true });
       const before = p.createRecordCount();
       await p.sweep.sweepDue();
@@ -193,7 +193,7 @@ describe.skipIf(!url)("scheduler: sweeper, retry, unknown, races (Postgres + fak
         if (n < 4) await p.setRetryDue(variantId, -1000);
       }
       expect((await p.variant(variantId)).status).toBe("failed");
-      await p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
+      await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
       await p.sweep.sweepDue(); // attempt 5, rate limited again
       failNext("ok");
       const v = await p.variant(variantId);

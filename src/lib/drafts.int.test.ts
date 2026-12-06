@@ -448,33 +448,7 @@ describe.skipIf(!url)("drafts and autosave (Postgres)", () => {
   });
 
   // ---- the old one-button paths (F3) and the worker ---------------------------------------------------------------
-  describe("old paths and the worker with drafts around", () => {
-    it("postNow and schedulePost with the id of an autosaved draft are REFUSED (no silent 'duplicate' no-post); nothing queued, draft untouched", async () => {
-      const id = randomUUID();
-      const d = draftOf(await save(id, { main: "autosaved text" }));
-      const jobs0 = await jobCount();
-      const now = await p.postNow({ workspaceId: p.workspaceId, userId: p.userId, connectionId: p.connectionId, clientRequestId: id, text: "autosaved text" });
-      expect(now).toMatchObject({ ok: false, code: "is_draft" });
-      const later = await p.schedule.schedulePost({
-        workspaceId: p.workspaceId, userId: p.userId, connectionId: p.connectionId, clientRequestId: id, text: "autosaved text",
-        localDateTime: "2099-12-04T22:00", timeZone: "UTC", now: new Date("2099-12-01T00:00:00Z"),
-      });
-      expect(later).toMatchObject({ ok: false, code: "is_draft" });
-      expect(await jobCount()).toBe(jobs0);
-      const after = (await getDraft(p.workspaceId, { postId: d.postId }))!;
-      expect(after.tabs.every((t) => t.status === "draft")).toBe(true);
-      expect(after.revision).toBe(1);
-    });
-
-    it("a real duplicate double-click on the OLD path still answers 'duplicate: true' as before", async () => {
-      const id = randomUUID();
-      const input = { workspaceId: p.workspaceId, userId: p.userId, connectionId: p.connectionId, clientRequestId: id, text: "old path post" };
-      const first = await p.postNow(input);
-      const second = await p.postNow(input);
-      expect(first).toMatchObject({ ok: true, duplicate: false });
-      expect(second).toMatchObject({ ok: true, duplicate: true });
-    });
-
+  describe("the worker with drafts around (the old one-button paths are gone: see move-to-scheduled.int.test.ts)", () => {
     it("the sweeper, the resolver and the alert dispatcher run fine with drafts and pending tabs in the database, and leave them alone", async () => {
       const d = draftOf(await save(randomUUID(), { main: "left alone by the worker" }));
       await p.sweep.sweepDue(async () => "skipped");
