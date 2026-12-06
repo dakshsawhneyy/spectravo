@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 //                       The worker picks it up and writes a row to hello_log.
 //   GET  /api/hello  -> shows the latest hello_log rows, so you can see the worker did it.
 //
-// There is no login yet, which is why docker-compose only exposes the app on 127.0.0.1.
+// The login is basic (no rate limiting yet), which is why docker-compose only exposes the app on 127.0.0.1.
 
 export async function POST() {
   try {
