@@ -8,12 +8,16 @@
 #   1. Checks Docker (running, Compose 2.24 or newer) and curl.
 #   2. Finds the repo: the current folder, ./spectravo, or `git clone`s it into ./spectravo.
 #   3. Refuses to run if Spectravo is already installed in ANOTHER folder (it would take that copy over).
-#      Creates .env from .env.example if missing, and fills in ENCRYPTION_KEY if it is empty.
-#      The key is never printed and an existing key is never replaced.
+#      Picks this folder's Docker project name (default spectravo; see below) and saves it in .env as
+#      COMPOSE_PROJECT_NAME, so every copy of the repo is its own Docker project: its own containers,
+#      database volume and image. Creates .env from .env.example if missing, and fills in ENCRYPTION_KEY
+#      if it is empty. The key is never printed and an existing key is never replaced.
 #   4. `docker compose up -d --build`, then waits for /api/health to say {"ok":true,"db":"up"}.
 #
 # It needs no Node. Optional settings (environment variables):
 #   SPECTRAVO_PORT          host port for the web app (default 3000). Saved in .env, so it sticks.
+#   COMPOSE_PROJECT_NAME    Docker project name for a SECOND copy (e.g. spectravo2). Saved in .env.
+#                           Leave it unset for your first copy (spectravo) or an install you already have.
 #   SPECTRAVO_REPO          git URL to clone (default: the official repo)
 #   SPECTRAVO_WAIT_SECONDS  how long to wait for the app to come up (default 180)
 #
@@ -50,7 +54,56 @@ fail() {
 # True if $1 is a Spectravo checkout (the three files we need, and the compose project is ours).
 is_repo() {
   [ -f "$1/docker-compose.yml" ] && [ -f "$1/.env.example" ] && [ -f "$1/Dockerfile" ] &&
-    grep -q '^name: spectravo' "$1/docker-compose.yml"
+    grep -Eq '^name: *(spectravo|\$\{COMPOSE_PROJECT_NAME)' "$1/docker-compose.yml"
+}
+
+# Print every Docker compose project that has a Spectravo web container started from THIS folder (one
+# per line, no duplicates). The label holds the folder the stack was started in, as it was typed.
+projects_started_here() {
+  here=$(pwd)
+  here_phys=$(pwd -P)
+  here_win=$(pwd -W 2>/dev/null || true) # git-bash only: the C:/... form
+  for candidate in "$here" "$here_phys" "$here_win"; do
+    [ -n "$candidate" ] || continue
+    docker ps -a --filter "label=com.docker.compose.service=web" \
+      --filter "label=com.docker.compose.project.working_dir=$candidate" \
+      --format '{{.Label "com.docker.compose.project"}}' </dev/null 2>/dev/null || true
+  done | sort -u | sed '/^$/d'
+}
+
+# Decide which compose project (= which containers, network, database volume and image) this folder is.
+# Sets $project. Order:
+#   1. COMPOSE_PROJECT_NAME in the shell (a second copy: COMPOSE_PROJECT_NAME=spectravo2 sh install.sh)
+#   2. COMPOSE_PROJECT_NAME in .env (what this script saved last time)
+#   3. the project this folder's containers already run in (an install made before the name was saved,
+#      for example a second copy made with the command above: its database volume is <that name>_pgdata)
+#   4. "spectravo" (a first install, or an existing one: its volume is spectravo_pgdata)
+# If the shell and .env disagree it stops: switching names would start from an empty database.
+pick_project() {
+  shell_name="${COMPOSE_PROJECT_NAME:-}"
+  env_name=$(get_env_var COMPOSE_PROJECT_NAME)
+  if [ -n "$shell_name" ] && [ -n "$env_name" ] && [ "$shell_name" != "$env_name" ]; then
+    fail "This folder is already set up as Docker project \"$env_name\" (COMPOSE_PROJECT_NAME in .env), but you asked for \"$shell_name\"." \
+      "Another name means another database: you would start from an empty one (the old one stays as ${env_name}_pgdata)." \
+      "To keep your data, run again without COMPOSE_PROJECT_NAME. To make a second copy, run it in a different folder."
+  fi
+  project="${shell_name:-$env_name}"
+  if [ -z "$project" ]; then
+    found=$(projects_started_here)
+    case "$found" in
+      '') project="spectravo" ;;
+      *"
+"*) fail "Spectravo containers from this folder exist in several Docker projects: $(printf '%s' "$found" | tr '\n' ' ')" \
+            "Say which one you use (its database is <name>_pgdata), then run this again:" \
+            "  COMPOSE_PROJECT_NAME=<name> sh install.sh" ;;
+      *) project="$found"; say "Found your existing install: Docker project \"$project\" (started from this folder). Keeping it." ;;
+    esac
+  fi
+  case "$project" in
+    '' | [!a-z0-9]* | *[!a-z0-9_-]*)
+      fail "COMPOSE_PROJECT_NAME \"$project\" is not allowed." \
+        "Use lowercase letters, digits, - and _ only, starting with a letter or digit (for example spectravo2)." ;;
+  esac
 }
 
 # set_env_var NAME VALUE: put NAME=VALUE in .env (replace the first NAME= line, or add one at the end).
@@ -91,10 +144,7 @@ refuse_to_take_over() {
   here=$(pwd)
   here_phys=$(pwd -P)
 
-  # Which compose project does this folder use? COMPOSE_PROJECT_NAME (shell or .env) beats `name:`.
-  project=$(docker compose config 2>/dev/null </dev/null | sed -n 's/^name: *//p' | head -n 1 | tr -d '\r"'"'") || project=""
-  [ -n "$project" ] || project="${COMPOSE_PROJECT_NAME:-spectravo}"
-
+  # $project was chosen by pick_project (shell, .env, this folder's running install, or "spectravo").
   all_ids=$(docker ps -a -q --filter "label=com.docker.compose.project=$project" </dev/null 2>/dev/null || true)
 
   # Which of those containers belong to THIS folder? (The label holds the folder the stack was started in.)
@@ -126,10 +176,9 @@ $found"
 
   if [ -n "$other_dir" ]; then
     fail "Spectravo is already installed in $other_dir." \
-      "Run it there, or set COMPOSE_PROJECT_NAME for a second copy." \
+      "Run it there, or make a second copy with its own name (its own database and image too)." \
       "Nothing was changed: your running Spectravo and its database were not touched." \
-      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh" \
-      "  (Both copies build the same image tag, spectravo:local, so the second copy's build replaces the first copy's image. Re-run sh install.sh in the first copy to rebuild it.)"
+      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh"
   fi
 
   # No running copy elsewhere. But a fresh key next to an old database would lock that database's
@@ -142,10 +191,9 @@ $found"
         "Starting over on purpose (this deletes the database):  docker compose down -v   then run this again."
     fi
     fail "Spectravo is already installed in another folder (the database volume ${project}_pgdata exists)." \
-      "Run it there, or set COMPOSE_PROJECT_NAME for a second copy." \
+      "Run it there, or make a second copy with its own name (its own database and image too)." \
       "Nothing was changed. A new key would not open the saved tokens in the old database." \
-      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh" \
-      "  (Both copies build the same image tag, spectravo:local, so the second copy's build replaces the first copy's image. Re-run sh install.sh in the first copy to rebuild it.)"
+      "For a second copy:  cd $(quoted_dir "$here") && COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh"
   fi
 }
 
@@ -218,6 +266,10 @@ main() {
   # -------------------------------------------------------------------------------------------
   step "3/5 Setting up .env and the encryption key"
 
+  # Which Docker project is this folder? (Also decides the database volume and the image name.)
+  pick_project
+  export COMPOSE_PROJECT_NAME="$project"
+
   # Is ENCRYPTION_KEY already set to something? (get_env_var strips carriage returns, spaces and quotes)
   existing_key=$(get_env_var ENCRYPTION_KEY)
 
@@ -233,6 +285,13 @@ main() {
   else
     ( umask 077; cp .env.example .env )
     say "Created .env from .env.example."
+  fi
+
+  # Save the project name, so a plain `docker compose up/down` in this folder finds the same containers and
+  # database. (Compose refuses to run without it: see the top of docker-compose.yml.)
+  if [ "$(get_env_var COMPOSE_PROJECT_NAME)" != "$project" ]; then
+    set_env_var COMPOSE_PROJECT_NAME "$project"
+    say "Saved COMPOSE_PROJECT_NAME=$project in .env (this folder's Docker project; database volume ${project}_pgdata)."
   fi
 
   if [ -n "$existing_key" ]; then

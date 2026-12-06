@@ -25,10 +25,19 @@ printed, never overwritten), starts everything, waits until it is healthy, and t
 - **Port 3000 busy?** Run it again from the folder it printed, with another port:
   `cd spectravo && SPECTRAVO_PORT=3001 sh install.sh` (from a clone you are already in: `SPECTRAVO_PORT=3001 sh install.sh`).
   The port is saved in `.env`, so later `docker compose up` calls keep it.
-- **Already installed somewhere else?** The installer stops instead of touching that copy (all copies share one Docker
-  project and one database). Run it in the folder you installed it in, or for a second copy use another project name:
-  `COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh`. (A second copy rebuilds the shared `spectravo:local`
-  image tag, so do not run two different versions side by side yet.)
+- **Already installed somewhere else?** The installer stops instead of touching that copy. Every folder is its own
+  Docker project (its own containers, database and image), named by `COMPOSE_PROJECT_NAME` in that folder's `.env`.
+  Run the installer in the folder you installed it in, or make a second copy in another folder with its own name and port:
+  `COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh`. The name and port are saved in that copy's `.env`.
+  Do not copy one folder's `.env` into another: it carries the project name, and two folders with the same name are one app.
+- **Upgrading an install you made before this setting existed?** After `git pull`, `docker compose` stops with
+  "Set COMPOSE_PROJECT_NAME" until you do ONE of these (your data is not touched either way, it is your existing
+  `spectravo_pgdata` volume):
+  - run `sh install.sh` again in the same folder (it adds the line for you), or
+  - add the line `COMPOSE_PROJECT_NAME=spectravo` to `.env` by hand, then `docker compose up -d --build`.
+
+  If you made a second copy with another name (such as `spectravo2`), use that name instead; `docker compose ls` shows it.
+  Never leave the name out and let Docker guess: it would be the folder name, which means a new, empty database.
 
 Prefer to read the script before you run it? It is [`install.sh`](install.sh), plain shell, no Node. Read it top to bottom
 in a few minutes.
@@ -39,6 +48,7 @@ in a few minutes.
 git clone https://github.com/dakshsawhneyy/spectravo.git
 cd spectravo
 cp .env.example .env
+# set COMPOSE_PROJECT_NAME=spectravo on that line of .env (a second copy in another folder: another name, e.g. spectravo2)
 # put a key on the ENCRYPTION_KEY= line of .env:  openssl rand -base64 32   (or: npm run gen-key)
 docker compose up --build
 ```

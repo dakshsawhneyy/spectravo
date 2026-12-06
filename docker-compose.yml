@@ -6,7 +6,16 @@
 #   postgres (healthy) -> migrate (runs once, exits 0) -> web + worker
 # So web and worker never start against an empty or half-migrated database.
 
-name: spectravo
+# One folder = one Docker project. The project name decides the names of the containers, the
+# network, the database volume (<name>_pgdata) and the image (<name>:local). It comes from
+# COMPOSE_PROJECT_NAME, which `sh install.sh` writes into .env. There is deliberately NO default:
+# a fixed name here made `docker compose down/up` in ANY copy of the repo (a second clone, a git
+# worktree) act on the first copy's live app. Without the name, compose stops with a message
+# instead of guessing. (A guess would be the folder name, which is not the name existing installs
+# use, so their database volume would be left behind and an empty one created: never guess.)
+#   existing install:  add COMPOSE_PROJECT_NAME=spectravo to .env (or run `sh install.sh`)
+#   second copy:       COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh
+name: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME in .env (run sh install.sh, or add the line COMPOSE_PROJECT_NAME=spectravo to .env if this is an existing install). See the README.}
 
 services:
   postgres:
@@ -32,7 +41,7 @@ services:
   # with `build:`; web and worker reuse the image it produces.
   migrate:
     build: .
-    image: spectravo:local
+    image: ${COMPOSE_PROJECT_NAME}:local
     command: ["node", "dist/migrate.mjs"]
     environment:
       DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
@@ -42,7 +51,7 @@ services:
     restart: "no"
 
   web:
-    image: spectravo:local
+    image: ${COMPOSE_PROJECT_NAME}:local
     restart: unless-stopped
     command: ["node", "server.js"]
     # Every variable in .env reaches the container, INCLUDING retired encryption
@@ -75,7 +84,7 @@ services:
       start_period: 15s
 
   worker:
-    image: spectravo:local
+    image: ${COMPOSE_PROJECT_NAME}:local
     restart: unless-stopped
     command: ["node", "dist/worker.mjs"]
     # Same reason as for web: retired encryption keys must reach the worker too
