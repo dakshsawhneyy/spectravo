@@ -15,3 +15,4 @@ export const parseTweet = lib.parseTweet;
 export const hasInvalidCharacters = lib.hasInvalidCharacters;
 export const extractHashtags = lib.extractHashtags;
 export const extractUrlsWithIndices = lib.extractUrlsWithIndices;
+export const extractHashtagsWithIndices = lib.extractHashtagsWithIndices;

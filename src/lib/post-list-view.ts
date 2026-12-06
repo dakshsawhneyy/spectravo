@@ -1,0 +1,85 @@
+// What one row of the post list says (M4 S3b-safety, N4). Pure: no database, no clock of its own.
+//
+// One row = one POST. Its chips = one per tab, so a post with four tabs is ONE row with four chips:
+//   "Bluesky · Scheduled Mon, 7 Dec 2026, 09:00"   "X · Copy only"   "LinkedIn · Left out"   "Threads · Copy only"
+// Only tabs on the calendar (connected AND included) decide the row's state. A copy-only or left-out tab is never
+// called a "draft" next to scheduled ones (design 1c).
+import type { PostListItem, PostListTab } from "@/lib/post-view";
+import { describeVariant, type ShownState } from "@/lib/status";
+import { formatInZone } from "@/lib/schedule-time";
+import { PLATFORM_RULES } from "@/platforms/rules";
+
+export type RowChip = { key: string; platform: PostListTab["platform"]; text: string; state: ShownState | "draft" | "muted" };
+export type RowSummary = {
+  postId: string;
+  title: string;
+  /** What the row's buddy says. */
+  state: ShownState | "draft";
+  /** A short line under the title ("2 of 4 places on the calendar"), or null. */
+  when: string | null;
+  href: string;
+  chips: RowChip[];
+};
+
+// The state that matters most wins the row. A failure is never hidden behind a success.
+const PRIORITY: Array<ShownState | "draft"> = ["failed", "missed", "unknown", "publishing", "retrying", "queued", "scheduled", "cancelled", "live", "draft"];
+
+export function firstLine(text: string, max = 90): string {
+  const line = text.trim().split(/\r?\n/)[0] ?? "";
+  if (!line) return "Untitled draft";
+  return line.length > max ? `${line.slice(0, max - 1).trim()}\u2026` : line;
+}
+
+export function summarizePost(item: PostListItem, opts: { graceMinutes: number; maxAttempts: number; now?: Date }): RowSummary {
+  const chips: RowChip[] = [];
+  const states: Array<ShownState | "draft"> = [];
+  let next: Date | null = null;
+  let nextZone: string | null = null;
+  for (const t of item.tabs) {
+    const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
+    if (!t.connected) {
+      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Copy only`, state: "muted" });
+      continue;
+    }
+    if (!t.included) {
+      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Left out`, state: "muted" });
+      continue;
+    }
+    if (t.status === "draft") {
+      states.push("draft");
+      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Draft`, state: "draft" });
+      continue;
+    }
+    const s = describeVariant({
+      status: t.status,
+      externalUrl: t.externalUrl,
+      attempt: t.attemptStatus ? { status: t.attemptStatus, errorMessage: t.attemptError } : null,
+      scheduledAt: t.scheduledAt,
+      scheduledTimezone: t.scheduledTimezone,
+      retryAt: t.retryAt,
+      attemptCount: t.attemptCount,
+      maxAttempts: opts.maxAttempts,
+      graceMinutes: opts.graceMinutes,
+      now: opts.now,
+    });
+    const at = t.retryAt ?? t.scheduledAt;
+    const withTime = (s.state === "scheduled" || s.state === "retrying") && at ? ` ${formatInZone(at, t.scheduledTimezone)}` : "";
+    states.push(s.state);
+    chips.push({ key: t.variantId, platform: t.platform, text: `${name} · ${s.label}${withTime}`, state: s.state });
+    if ((s.state === "scheduled" || s.state === "retrying") && at && (!next || at < next)) {
+      next = at;
+      nextZone = t.scheduledTimezone;
+    }
+  }
+  const state = states.length === 0 ? "draft" : (PRIORITY.find((p) => states.includes(p)) ?? "draft");
+  const onCalendar = states.length;
+  const when =
+    onCalendar === 0
+      ? "Not connected to anything yet: copy only"
+      : next
+        ? `Next: ${formatInZone(next, nextZone)}`
+        : state === "draft"
+          ? "Draft"
+          : null;
+  return { postId: item.postId, title: firstLine(item.main), state, when, href: item.allDraft ? `/compose/${item.postId}` : `/posts/${item.postId}`, chips };
+}

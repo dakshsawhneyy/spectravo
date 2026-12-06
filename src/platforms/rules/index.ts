@@ -23,3 +23,9 @@ export function checkText(platform: PlatformId, text: string): RuleResult {
 export function countText(platform: PlatformId, text: string): number {
   return PLATFORM_RULES[platform].count(text);
 }
+
+export { countGraphemes } from "./common";
+export { xCost, xCostLines, X_PRICE } from "./cost";
+export type { XCost } from "./cost";
+export { linksIn, previewPieces, PREVIEW_MAX_CHARS } from "./preview";
+export type { PreviewPiece } from "./preview";

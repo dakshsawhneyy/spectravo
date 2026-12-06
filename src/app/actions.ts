@@ -6,7 +6,6 @@
 import { redirect } from "next/navigation";
 import { checkLogin, checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, startSession } from "@/lib/auth";
 import { saveConnection } from "@/lib/connections";
-import { composeAndMove } from "@/lib/compose";
 import { getPool } from "@/lib/db";
 import { moveToScheduled } from "@/lib/move-to-scheduled";
 import { cancelVariant } from "@/lib/schedule";
@@ -72,10 +71,11 @@ export async function connectBlueskyAction(form: FormData) {
   redirect("/?c=connected");
 }
 
-// ---- post now ------------------------------------------------------------------------------
-// M4 S3a: the old one-button path is gone. "Post now" and "Schedule" are the same thing as everything else
-// that puts a post on the calendar: save the text as a draft, then ONE function (moveToScheduled) moves it.
-// These two forms are deliberately unstyled; the real composer comes later (slice S3 UI).
+// ---- scheduling (the composer saves and moves; these are the buttons on the post page) -------------------------------
+// M4: "Post now" and "Schedule" live in the composer (src/app/compose-actions.ts: saveDraftAction, moveDraftAction). The two
+// unstyled forms that used to be on the home page are gone. Everything below acts on a post that already exists. Like every action
+// in this file: each one checks the session itself, and every query is limited to the signed-in workspace (a variant id from
+// another workspace simply "does not exist" for you).
 
 /** A refusal travels in the URL as short fixed codes only: the code and the platform ids (closed list). */
 function refusalQuery(r: { code: string; platforms?: readonly string[] }): string {
@@ -83,47 +83,7 @@ function refusalQuery(r: { code: string; platforms?: readonly string[] }): strin
   return `${encodeURIComponent(r.code)}${pl}`;
 }
 
-export async function postNowAction(form: FormData) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/");
-  const clientRequestId = text(form, "clientRequestId");
-  if (!/^[0-9a-f-]{36}$/i.test(clientRequestId)) redirect("/?p=bad_request");
-
-  const result = await composeAndMove({
-    workspaceId: user.workspaceId,
-    userId: user.userId,
-    clientRequestId,
-    text: text(form, "text"),
-    at: { kind: "now" },
-  });
-  if (!result.ok) redirect(`/?p=${refusalQuery(result)}`);
-  redirect(`/posts/${result.postId}`);
-}
-
-// ---- schedule, cancel, reschedule (M3) --------------------------------------------------------
-// Same rules as above: every action checks the session itself, and every query is limited to the
-// signed-in workspace (a variant id from another workspace simply "does not exist" for you).
-
 const UUID = /^[0-9a-f-]{36}$/i;
-
-export async function scheduleAction(form: FormData) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/");
-  const clientRequestId = text(form, "clientRequestId");
-  if (!UUID.test(clientRequestId)) redirect("/?p=bad_request");
-
-  const result = await composeAndMove({
-    workspaceId: user.workspaceId,
-    userId: user.userId,
-    clientRequestId,
-    text: text(form, "text"),
-    at: { kind: "local", localDateTime: text(form, "localDateTime"), timeZone: text(form, "timeZone").trim() },
-  });
-  if (!result.ok) redirect(`/?p=${refusalQuery(result)}`);
-  // ?m=... tells the status page to say "scheduled" (and, after a DST adjustment, why the time moved).
-  const note = result.when && result.when.kind !== "normal" ? `scheduled_${result.when.kind}` : "scheduled";
-  redirect(`/posts/${result.postId}?m=${note}`);
-}
 
 async function postIdOf(variantId: string, workspaceId: string): Promise<string | null> {
   const r = await getPool().query("select post_id from post_variants where id = $1 and workspace_id = $2", [variantId, workspaceId]);

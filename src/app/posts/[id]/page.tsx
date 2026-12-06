@@ -2,28 +2,28 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ScheduleFields } from "@/components/schedule-fields";
-import { Button } from "@/components/ui/button";
+import { artFor, Face } from "@/components/sv/art";
+import { CopyButton } from "@/components/sv/copy-button";
+import { Icon, PIcon } from "@/components/sv/icons";
+import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
-import { leftoverChips, loadPostView, scheduleSetOf } from "@/lib/post-view";
+import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
+import { PLATFORM_RULES } from "@/platforms/rules";
 import { cancelAction, postItNowAction, rescheduleAction } from "../../actions";
+import { copyIntoNewPostAction } from "../../compose-actions";
 
 export const dynamic = "force-dynamic";
 
-// The status page for one post:
-//   scheduled / retrying / queued -> publishing -> live (with link) / failed / not sure yet / cancelled / missed
-// It re-draws itself every 2 seconds while the post is about to go out or in flight (AutoRefresh).
-export default async function PostStatusPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ m?: string; pl?: string }>;
-}) {
+// The page for one post (M4 S3b-safety, N4 + F6): ONE card per tab, each with its OWN text, its own state and its own buttons.
+// A post written in the composer has up to four tabs: the ones on the calendar (connected AND included) say what is happening to
+// them; the others say plainly that they were NOT sent ("copy only", "left out"), so a mixed post never looks like it went everywhere.
+// It re-draws itself every 2 seconds while a tab is about to go out or in flight (AutoRefresh).
+export default async function PostStatusPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string; pl?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const { id } = await params;
@@ -33,159 +33,207 @@ export default async function PostStatusPage({
   const pool = getPool();
   const view = await loadPostView(user.workspaceId, id);
   if (!view) notFound();
-  // The tab this page is about: the first one that is on the calendar (connected AND included). The other
-  // tabs of a mixed post show as chips ("X: not sent (copy only)"). The full per-tab view is slice S3b-safety.
-  const row = scheduleSetOf(view.tabs)[0];
-  const chips = leftoverChips(view.tabs);
-  if (!row) {
-    return (
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-6 py-16">
-        <Link href="/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-          &larr; Back
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">Draft</h1>
-        <blockquote className="whitespace-pre-wrap rounded-lg border px-4 py-3 text-sm">{view.main}</blockquote>
-        <p className="text-sm text-muted-foreground">Nothing here is connected to an account, so nothing can be scheduled yet.</p>
-        {chips.map((c) => (
-          <p key={c} className="text-sm text-muted-foreground">{c}</p>
-        ))}
-      </main>
-    );
-  }
-
+  const u = await pool.query("select display_name from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
-  const shown = describeVariant({
-    status: row.status,
-    externalUrl: row.externalUrl,
-    attempt: row.attemptStatus ? { status: row.attemptStatus, errorMessage: row.attemptError } : null,
-    scheduledAt: row.scheduledAt,
-    scheduledTimezone: row.scheduledTimezone,
-    retryAt: row.retryAt,
-    attemptCount: row.attemptNumber ?? 0,
-    maxAttempts: MAX_ATTEMPTS,
-    graceMinutes,
-  });
+
+  const onCalendar = scheduleSetOf(view.tabs);
+  const shownOf = (t: PostTab) =>
+    describeVariant({
+      status: t.status,
+      externalUrl: t.externalUrl,
+      attempt: t.attemptStatus ? { status: t.attemptStatus, errorMessage: t.attemptError } : null,
+      scheduledAt: t.scheduledAt,
+      scheduledTimezone: t.scheduledTimezone,
+      retryAt: t.retryAt,
+      attemptCount: t.attemptNumber ?? 0,
+      maxAttempts: MAX_ATTEMPTS,
+      graceMinutes,
+    });
+  const states = new Map(onCalendar.map((t) => [t.variantId, shownOf(t)]));
+  const anyInFlight = [...states.values()].some((s) => s.inFlight);
 
   // The ?m= banner travels in the URL and survives auto-refresh, so hide it once the post has moved on
   // (a green "Scheduled." above a "Missed" box would be a lie).
+  const stateList = [...states.values()].map((s) => s.state);
   const bannerStillTrue =
     !m ||
-    (m.startsWith("scheduled") ? ["scheduled", "queued", "retrying"].includes(shown.state) : m === "cancelled" ? shown.state === "cancelled" : true);
+    (m.startsWith("scheduled") ? stateList.some((s) => ["scheduled", "queued", "retrying", "live", "publishing", "unknown"].includes(s)) : m === "cancelled" ? stateList.includes("cancelled") : true);
 
   // Alerts that could not be delivered (yet): say so, so a silent Discord never looks like "nothing happened".
-  const alerts = await pool.query(
-    "select channel, status, last_error from alerts where workspace_id = $1 and post_variant_id = $2 and status <> 'sent' order by created_at",
-    [user.workspaceId, row.variantId],
-  );
+  const alerts = onCalendar.length
+    ? await pool.query("select channel, status from alerts where workspace_id = $1 and post_variant_id = any($2::uuid[]) and status <> 'sent'", [user.workspaceId, onCalendar.map((t) => t.variantId)])
+    : { rows: [] as Array<{ channel: string; status: string }> };
 
-  const canCancel = row.status === "scheduled";
-  const canReschedule = ["scheduled", "cancelled", "missed", "failed"].includes(row.status);
-  const canPostNow = ["cancelled", "missed", "failed"].includes(row.status);
-  // The text the user is looking at right now. The server refuses to schedule anything else (design 1b).
-  const seenFields = (
-    <>
-      <input type="hidden" name="variantId" value={row.variantId} />
-      <input type="hidden" name="seenRevision" value={view.revision} />
-      <input type="hidden" name="seenText" value={row.body} />
-      <input type="hidden" name="seenMain" value={view.main} />
-    </>
-  );
-  // F2: a tab that follows the main text but holds OLDER text asks before it moves.
-  const olderText = row.linked && row.body !== view.main && canReschedule;
-  const choiceFields = olderText ? (
-    <fieldset className="flex flex-col gap-1 text-sm">
-      <legend className="font-medium">This tab would post OLD text. Which text should go out?</legend>
-      <label>
-        <input type="radio" name="choice" value="use_main" required /> The main text now: {view.main.slice(0, 120)}
-      </label>
-      <label>
-        <input type="radio" name="choice" value="keep" required /> Keep this tab&apos;s text: {row.body.slice(0, 120)}
-      </label>
-    </fieldset>
-  ) : null;
+  const hasDraftTab = view.tabs.some((t) => t.status === "draft");
+  const allDraft = view.tabs.every((t) => t.status === "draft");
 
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-6 py-16">
-      <AutoRefresh active={shown.inFlight} />
-      <Link href="/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-        &larr; Back
-      </Link>
-      <h1 className="text-2xl font-semibold tracking-tight">Post to Bluesky (@{row.accountLabel})</h1>
+    <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
+      <AutoRefresh active={anyInFlight} />
+      <Link href="/" className="back"><Icon id="left" />Posts</Link>
+      <section className="page-hero">
+        <h1 className="mid">{allDraft ? <>A <em>draft.</em></> : <>Your <em>post.</em></>}</h1>
+        <p className="lede">{allDraft ? "Nothing here was scheduled or sent." : "Every place has its own card: its own text, its own state, its own buttons."}</p>
+      </section>
+
       {m && messageFor(SCHEDULE_MESSAGES, m) && bannerStillTrue ? (
-        <p
-          role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"}
-          className={
-            SCHEDULE_OK_CODES.has(m)
-              ? "rounded-lg bg-muted px-3 py-2 text-sm"
-              : "rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
-          }
-        >
+        <p role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"} className={`alert ${SCHEDULE_OK_CODES.has(m) ? "good" : "bad"}`}>
           {SCHEDULE_OK_CODES.has(m) ? messageFor(SCHEDULE_MESSAGES, m) : withPlatforms(messageFor(SCHEDULE_MESSAGES, m) ?? "", platformsFromParam(pl))}
         </p>
       ) : null}
-      <blockquote className="whitespace-pre-wrap rounded-lg border px-4 py-3 text-sm">{row.body}</blockquote>
-      {chips.length > 0 ? (
-        <ul className="flex flex-wrap gap-2 text-xs text-muted-foreground" data-testid="tab-chips">
-          {chips.map((c) => (
-            <li key={c} className="rounded-full border px-2 py-0.5">
-              {c}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <section data-state={shown.state} aria-live="polite" className="flex flex-col gap-2 rounded-lg bg-muted px-4 py-3">
-        <p className="text-lg font-medium">{shown.label}</p>
-        <p className="text-sm">{shown.detail}</p>
-        {shown.link ? (
-          <p>
-            <a href={shown.link} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">
-              View it on Bluesky
-            </a>
-          </p>
-        ) : null}
-      </section>
 
       {alerts.rows.length > 0 ? (
-        <p className="text-sm text-muted-foreground" data-testid="alert-undelivered">
+        <p className="alert plain" data-testid="alert-undelivered">
           {alerts.rows.some((a) => a.status === "gave_up")
-            ? "Spectravo could not deliver the alert about this post to your alert channel and has stopped trying. The status above is still correct."
-            : "The alert about this post has not been delivered yet. Spectravo keeps trying; the status above is still correct."}
+            ? "Spectravo could not deliver an alert about this post to your alert channel and has stopped trying. The states below are still correct."
+            : "An alert about this post has not been delivered yet. Spectravo keeps trying; the states below are still correct."}
         </p>
       ) : null}
 
-      {canCancel || canPostNow || canReschedule ? (
-        <section className="flex flex-col gap-4">
-          <div className="flex flex-wrap gap-2">
-            {canCancel ? (
-              <form action={cancelAction}>
-                <input type="hidden" name="variantId" value={row.variantId} />
-                <Button type="submit" variant="destructive">
-                  Cancel this post
-                </Button>
-              </form>
-            ) : null}
-            {canPostNow ? (
-              <form action={postItNowAction} className="flex flex-col gap-2">
-                {seenFields}
-                {choiceFields}
-                <Button type="submit">Post it now</Button>
-              </form>
-            ) : null}
+      <section className="card pad stack-gap" aria-labelledby="mainH">
+        <div className="tc-head">
+          <div>
+            <h2 className="sec" id="mainH">Main text</h2>
+            <p className="sec-sub">{allDraft ? "What the draft says. Each place below follows it until you give that place its own words." : "The text the post was written from. Each place below shows the text it really has."}</p>
           </div>
-          {canReschedule ? (
-            <form action={rescheduleAction} className="flex flex-col gap-3">
-              <h2 className="text-base font-medium">{row.status === "scheduled" ? "Change the time" : "Schedule it again"}</h2>
-              {seenFields}
-              {choiceFields}
-              <ScheduleFields defaultTimeZone={row.scheduledTimezone ?? "UTC"} idPrefix="r" />
-              <Button type="submit" variant="outline">
-                {row.status === "scheduled" ? "Move it" : "Schedule it"}
-              </Button>
+          <span className="sp" />
+          <div className="tc-acts">
+            {hasDraftTab ? <Link className="btn btn-primary btn-sm" href={`/compose/${view.postId}`}>Open in the composer</Link> : null}
+            <form action={copyIntoNewPostAction}>
+              <input type="hidden" name="postId" value={view.postId} />
+              <button type="submit" className="btn btn-ghost btn-sm"><Icon id="copy" />Copy into new post</button>
             </form>
-          ) : null}
-        </section>
+          </div>
+        </div>
+        <div className="main-quote" data-testid="main-text">{view.main}</div>
+      </section>
+
+      <div className="tabs-grid" style={{ marginTop: 22 }}>
+        {view.tabs.map((t) => (
+          <TabCard key={t.variantId} t={t} main={view.main} revision={view.revision} postId={view.postId} shown={states.get(t.variantId) ?? null} defaultTimeZone={t.scheduledTimezone ?? "UTC"} />
+        ))}
+      </div>
+    </SvShell>
+  );
+}
+
+function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: PostTab; main: string; revision: number; postId: string; shown: ReturnType<typeof describeVariant> | null; defaultTimeZone: string }) {
+  const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
+  const onCalendar = t.connected && t.included;
+  const state = onCalendar ? (t.status === "draft" ? "draft" : (shown?.state ?? "draft")) : "muted";
+  const canCancel = onCalendar && t.status === "scheduled";
+  const canReschedule = onCalendar && ["scheduled", "cancelled", "missed", "failed"].includes(t.status);
+  const canPostNow = onCalendar && ["cancelled", "missed", "failed"].includes(t.status);
+  // What the user is looking at right now. The server refuses to schedule anything else (design 1b).
+  const seenFields = (
+    <>
+      <input type="hidden" name="variantId" value={t.variantId} />
+      <input type="hidden" name="seenRevision" value={revision} />
+      <input type="hidden" name="seenText" value={t.body} />
+      <input type="hidden" name="seenMain" value={main} />
+    </>
+  );
+  // F2: a tab that follows the main text but holds OLDER text asks before it moves. F4: if that text is frozen, only "Keep" is possible.
+  const older = t.linked && t.body !== main && (canReschedule || canPostNow);
+  const choice = older ? (
+    t.frozen ? (
+      <>
+        <input type="hidden" name="choice" value="keep" />
+        <p className="frozen-note" data-testid="frozen-keep-only">
+          This tab holds OLDER text than the main text, and that text can no longer be changed: an attempt to send it may already be live. It can only go out as it is. To say the new text, copy it into a new post.
+        </p>
+      </>
+    ) : (
+      <fieldset className="choice" data-testid="old-text-choice">
+        <legend>This tab would post OLD text. Which text should go out?</legend>
+        <label>
+          <input type="radio" name="choice" value="use_main" required />
+          <span><b>Use the main text now</b><span className="q">{main}</span></span>
+        </label>
+        <label>
+          <input type="radio" name="choice" value="keep" required />
+          <span><b>Keep this tab&apos;s text</b><span className="q">{t.body}</span></span>
+        </label>
+      </fieldset>
+    )
+  ) : null;
+
+  return (
+    <article className="tabcard" data-state={state} data-platform={t.platform ?? "unknown"} data-testid={`tab-${t.platform ?? "unknown"}`}>
+      <div className="tc-head">
+        <span className="ptile">{t.platform ? <PIcon id={t.platform} /> : null}</span>
+        <div>
+          <h3>{name}</h3>
+          <small>{t.connected ? (t.accountLabel ? `@${t.accountLabel.replace(/^@/, "")}` : "connected") : "not connected"}</small>
+        </div>
+        <span className="sp" />
+        {onCalendar ? <Face art={artFor(state)} size={44} className="face" /> : null}
+      </div>
+
+      <ul className="chips" data-testid="tab-chips">
+        {onCalendar ? (
+          <li className="tchip" data-state={state}>{t.status === "draft" ? "Draft" : (shown?.label ?? t.status)}</li>
+        ) : (
+          <li className="tchip" data-state="muted">{t.connected ? `${name}: left out` : `${name}: not sent (copy only)`}</li>
+        )}
+        <li className="tchip" data-state="muted">{t.linked ? "Follows main text" : "Own text"}</li>
+      </ul>
+
+      <div className="tc-body" data-testid="tab-body">{t.body}</div>
+
+      {onCalendar && shown && t.status !== "draft" ? (
+        <div className="tc-status" data-state={shown.state} aria-live="polite">
+          <b>{shown.label}</b>
+          <p>{shown.detail}</p>
+          {shown.link ? <p><a href={shown.link} target="_blank" rel="noopener noreferrer">View it on {name}</a></p> : null}
+        </div>
       ) : null}
-    </main>
+      {onCalendar && t.status === "draft" ? <div className="tc-status"><b>Draft</b><p>Not scheduled yet. Open it in the composer to schedule it.</p></div> : null}
+      {!onCalendar ? (
+        <div className="tc-status">
+          <b>{t.connected ? "Left out" : "Copy only"}</b>
+          <p>{t.connected ? `${name} was left out, so nothing is sent there.` : `${name} is not connected, so Spectravo does not send this one. Copy it and post it yourself.`}</p>
+        </div>
+      ) : null}
+
+      {t.frozen && onCalendar ? (
+        <p className="frozen-note" data-testid="frozen-note">
+          This text can no longer be changed here: an attempt to send it may already be live. To say it again, copy it into a new post.
+        </p>
+      ) : null}
+
+      <div className="tc-acts">
+        {!onCalendar ? <CopyButton text={t.body} /> : null}
+        {canCancel ? (
+          <form action={cancelAction}>
+            <input type="hidden" name="variantId" value={t.variantId} />
+            <button type="submit" className="btn btn-ghost btn-xs btn-danger-ghost">Cancel this one</button>
+          </form>
+        ) : null}
+        {t.frozen && onCalendar ? (
+          <form action={copyIntoNewPostAction}>
+            <input type="hidden" name="postId" value={postId} />
+            <button type="submit" className="btn btn-primary btn-xs"><Icon id="copy" />Copy into new post</button>
+          </form>
+        ) : null}
+      </div>
+
+      {canPostNow ? (
+        <form action={postItNowAction} className="tc-form">
+          {seenFields}
+          {choice}
+          <div className="tc-acts"><button type="submit" className="btn btn-primary btn-xs">Post it now</button></div>
+        </form>
+      ) : null}
+      {canReschedule ? (
+        <form action={rescheduleAction} className="tc-form">
+          <h4>{t.status === "scheduled" ? "Change the time" : "Schedule it again"}</h4>
+          {seenFields}
+          {choice}
+          <ScheduleFields defaultTimeZone={defaultTimeZone} idPrefix={`r-${t.platform ?? "x"}`} />
+          <div className="tc-acts"><button type="submit" className="btn btn-ghost btn-xs">{t.status === "scheduled" ? "Move it" : "Schedule it"}</button></div>
+        </form>
+      ) : null}
+    </article>
   );
 }
