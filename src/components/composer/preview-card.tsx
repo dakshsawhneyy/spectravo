@@ -10,7 +10,7 @@ import type { PlatformId } from "@/platforms/rules/common";
 // The text is rendered as React text children inside <span>s: never as HTML. Spectravo cannot turn a pasted
 // "<script>" into anything but the characters you typed. (A test scans the composer for dangerouslySetInnerHTML.)
 
-export const UNIT: Record<PlatformId, string> = { bluesky: "graphemes", x: "weighted", linkedin: "characters", threads: "characters" };
+export const UNIT: Record<PlatformId, string> = { bluesky: "characters", x: "weighted", linkedin: "characters", threads: "characters" };
 const ROT: Record<PlatformId, string> = { bluesky: "-.8deg", x: ".7deg", linkedin: ".6deg", threads: "-.7deg" };
 const fmtN = (n: number) => n.toLocaleString("en-US");
 

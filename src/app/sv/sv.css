@@ -26,8 +26,8 @@
   --band-1: #1c8f5a; --band-2: #12898b; --band-3: #3d6fe0; --band-4: #f0603f;
   --page-glow: radial-gradient(1100px 560px at 12% -8%, #e0f2e8 0, #e0f2e800 70%), radial-gradient(900px 480px at 100% 0%, #fdeee4 0, #fdeee400 65%);
   --stage: linear-gradient(158deg, #1f7a52 0%, #17613f 48%, #0f4a32 100%);
-  --stage-dots: radial-gradient(rgb(255 255 255 / .11) 1px, transparent 1.5px);
-  --stage-ink: #ffffff; --stage-muted: #ffffffe8;
+  --stage-dots: radial-gradient(rgb(255 255 255 / .07) 1px, transparent 1.5px);
+  --stage-ink: #ffffff; --stage-muted: #ffffff;   /* S-063 R2: muted text on the green stage must stay >= 4.5:1 incl. the dots and glow; dots .07 like the dark theme; the folded rows are DARKER than the stage, not lighter (white-on-green glass was 3.0:1) */
   --sh-ring: 0 0 0 1px var(--line);
   --sh-1: 0 0 0 1px var(--line), 0 1px 1px #11131108, 0 2px 4px #1113110a;
   --sh-2: 0 0 0 1px var(--line), 0 1px 1px #11131008, 0 3px 6px #11131010, 0 14px 24px -10px #11131120, 0 32px 56px -28px #11131933;
@@ -267,8 +267,8 @@
 .sv .pc.leftout .pc-brand { opacity: .6; }
 .sv .pc.enter { animation: float-in .7s var(--ease-out) both; }
 @keyframes float-in { from { opacity: 0; translate: 0 22px; scale: .96; } to { opacity: 1; translate: 0 0; scale: 1; } }
-.sv .pc-body { padding: 16px 16px 12px; display: grid; gap: 10px; }
-.sv .pc-who { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.sv .pc-body { padding: 16px 16px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sv .pc-who { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .sv .pc-who .avatar { width: 40px; height: 40px; }
 .sv .pc-name { font-weight: 650; font-size: 14.5px; line-height: 1.2; letter-spacing: -.01em; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .sv .pc-sub { font-size: 12.5px; color: var(--muted); line-height: 1.25; }
@@ -282,6 +282,8 @@
 .sv .pc.x .pc-text { font-size: 15px; }
 .sv .pc.linkedin .pc-text { font-size: 14px; line-height: 1.45; }
 .sv .pc.linkedin .pc-acts { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
+.sv .pc.linkedin .pc-acts { gap: 0; }                        /* S-067: four labelled actions were 263px wide in a 238px card (clipped "Send" and the logo) */
+.sv .pc.linkedin .pc-acts span { gap: 4px; }
 .sv .pc.threads .pc-text { font-size: 15px; }
 .sv .pc-foot { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 16px; border-top: 1px solid var(--line); border-radius: 0 0 22px 22px; background: var(--inset); min-height: 52px; }
 .sv .pc-foot .st { flex: 1; font-size: 12.5px; color: var(--muted); line-height: 1.3; min-width: 0; }
@@ -564,8 +566,8 @@
 .sv .mini-s { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--stage-muted); }
 .sv .mini-s.over, .sv .mini-n.over { color: #ffd2cc; font-weight: 640; }
 .sv .mini-n { font-family: var(--font-mono); font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: #00000038; white-space: nowrap; }
-.sv .pc[data-compact="true"] { background: #ffffff1f; color: var(--stage-ink); box-shadow: inset 0 0 0 1px #ffffff33; rotate: 0deg; translate: 0 0; filter: none; z-index: 0; }
-.sv .pc[data-compact="true"]:hover { background: #ffffff33; translate: 0 0; }
+.sv .pc[data-compact="true"] { background: #00000033; color: var(--stage-ink); box-shadow: inset 0 0 0 1px #ffffff33; rotate: 0deg; translate: 0 0; filter: none; z-index: 0; }
+.sv .pc[data-compact="true"]:hover { background: #00000029; translate: 0 0; }
 .sv .pc[data-compact="true"] .pc-mini { grid-template-rows: 1fr; opacity: 1; }
 .sv .pc[data-compact="true"] .pc-full { grid-template-rows: 0fr; opacity: 0; }
 

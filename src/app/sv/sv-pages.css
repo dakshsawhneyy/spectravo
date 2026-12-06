@@ -61,6 +61,7 @@
 .sv .tchip[data-state="cancelled"] { --c: var(--st-unsure-soft); --i: var(--st-unsure-ink); }
 .sv .tchip[data-state="muted"] { --c: var(--subtle); --i: var(--muted); box-shadow: var(--sh-1); }
 .sv .empty { padding: 28px; text-align: center; color: var(--muted); border-radius: var(--r-card); border: 1.5px dashed var(--line-strong); }
+.sv .empty .link-btn { padding-right: 0; }                  /* no gap before the full stop: "Write your first post." (S-063 N6) */
 
 /* ---------- the post page: one card per tab ---------- */
 .sv .main-quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16.5px; line-height: 1.5; padding: 16px 18px; border-radius: var(--r-inner); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); max-height: 260px; overflow: auto; }
