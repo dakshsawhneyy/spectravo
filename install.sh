@@ -12,6 +12,8 @@
 #      COMPOSE_PROJECT_NAME, so every copy of the repo is its own Docker project: its own containers,
 #      database volume and image. Creates .env from .env.example if missing, and fills in ENCRYPTION_KEY
 #      if it is empty. The key is never printed and an existing key is never replaced.
+#      Also fills in POSTGRES_PASSWORD: a new install gets a random one (32 letters and digits, never printed); an
+#      existing install keeps the password its database already has (it never invents a new one for an old database).
 #   4. `docker compose up -d --build`, then waits for /api/health to say {"ok":true,"db":"up"}.
 #
 # It needs no Node. Optional settings (environment variables):
@@ -126,6 +128,69 @@ set_env_var() {
 get_env_var() {
   [ -f .env ] || return 0
   sed -n "s/^$1=//p" .env | tr -d '\r \t"'"'" | tail -n 1
+}
+
+# Print 32 random characters, letters and digits ONLY (A-Za-z0-9), and nothing else. Never print it anywhere else.
+# Why only letters and digits: docker-compose.yml puts the password raw inside the database URLs (user, password, host),
+# so a "/", "+" or "=" (what base64 gives, as for ENCRYPTION_KEY) would break the connection of every new install.
+# 32 characters out of 62 is about 190 bits. The password is not guessable and is never in the repository.
+gen_db_password() {
+  attempts=0
+  while [ "$attempts" -lt 5 ]; do
+    attempts=$((attempts + 1))
+    pw=""
+    if [ -r /dev/urandom ]; then
+      # LC_ALL=C: tr must see bytes (macOS refuses random bytes in a UTF-8 locale). head closes the pipe once it has 32.
+      pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 32 || true)
+    fi
+    if [ "${#pw}" -ne 32 ] && command -v openssl >/dev/null 2>&1; then
+      pw=$(openssl rand -base64 96 2>/dev/null | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32 || true)
+    fi
+    case "$pw" in
+      *[!A-Za-z0-9]*) pw="" ;;   # belt and braces: anything else is rejected
+    esac
+    if [ "${#pw}" -eq 32 ]; then
+      printf '%s' "$pw"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Make sure .env holds a database password that matches the database. Needs $project (set by pick_project).
+#   1. .env already has a real password: keep it. It is never replaced.
+#   2. .env has none (empty/missing), or still the old public default "change-me":
+#        a. this project's database volume ALREADY exists: that database was created with the old default
+#           (compose used "change-me" when .env had no password). Write that value into .env so it keeps working,
+#           and say so. NEVER invent a new password for an existing volume: Postgres only reads POSTGRES_PASSWORD
+#           when it creates the database, so a new one would lock web and worker out of the data.
+#        b. there is no volume yet (a fresh install): write a random password.
+ensure_db_password() {
+  current=$(get_env_var POSTGRES_PASSWORD)
+  volume_exists=no
+  # Ask Docker for the list and stop if it cannot answer: guessing "no volume" could lock an install out of its data.
+  volumes=$(docker volume ls -q </dev/null 2>/dev/null) || fail "Could not ask Docker which database volumes exist." \
+    "Nothing was changed. Check that Docker is running ('docker volume ls'), then run this again."
+  if printf '%s\n' "$volumes" | grep -qx "${project}_pgdata"; then volume_exists=yes; fi
+
+  case "$current" in
+    '' | change-me)
+      if [ "$volume_exists" = yes ]; then
+        [ "$current" = change-me ] || set_env_var POSTGRES_PASSWORD change-me
+        say "Your existing database (volume ${project}_pgdata) was created with the old public default password."
+        say "Kept it in .env so your data keeps working. Do not just type a new one: Postgres would refuse it."
+        say "To change it safely: docker compose exec postgres psql -U spectravo -c \"ALTER USER spectravo PASSWORD 'NEW'\""
+        say "(NEW = letters and digits only), then put the same NEW in POSTGRES_PASSWORD in .env and run: docker compose up -d"
+      else
+        new_pw=$(gen_db_password) || fail "Could not generate a random database password." \
+          "Neither /dev/urandom nor 'openssl rand' worked here." \
+          "Put a password of letters and digits only on the POSTGRES_PASSWORD= line of .env yourself, then run this again."
+        set_env_var POSTGRES_PASSWORD "$new_pw"
+        new_pw=""
+        say "Generated a random database password and saved it in .env (not shown here)."
+      fi ;;
+    *) say "POSTGRES_PASSWORD is already set in .env: keeping it (never replaced)." ;;
+  esac
 }
 
 # Print the folder in a form that can be pasted after `cd` (quoted only if it needs it).
@@ -316,6 +381,9 @@ main() {
     say "BACK UP .env now. It holds the key that locks your saved social-account tokens."
     say "Lose it and those tokens cannot be read again (you would reconnect your accounts)."
   fi
+
+  # The database password. A new install gets a random one; an existing install keeps the one it has (see ensure_db_password).
+  ensure_db_password
 
   # -------------------------------------------------------------------------------------------
   step "4/5 Starting Spectravo (the first build takes a few minutes)"
