@@ -18,7 +18,8 @@
     "gen-key": "node scripts/gen-key.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "check:canary": "node scripts/secret-scan-canary.mjs",
-    "check:built-app": "node scripts/check-built-app.mjs"
+    "check:built-app": "node scripts/check-built-app.mjs",
+    "check:audit": "node scripts/audit-gate.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
