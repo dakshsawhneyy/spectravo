@@ -11,6 +11,10 @@ import {
   blockers, copyOnly, countersOf, departed, editTab, emptyModel, followers, hasAnyText, isDraftTab, leftOut, modelFromDraft, nameList, overBy,
   ownTextTabs, platformName, postable, relink, setMain, setMode, toPayload, toggleIncluded, undoOwnText, type ComposerModel, type TextMode,
 } from "@/lib/composer-model";
+import {
+  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, type Blocked, type PlatformStatus,
+} from "@/lib/platform-status";
+import { connectHref, draftPath } from "@/lib/return-path";
 import { checkScheduleWindow, isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 import type { CounterState } from "@/platforms/rules/counter";
@@ -36,6 +40,10 @@ export type ComposerInit = {
   /** Per platform: the account label and whether its login works, or null when nothing is connected. */
   connections: Record<PlatformId, { label: string; active: boolean } | null>;
   draft: WireDraft | null;
+  /** The "how this works" strip: shown until the user dismisses it (a cookie, read on the server so the page is drawn right the first time). */
+  showHowTo: boolean;
+  /** The user came back from the connect screen (?c=connected). */
+  justConnected: boolean;
 };
 
 const fmtN = (n: number) => n.toLocaleString("en-US");
@@ -145,6 +153,8 @@ export function Composer({ init }: { init: ComposerInit }) {
   const [focusReq, setFocusReq] = useState(0);
   const [navReq, setNavReq] = useState(0);
   const [when, setWhen] = useState<When | null>(null);
+  const [howTo, setHowTo] = useState(init.showHowTo);
+  const [blocked, setBlocked] = useState<Blocked | null>(null);
   const toastId = useRef(0);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stageRef = useRef<HTMLElement>(null);
@@ -191,6 +201,10 @@ export function Composer({ init }: { init: ComposerInit }) {
   const unsaved = ["dirty", "saving", "offline", "blocked"].includes(snap.status);
   const nothingLeft = pl.length === 0 && gone.length > 0;
   const who = init.who;
+  const statuses = useMemo(
+    () => Object.fromEntries(PLATFORM_IDS.map((p) => [p, platformStatus(p, init.connections[p], model.tabs[p])])) as Record<PlatformId, PlatformStatus>,
+    [init.connections, model.tabs],
+  );
 
   useEffect(() => {
     if (!unsaved) return;
@@ -215,6 +229,33 @@ export function Composer({ init }: { init: ComposerInit }) {
     if (noteTimer.current) clearTimeout(noteTimer.current);
     noteTimer.current = setTimeout(() => setDockNote(""), 8000);
   }, []);
+
+  // Back from the connect screen: say so once, and take "?c=connected" out of the address so a reload does not say it again.
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!init.justConnected || announced.current) return;
+    announced.current = true;
+    toast("Bluesky is connected. Your draft is just as you left it.", "scheduled");
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [init.justConnected, toast]);
+
+  // ---- connect first, then come back ----------------------------------------------------------------------------
+  // Save the draft, THEN leave: if it cannot be saved, stay (nothing is lost by staying). The connect screen is told where to return to.
+  const goConnect = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const f = await autosave.flush();
+      if (!f.ok) {
+        refuse(`Your text is not saved yet, so Spectravo did not leave this screen. ${f.message}`);
+        return;
+      }
+      leaving.current = true;
+      router.push(connectHref(draftPath(f.draft?.postId ?? null)));
+    } finally {
+      setBusy(false);
+    }
+  }, [autosave, busy, refuse, router]);
 
   // ---- focus mode ----------------------------------------------------------------------------------------------------
   const selectPlatform = (id: PlatformId, intoText: boolean) => {
@@ -356,7 +397,19 @@ export function Composer({ init }: { init: ComposerInit }) {
       const sm = modelFromDraft(saved, connectedMap);
       const spl = postable(sm);
       if (spl.length === 0) {
-        refuse(saved.tabs.some((t) => t.status !== "draft") ? "Everything that can go out is already scheduled or sent." : "Nothing to schedule: connect a platform or include a tab. Tabs that are copy-only or left out are never sent.");
+        if (saved.tabs.some((t) => t.status !== "draft")) {
+          refuse("Everything that can go out is already scheduled or sent.");
+          return;
+        }
+        // S-093: no dead end. Say what is wrong in plain words and offer the one fix.
+        const why = explainNothingToSend(sm);
+        if (why) setBlocked(why);
+        else refuse('Nothing is switched on to send. Use "Send to this platform" on a card.');
+        return;
+      }
+      const stale = needsReconnect(sm, init.connections);
+      if (stale.length > 0) {
+        setBlocked(reconnectBlocked(stale));
         return;
       }
       const sc = countersOf(sm);
@@ -504,7 +557,7 @@ export function Composer({ init }: { init: ComposerInit }) {
         ? `Typing here changes ${nameList(feeders)}`
         : "Typing here changes nothing: every place has its own text";
   const onlyText = !activeDraft
-    ? `${platformName(active)} already left, so its text is frozen here.`
+    ? `${platformName(active)} already left, so its text can no longer change here.`
     : mode === "same"
       ? `Typing here gives only ${platformName(active)} its own text. The others stay the same.`
       : tab.linked
@@ -521,7 +574,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     if (snap.status === "offline") return { art: "unsure", tag: "Not saved yet", msg: "I cannot reach Spectravo. Your text is safe on this screen and I keep trying.", ink: "unsure" };
     if (gone.length > 0) return { art: "scheduled", tag: "Already out", msg: `${nameList(gone)} ${gone.length > 1 ? "have" : "has"} already left. Typing here does not change ${gone.length > 1 ? "them" : "it"}.`, ink: "scheduled" };
     if (!hasText) return { art: "post", tag: "Draft", msg: "Write the idea. Nothing is sent until you press a button.", ink: "draft" };
-    if (pl.length === 0) return { art: "unsure", tag: "Nowhere to go", msg: "Nothing is connected or included, so there is nothing to schedule yet.", ink: "unsure" };
+    if (pl.length === 0) return { art: "unsure", tag: "Nowhere to go", msg: conn("bluesky") ? "Nothing is switched on to send. Use \"Send to this platform\" on a card." : "Connect Bluesky to send this. X, LinkedIn and Threads can only be copied for now.", ink: "unsure" };
     if (blocks.length) {
       const b = blocks[0];
       return { art: "unsure", tag: `Not sure about ${platformName(b)}`, msg: `${blockerText(b, counters[b])} Fix it, or leave it out today.`, ink: "unsure" };
@@ -606,7 +659,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       <div key="reconnect" className="notice warn" role="status">
         <div>
           <b>Reconnect {nameList(inactive)} first.</b> The saved login stopped working, so nothing can be scheduled to {inactive.length > 1 ? "them" : "it"} until it is connected again.
-          <div className="acts"><Link className="btn btn-ghost btn-xs" href="/">Open the Posts page</Link></div>
+          <div className="acts"><button type="button" className="btn btn-ghost btn-xs" onClick={() => void goConnect()} disabled={busy}>Reconnect {nameList(inactive)}</button></div>
         </div>
       </div>,
     );
@@ -615,7 +668,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- the check slot (reserved; S5b's suggestions will use it) --------------------------------------------------
   const fitSlot = (() => {
     if (!activeDraft) {
-      return <div className="fit-idle"><span className="eyebrow"><Icon id="fit" />Check</span><span>This place already left, so its text is frozen.</span></div>;
+      return <div className="fit-idle"><span className="eyebrow"><Icon id="fit" />Check</span><span>This place already left, so its text can no longer change.</span></div>;
     }
     if (mode === "same" && blocks.length > 0 && model.tabs[active].connected) {
       return (
@@ -640,7 +693,7 @@ export function Composer({ init }: { init: ComposerInit }) {
           <div>
             <b>{err ? `${platformName(active)} needs a change.` : `Worth knowing for ${platformName(active)}.`}</b>
             {probs.map((p) => <div key={p.code}>{p.message}</div>)}
-            {err && !tab.connected ? <div>It is copy only, so it does not block scheduling the others.</div> : null}
+            {err && !tab.connected ? <div>This place is not sent, so it does not stop the others from going out.</div> : null}
           </div>
         </div>
       );
@@ -655,9 +708,7 @@ export function Composer({ init }: { init: ComposerInit }) {
 
   // ---- the dock ----------------------------------------------------------------------------------------------------
   const goesB = pl.length ? `Goes to ${nameList(pl)}` : nothingLeft ? "Already scheduled" : "Goes nowhere yet";
-  const goesBits: string[] = [];
-  if (co.length) goesBits.push(`Copy only: ${nameList(co)}`);
-  if (lo.length) goesBits.push(`Left out: ${nameList(lo)}`);
+  const goesBits: string[] = notSentBits(model);
   const whenLabel = when ? `${when.date} ${when.time}` : "Pick a time";
   const whenNice = (() => {
     if (!when) return "Pick a time";
@@ -674,8 +725,36 @@ export function Composer({ init }: { init: ComposerInit }) {
     <>
       <section className="hero" aria-labelledby="h1">
         <h1 className="big" id="h1">Say it <em>once.</em></h1>
-        <p className="lede">Write the idea. Spectravo fits it to each place, you check it, then it goes out.</p>
+        <p className="lede">Write the idea once. You check how it looks in each place, then it goes out.</p>
       </section>
+
+      {howTo ? (
+        <section className="howto" aria-labelledby="howtoH" data-testid="howto">
+          <div className="howto-head">
+            <h2 id="howtoH">How this works</h2>
+            <button
+              type="button"
+              className="btn btn-ghost btn-xs"
+              data-testid="howto-dismiss"
+              onClick={() => {
+                document.cookie = `${HOWTO_COOKIE}=1; path=/; max-age=31536000; samesite=lax`;
+                setHowTo(false);
+                mainRef.current?.focus();
+              }}
+            >
+              Got it, hide this
+            </button>
+          </div>
+          <ol className="howto-steps">
+            {HOWTO_STEPS.map((s, i) => (
+              <li key={s.title}>
+                <span className="n" aria-hidden="true">{i + 1}</span>
+                <span><b>{s.title}.</b> {s.text}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
 
       <div className="work">
         {/* ============ composer ============ */}
@@ -687,7 +766,7 @@ export function Composer({ init }: { init: ComposerInit }) {
 
           <div className="card-head">
             <span className="tile"><Icon id="pencil" /></span>
-            <div><h2>Your idea</h2><p>One text. Each place gets its own version.</p></div>
+            <div><h2>Your idea</h2><p>Write it once. Every place starts from this text.</p></div>
             <span className="sp" />
             <span className="saved" id="saved" role="status" data-status={snap.status}>
               <i style={badge.dot ? { background: badge.dot, boxShadow: "none" } : undefined} />
@@ -702,11 +781,12 @@ export function Composer({ init }: { init: ComposerInit }) {
               <button type="button" role="radio" aria-checked={mode === "fit"} data-mode="fit" onClick={() => void setModeTo("fit")}>Fit each</button>
             </div>
           </div>
-          <p className="mode-note">
-            {mode === "same"
-              ? "Every place gets exactly this text. Nothing is rewritten for you."
-              : 'Edit any place and it stops following the main text. "Match main text" links it again.'}
-          </p>
+          <div className="mode-explain" data-testid="mode-explain" data-mode={mode}>
+            <p className="me-hook">{MODE_EXPLAINER.hook}</p>
+            <p className="me-line" data-m="same"><b>{MODE_EXPLAINER.same.name}</b> {MODE_EXPLAINER.same.text}</p>
+            <p className="me-line" data-m="fit"><b>{MODE_EXPLAINER.fit.name}</b> {MODE_EXPLAINER.fit.text}</p>
+            <p className="me-soon">{MODE_EXPLAINER.soon}</p>
+          </div>
 
           <div className="banners" id="banners" data-reserve={String(banners.length > 0)}>{banners}</div>
 
@@ -765,7 +845,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                     tabIndex={active === p ? 0 : -1}
                     data-p={p}
                     aria-selected={active === p}
-                    aria-label={`${platformName(p)}, ${fmtN(cs.used)} of ${fmtN(cs.limit)}${over ? `, over by ${fmtN(over)}` : ""}${t.connected ? "" : ", copy only"}${dep ? `, ${sub.toLowerCase()}` : ""}`}
+                    aria-label={`${platformName(p)}, ${fmtN(cs.used)} of ${fmtN(cs.limit)}${over ? `, over by ${fmtN(over)}` : ""}${t.connected ? "" : ", not sent"}${dep ? `, ${sub.toLowerCase()}` : ""}`}
                     onClick={() => selectPlatform(p, true)}
                     onKeyDown={(e) => {
                       if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
@@ -776,7 +856,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                   >
                     <span className="ptile"><PIcon id={p} /></span>
                     <span style={{ minWidth: 0 }}>
-                      <span className="pname">{platformName(p)}{t.connected ? null : <span className="copy-only">Copy only</span>}</span>
+                      <span className="pname">{platformName(p)}{t.connected ? null : <span className="copy-only">{statuses[p].kind === "connect" ? "Not connected" : "Coming soon"}</span>}</span>
                       <span className={`psub${bad ? " over" : ""}`} style={{ display: "block" }}>{sub}{!t.linked && !left && !bad && !dep ? <span className="edited-dot" aria-hidden="true" /> : null}</span>
                     </span>
                     <span className={`ring ${left || dep ? "idle" : bad ? "over" : cs.used / cs.limit > 0.9 ? "warn" : ""}`} aria-hidden="true">
@@ -796,7 +876,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                   <h3 id="edTitle">{platformName(active)} version</h3>
                   <span style={{ display: "contents" }}>
                     {activeDraft ? (tab.linked ? <span className="pill linked">Follows main text</span> : <span className="pill edited">Edited</span>) : <span className="pill">{STATUS_WORDS[tab.status] ?? tab.status}</span>}
-                    {tab.connected ? null : <span className="pill copy">Copy only</span>}
+                    {tab.connected ? null : <span className="pill copy">{statuses[active].kind === "connect" ? "Not connected" : "Coming soon"}</span>}
                   </span>
                 </div>
                 <p className="ed-only" id="edOnly">{onlyText}</p>
@@ -818,11 +898,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                 />
                 <div className="ed-meta">
                   <span id="edConn">
-                    {conn(active)
-                      ? conn(active)!.active
-                        ? `Connected as ${accountOf(active)}`
-                        : `The saved login for ${accountOf(active)} stopped working. Reconnect it on the Posts page.`
-                      : "Not connected. Copy it and post it yourself."}
+                    {statuses[active].kind === "ready" || statuses[active].kind === "left_out" ? `Connected as ${accountOf(active)}` : statuses[active].line}
                   </span>
                   <span className={`count num${isOver(c) ? " over" : ""}`} id="edCount">
                     {fmtN(c.used)} / {fmtN(c.limit)}{isOver(c) ? ` · over by ${fmtN(overBy(c))}` : ""}
@@ -886,7 +962,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                 <Buddy art="post" width={150} />
                 <div className="sb-note">
                   <b>{pl.length ? `${pl.length} will post, ${co.length + lo.length} will not` : "Nothing will post yet"}</b>
-                  <span>{co.length ? `${nameList(co)} ${co.length > 1 ? "are" : "is"} copy only: you paste ${co.length > 1 ? "them" : "it"} yourself.` : "Every connected place gets what you see here."}</span>
+                  <span>{co.length ? `Not sent: ${nameList(co)}. Copy the text and paste it yourself.` : "Every connected place gets what you see here."}</span>
                 </div>
               </div>
             </div>
@@ -904,7 +980,7 @@ export function Composer({ init }: { init: ComposerInit }) {
               {PLATFORM_IDS.map((p) => {
                 const on = pl.includes(p);
                 return (
-                  <span key={p} className={`ptile${on ? "" : " dashed"}`} title={`${platformName(p)}${on ? "" : model.tabs[p].connected ? (isDraftTab(model.tabs[p]) ? " (left out)" : " (already out)") : " (copy only)"}`}>
+                  <span key={p} className={`ptile${on ? "" : " dashed"}`} title={`${platformName(p)}${on ? "" : model.tabs[p].connected ? (isDraftTab(model.tabs[p]) ? " (switched off)" : " (already out)") : " (not sent)"}`}>
                     <PIcon id={p} />
                   </span>
                 );
@@ -944,6 +1020,39 @@ export function Composer({ init }: { init: ComposerInit }) {
       {/* ============ dialogs and toasts ============ */}
       <Modal open={!!review} onClose={() => (busy ? undefined : setReview(null))} labelledBy="rvTitle">
         {review ? <ReviewBody review={review} zone={zone} connections={init.connections} who={who} busy={busy} onBack={() => setReview(null)} onGo={() => void confirmGo()} /> : null}
+      </Modal>
+      <Modal open={blocked !== null} onClose={() => setBlocked(null)} labelledBy="blTitle">
+        {blocked ? (
+          <>
+            <div className="dlg-head" data-testid="blocked-dialog" data-kind={blocked.kind}>
+              <Face art="unsure" size={64} />
+              <div>
+                <h3 id="blTitle">{blocked.title}</h3>
+                <p>{blocked.body}</p>
+              </div>
+            </div>
+            <div className="dlg-body" />
+            <div className="dlg-foot">
+              <button type="button" className="btn btn-ghost" onClick={() => setBlocked(null)}>Stay here</button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                autoFocus
+                data-autofocus
+                disabled={busy}
+                data-testid="blocked-fix"
+                onClick={() => {
+                  const b = blocked;
+                  setBlocked(null);
+                  if (b.kind === "switch_on") update(toggleIncluded(modelRef.current, b.platform));
+                  else void goConnect();
+                }}
+              >
+                {blocked.action}
+              </button>
+            </div>
+          </>
+        ) : null}
       </Modal>
       <Modal open={confirm === "same"} onClose={() => setConfirm(null)} labelledBy="cfTitle">
         <div className="dlg-head">
@@ -1006,6 +1115,14 @@ export function Composer({ init }: { init: ComposerInit }) {
         followEnd={follow[p]}
         index={PLATFORM_IDS.indexOf(p)}
         enter={!entered}
+        status={statuses[p]}
+        connectHref={connectHref(draftPath(postId))}
+        onConnect={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab / window: let the link work as a link
+          e.preventDefault();
+          void goConnect();
+        }}
+        onToggleSend={() => update(toggleIncluded(model, p))}
         onSelect={() => selectPlatform(p, true)}
         onCopy={() => {
           void navigator.clipboard?.writeText(t.body).catch(() => {});
@@ -1086,8 +1203,8 @@ function ReviewBody({ review, zone, connections, who, busy, onBack, onGo }: { re
         ))}
         {co.length || lo.length ? (
           <p className="out-not">
-            {co.length ? `Not sent: ${nameList(co)} (copy only). ` : ""}
-            {lo.length ? `Left out today: ${nameList(lo)}.` : ""}
+            {co.length ? `Not sent: ${nameList(co)} (you copy the text yourself). ` : ""}
+            {lo.length ? `Switched off: ${nameList(lo)}.` : ""}
           </p>
         ) : null}
       </div>

@@ -14,6 +14,7 @@ import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { artFor } from "@/components/sv/art";
 import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
+import { safeReturnPath } from "@/lib/return-path";
 import { connectBlueskyAction, loginAction, setupAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -57,8 +58,10 @@ function Notice({ code, platforms = [] }: { code?: string; platforms?: PlatformI
   );
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string; next?: string }> }) {
   const q = await searchParams;
+  // "Connect first, then come back" (S-093): set when the composer sent the user here. Only the composer's own addresses count.
+  const returnTo = safeReturnPath(q.next);
   const notice = q.e ?? q.c ?? q.p;
   const noticePlatforms = platformsFromParam(q.pl);
 
@@ -113,8 +116,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
 
       <Notice code={notice} platforms={noticePlatforms} />
 
+      {returnTo ? (
+        <p className={`alert ${connection && connection.status === "active" ? "good" : "plain"}`} role="status" data-testid="return-banner">
+          {connection && connection.status === "active"
+            ? "Bluesky is connected. "
+            : "Connect Bluesky below. Your draft is saved, and when it works you come straight back to it. "}
+          <Link className="link-btn" href={returnTo}>Back to your draft</Link>
+        </p>
+      ) : null}
+
       <div className="grid2" style={{ marginBottom: 40 }}>
-        <section className="card pad stack-gap" aria-labelledby="connH">
+        <section className="card pad stack-gap" id="connect" aria-labelledby="connH">
           <div className="conn-line">
             <span className="ptile"><PIcon id="bluesky" /></span>
             <div>
@@ -130,6 +142,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           </div>
           {!connection || connection.status !== "active" ? (
             <form action={connectBlueskyAction} className="form-col">
+              {returnTo ? <input type="hidden" name="next" value={returnTo} /> : null}
               <label className="sr-only" htmlFor="bsHandle">Bluesky handle</label>
               <input id="bsHandle" className="in" name="handle" required placeholder="Handle, e.g. you.bsky.social" autoComplete="off" />
               <label className="sr-only" htmlFor="bsPw">App password</label>

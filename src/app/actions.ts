@@ -5,8 +5,9 @@
 // by a plain POST, so EVERY action below checks the session itself.
 import { redirect } from "next/navigation";
 import { checkLogin, checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, startSession } from "@/lib/auth";
-import { saveConnection } from "@/lib/connections";
+import { bindPendingTabs, saveConnection } from "@/lib/connections";
 import { getPool } from "@/lib/db";
+import { returnUrl, safeReturnPath } from "@/lib/return-path";
 import { moveToScheduled } from "@/lib/move-to-scheduled";
 import { cancelVariant } from "@/lib/schedule";
 import { CONNECT_ERRORS, normalizeHandle } from "@/providers/bluesky";
@@ -51,24 +52,29 @@ export async function logoutAction() {
 export async function connectBlueskyAction(form: FormData) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
+  // Where to come back to (S-093): only the composer's own addresses are accepted; anything else is dropped.
+  const next = safeReturnPath(form.get("next"));
+  const nextQ = next ? `&next=${encodeURIComponent(next)}` : "";
   const identifier = normalizeHandle(text(form, "handle"));
   const secret = text(form, "appPassword").trim();
-  if (!identifier || !secret) redirect("/?c=empty");
+  if (!identifier || !secret) redirect(`/?c=empty${nextQ}`);
 
   const provider = getProvider("bluesky")!;
   // Validate IMMEDIATELY with the real createSession call; nothing is saved if it fails.
   const result = await provider.validate({ identifier, secret });
-  if (!result.ok) redirect(`/?c=${encodeURIComponent(result.code in CONNECT_ERRORS ? result.code : "rejected")}`);
+  if (!result.ok) redirect(`/?c=${encodeURIComponent(result.code in CONNECT_ERRORS ? result.code : "rejected")}${nextQ}`);
 
   // Only the session tokens are kept (encrypted). The app password itself is dropped
   // here: it is not stored, not logged.
-  await saveConnection({
+  const connectionId = await saveConnection({
     workspaceId: user.workspaceId,
     userId: user.userId,
     platform: "bluesky",
     credentials: result.credentials,
   });
-  redirect("/?c=connected");
+  // Drafts written before Bluesky was connected now send to it (text and switches untouched).
+  await bindPendingTabs(user.workspaceId, "bluesky", connectionId);
+  redirect(returnUrl(next, "connected") ?? "/?c=connected");
 }
 
 // ---- scheduling (the composer saves and moves; these are the buttons on the post page) -------------------------------

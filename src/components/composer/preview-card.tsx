@@ -5,6 +5,7 @@ import { Icon, PIcon } from "@/components/sv/icons";
 import type { CounterState } from "@/platforms/rules/counter";
 import { previewPieces } from "@/platforms/rules/preview";
 import type { PlatformId } from "@/platforms/rules/common";
+import type { PlatformStatus } from "@/lib/platform-status";
 
 // One preview card of "How it lands" (S4a). It shows an APPROXIMATE preview of what an API post will look like.
 // The text is rendered as React text children inside <span>s: never as HTML. Spectravo cannot turn a pasted
@@ -85,6 +86,12 @@ export type CardProps = {
   index: number;
   /** The float-in animation of the first second. */
   enter: boolean;
+  /** What this place says about itself: the chip, the one line under it, and the "Send to this platform" switch (S-093). */
+  status: PlatformStatus;
+  /** Where "Connect Bluesky" goes (the connect screen, told to come back here). */
+  connectHref: string;
+  onConnect: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+  onToggleSend: () => void;
   onSelect: () => void;
   onCopy: () => void;
 };
@@ -125,15 +132,15 @@ export function PreviewCard(p: CardProps) {
     );
 
   let st: React.ReactNode;
-  if (p.departedLabel) st = <div className="st"><b>{p.departedLabel}</b><span className="sd">This text is frozen here.</span></div>;
+  if (p.departedLabel) st = <div className="st"><b>{p.departedLabel}</b><span className="sd">This text can no longer change.</span></div>;
   else if (p.left) st = <div className="st"><b>Left out today</b><span className="sd">Not sent to {p.name}</span></div>;
   else if (over > 0) st = <div className="st over" title={`${fmtN(c.used)} of ${fmtN(c.limit)} ${UNIT[p.platform]}`}><b>Over by {fmtN(over)}</b><span className="sd">{fmtN(c.used)} of {fmtN(c.limit)} {p.platform === "x" ? "(link = 23)" : UNIT[p.platform]}</span></div>;
   else if (blocked) st = <div className="st over"><b>Needs a change</b><span className="sd">{c.problems.find((x) => x.severity === "error")?.message.slice(0, 60) ?? "See the check under the box."}</span></div>;
-  else st = <div className="st"><b>{fmtN(c.used)} / {fmtN(c.limit)}</b><span className="sd">{p.connected ? "Fits. Goes out as shown." : "Fits. Copy only."}</span></div>;
+  else st = <div className="st"><b>{fmtN(c.used)} / {fmtN(c.limit)}</b><span className="sd">{p.connected ? "Fits. Goes out as shown." : "Fits. Not sent."}</span></div>;
 
   const label = p.compact
-    ? `${p.name}, ${fmtN(c.used)} of ${fmtN(c.limit)}${over ? `, over by ${fmtN(over)}` : ""}. Press to edit this version.`
-    : `${p.name} preview. Press to edit this version.`;
+    ? `${p.name}, ${fmtN(c.used)} of ${fmtN(c.limit)}${over ? `, over by ${fmtN(over)}` : ""}. Press Enter to edit this version.`
+    : `${p.name} preview. Press Enter to edit this version.`;
 
   return (
     <article
@@ -142,9 +149,9 @@ export function PreviewCard(p: CardProps) {
       data-compact={String(p.compact)}
       style={{ ["--r" as string]: ROT[p.platform], animationDelay: `${p.index * 90}ms` }}
       tabIndex={0}
-      role="button"
+      role="group"
       aria-label={label}
-      title={p.compact && !p.connected ? `${p.name} is copy only` : undefined}
+      title={p.compact && !p.connected ? `${p.name} is not sent` : undefined}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest("[data-act]")) return;
         p.onSelect();
@@ -177,6 +184,7 @@ export function PreviewCard(p: CardProps) {
             <div className="pc-acts" aria-hidden="true">{acts}</div>
           </div>
           <div className="pc-note"><span className={p.note ? "" : "quiet"} title={p.note}>{p.note || "Nothing to flag for this place."}</span></div>
+          <PlatformStatusBlock p={p} />
           <div className="pc-foot">
             <Ring c={c} idle={p.left || !!p.departedLabel} />
             {st}
@@ -190,5 +198,35 @@ export function PreviewCard(p: CardProps) {
         </div>
       </div>
     </article>
+  );
+}
+
+/** The status chip, its one-line meaning, and the "Send to this platform" switch. Fixed height: nothing moves when the state changes. */
+function PlatformStatusBlock({ p }: { p: CardProps }) {
+  const s = p.status;
+  const lineId = `ps-line-${p.platform}`;
+  return (
+    <div className="pc-status" data-kind={s.kind} data-p={p.platform}>
+      {s.connectLabel ? (
+        <a className="ps-chip is-link" href={p.connectHref} data-act="connect" onClick={p.onConnect} aria-describedby={lineId}>{s.chip}</a>
+      ) : (
+        <span className="ps-chip" aria-describedby={lineId}>{s.chip}</span>
+      )}
+      <label className="ps-send" data-act="toggle" data-disabled={String(!s.canToggle)}>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={s.sendOn}
+          aria-disabled={!s.canToggle}
+          aria-describedby={lineId}
+          onChange={() => {
+            if (s.canToggle) p.onToggleSend();
+          }}
+        />
+        <span className="ps-track" aria-hidden="true"><i /></span>
+        <span className="ps-text">Send to this platform<span className="sr-only"> ({p.name})</span></span>
+      </label>
+      <p className="ps-line" id={lineId}>{s.line}</p>
+    </div>
   );
 }

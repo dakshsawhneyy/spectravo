@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { emptyModel, postable, setMain, toggleIncluded, type ComposerModel } from "@/lib/composer-model";
+import {
+  explainNothingToSend, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
+} from "@/lib/platform-status";
+import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
+
+// S-093: every state the composer can be in when it tells the user what a platform is and what to do. No screen, no browser:
+// the words and the choices are decided here, the composer only draws them.
+
+const live: ConnInfo = { label: "daksh.bsky.social", active: true };
+const stopped: ConnInfo = { label: "daksh.bsky.social", active: false };
+const conns = (bluesky: ConnInfo): Conns => ({ bluesky, x: null, linkedin: null, threads: null });
+const modelFor = (c: Conns, text = "hello"): ComposerModel => setMain(emptyModel(Object.fromEntries(PLATFORM_IDS.map((p) => [p, c[p] !== null])) as Record<PlatformId, boolean>), text);
+const st = (m: ComposerModel, c: Conns, p: PlatformId) => platformStatus(p, c[p], m.tabs[p]);
+
+describe("platformStatus: what each card says about itself", () => {
+  it("connected + switched on: 'Connected - will be sent', no link, the switch is on and can be turned off", () => {
+    const c = conns(live);
+    const s = st(modelFor(c), c, "bluesky");
+    expect(s).toMatchObject({ kind: "ready", chip: "Connected - will be sent", connectLabel: null, canToggle: true, sendOn: true });
+    expect(s.line).toContain("@daksh.bsky.social");
+  });
+
+  it("connected + switched off: says so, the switch is off and can be turned back on", () => {
+    const c = conns(live);
+    const m = toggleIncluded(modelFor(c), "bluesky");
+    expect(st(m, c, "bluesky")).toMatchObject({ kind: "left_out", chip: "Connected - switched off", canToggle: true, sendOn: false, connectLabel: null });
+  });
+
+  it("Bluesky not connected: 'Not connected - Connect Bluesky' is a connect link; the switch is off and cannot be turned on", () => {
+    const c = conns(null);
+    const s = st(modelFor(c), c, "bluesky");
+    expect(s).toMatchObject({ kind: "connect", chip: "Not connected - Connect Bluesky", connectLabel: "Connect Bluesky", canToggle: false, sendOn: false });
+    expect(s.line).toMatch(/until you connect it/);
+  });
+
+  it.each(["x", "linkedin", "threads"] as const)("%s: 'Coming soon - copy text', NO connect link (there is nothing to connect yet), one line says why", (p) => {
+    const c = conns(live);
+    const s = st(modelFor(c), c, p);
+    expect(s).toMatchObject({ kind: "soon", chip: "Coming soon - copy text", connectLabel: null, canToggle: false, sendOn: false });
+    expect(s.line).toMatch(/cannot post to .+ yet/);
+    expect(s.line).toMatch(/Copy the text/);
+  });
+
+  it("a saved login that stopped working: reconnect link, the switch still shows the user's choice", () => {
+    const c = conns(stopped);
+    const s = st(modelFor(c), c, "bluesky");
+    expect(s).toMatchObject({ kind: "reconnect", connectLabel: "Reconnect Bluesky", canToggle: true, sendOn: true });
+    expect(s.chip).toBe("Login stopped - Reconnect Bluesky");
+  });
+
+  it("a place that already left draft: 'Already out', nothing to switch", () => {
+    const c = conns(live);
+    const m = modelFor(c);
+    m.tabs.bluesky.status = "scheduled";
+    expect(st(m, c, "bluesky")).toMatchObject({ kind: "gone", canToggle: false, sendOn: false, connectLabel: null });
+  });
+});
+
+describe("explainNothingToSend: the dead end now says what is wrong and offers the one fix", () => {
+  it("nothing connected -> 'Connect Bluesky to schedule' with a connect action; mentions the others cannot be scheduled yet", () => {
+    const c = conns(null);
+    const m = modelFor(c);
+    expect(postable(m)).toEqual([]);
+    const b = explainNothingToSend(m);
+    expect(b).toMatchObject({ kind: "connect", title: "Connect Bluesky to schedule", action: "Connect Bluesky" });
+    expect(b!.body).toContain("X, LinkedIn and Threads can't be scheduled yet");
+    expect(b!.body).toContain("Your text is saved");
+    expect(b!.body).toContain("you come straight back to this draft");
+  });
+
+  it("Bluesky connected but switched off, the rest cannot be sent -> 'X, LinkedIn and Threads can't be scheduled yet. Copy the text, or include Bluesky.'", () => {
+    const c = conns(live);
+    const m = toggleIncluded(modelFor(c), "bluesky");
+    expect(explainNothingToSend(m)).toMatchObject({
+      kind: "switch_on",
+      platform: "bluesky",
+      title: "Nothing is switched on to send",
+      body: "X, LinkedIn and Threads can't be scheduled yet. Copy the text, or include Bluesky.",
+      action: "Include Bluesky",
+    });
+  });
+
+  it("mixed: Bluesky connected and on, the others copy-only -> nothing is blocked (Schedule goes ahead with Bluesky only)", () => {
+    const c = conns(live);
+    const m = modelFor(c);
+    expect(postable(m)).toEqual(["bluesky"]);
+    expect(explainNothingToSend(m)).toBeNull();
+  });
+
+  it("everything already scheduled -> null (not this dialog)", () => {
+    const c = conns(live);
+    const m = modelFor(c);
+    for (const p of PLATFORM_IDS) m.tabs[p].status = "scheduled";
+    expect(explainNothingToSend(m)).toBeNull();
+  });
+});
+
+describe("reconnect", () => {
+  it("an included place with a dead login is named before asking the server", () => {
+    const c = conns(stopped);
+    const m = modelFor(c);
+    expect(needsReconnect(m, c)).toEqual(["bluesky"]);
+    expect(reconnectBlocked(["bluesky"])).toMatchObject({ kind: "reconnect", title: "Reconnect Bluesky to schedule", action: "Reconnect Bluesky" });
+  });
+  it("a working login, or a place switched off, needs nothing", () => {
+    expect(needsReconnect(modelFor(conns(live)), conns(live))).toEqual([]);
+    expect(needsReconnect(toggleIncluded(modelFor(conns(stopped)), "bluesky"), conns(stopped))).toEqual([]);
+  });
+});
+
+describe("the dock line under 'Goes to ...'", () => {
+  it("names what is not sent and what is switched off, in plain words", () => {
+    const c = conns(live);
+    expect(notSentBits(modelFor(c))).toEqual(["Not sent: X, LinkedIn and Threads"]);
+    expect(notSentBits(toggleIncluded(modelFor(c), "bluesky"))).toEqual(["Not sent: X, LinkedIn and Threads", "Switched off: Bluesky"]);
+  });
+});
+
+describe("words: true and plain (S-093 copy rules)", () => {
+  const c0 = conns(null);
+  const c1 = conns(live);
+  const everything: string[] = [];
+  for (const c of [c0, c1, conns(stopped)]) {
+    for (const flip of [false, true]) {
+      let m = modelFor(c);
+      if (flip) m = toggleIncluded(m, "bluesky");
+      for (const p of PLATFORM_IDS) {
+        const s = st(m, c, p);
+        everything.push(s.chip, s.line);
+      }
+      const b = explainNothingToSend(m);
+      if (b) everything.push(b.title, b.body, b.action);
+    }
+  }
+  everything.push(reconnectBlocked(["bluesky"]).title, reconnectBlocked(["bluesky"]).body);
+  everything.push(...HOWTO_STEPS.flatMap((s) => [s.title, s.text]), ...notSentBits(modelFor(c1)));
+
+  it("no jargon: never 'tab', 'frozen' or 'copy-only' as bare words", () => {
+    for (const t of everything) {
+      expect(t, t).not.toMatch(/\btabs?\b/i);
+      expect(t, t).not.toMatch(/frozen/i);
+      expect(t, t).not.toMatch(/copy[- ]only/i);
+    }
+  });
+
+  it("the how-this-works strip has exactly the three steps: write once, check each place, choose where and when", () => {
+    expect(HOWTO_STEPS.map((s) => s.title)).toEqual(["Write it once", "Check each place", "Choose where and when"]);
+  });
+
+  it("the Fit each explainer never claims an automatic rewrite, and says suggestions are only coming", () => {
+    const all = [MODE_EXPLAINER.hook, MODE_EXPLAINER.same.text, MODE_EXPLAINER.fit.text, MODE_EXPLAINER.soon].join(" ");
+    expect(all).not.toMatch(/automatic|converted|rewrit(?:es|ten) for you|optimi[sz]/i);
+    expect(`${MODE_EXPLAINER.same.name} ${MODE_EXPLAINER.same.text}`).toBe("Same everywhere sends your text as written.");
+    expect(`${MODE_EXPLAINER.fit.name} ${MODE_EXPLAINER.fit.text}`).toBe("Fit each lets you tune the text for each platform and shows how it will look.");
+    expect(MODE_EXPLAINER.soon).toMatch(/^Coming next: suggestions/);
+    expect(MODE_EXPLAINER.soon).toMatch(/never changes your text on its own/);
+  });
+});

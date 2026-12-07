@@ -9,7 +9,11 @@ export function Modal({ open, onClose, labelledBy, children }: { open: boolean; 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // a dialog may name its own first button (data-autofocus): React's autoFocus runs before the dialog is open, so it cannot do this
+      (d.querySelector("[data-autofocus]") as HTMLElement | null)?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (

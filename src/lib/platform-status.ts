@@ -1,0 +1,150 @@
+// What each place says about itself, in plain words (S-093, user #1 feedback). No screen in here, so every state is a test.
+//
+// The facts this file must not paper over:
+//   * today only Bluesky can really send; X, LinkedIn and Threads can only be copied (the real connections are M5);
+//   * so "not connected" has two honest meanings: "you can connect it" (Bluesky) and "Spectravo cannot send there yet" (the others).
+import { copyOnly, isDraftTab, leftOut, nameList, platformName, postable, type ComposerModel } from "@/lib/composer-model";
+import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
+
+/** Per platform: can the user connect it on the connect screen today? Flip a value to true when its connect form exists (M5). */
+export const CONNECTABLE_NOW: Record<PlatformId, boolean> = { bluesky: true, x: false, linkedin: false, threads: false };
+
+export type ConnInfo = { label: string; active: boolean } | null;
+export type Conns = Record<PlatformId, ConnInfo>;
+
+export type StatusKind = "ready" | "left_out" | "connect" | "reconnect" | "soon" | "gone";
+export type PlatformStatus = {
+  kind: StatusKind;
+  /** The chip on the card. */
+  chip: string;
+  /** One line under the chip: what the chip means. */
+  line: string;
+  /** Only "connect" and "reconnect": the chip is a link to the connect screen. */
+  connectLabel: string | null;
+  /** Can the "Send to this platform" switch be turned on or off here? */
+  canToggle: boolean;
+  /** Is the "Send to this platform" switch on? */
+  sendOn: boolean;
+};
+
+const handle = (p: PlatformId, c: ConnInfo) => (c && c.label ? (p === "linkedin" ? c.label : `@${c.label.replace(/^@/, "")}`) : "");
+
+export function platformStatus(p: PlatformId, conn: ConnInfo, tab: { connected: boolean; included: boolean; status: string }): PlatformStatus {
+  const name = platformName(p);
+  if (tab.status !== "draft") {
+    return { kind: "gone", chip: "Already out", line: "It already left, so its text can no longer be changed here.", connectLabel: null, canToggle: false, sendOn: false };
+  }
+  if (tab.connected && conn && !conn.active) {
+    return {
+      kind: "reconnect",
+      chip: `Login stopped - Reconnect ${name}`,
+      line: `The saved ${name} login stopped working. Reconnect it to send here.`,
+      connectLabel: `Reconnect ${name}`,
+      canToggle: true,
+      sendOn: tab.included,
+    };
+  }
+  if (tab.connected) {
+    return tab.included
+      ? { kind: "ready", chip: "Connected - will be sent", line: `Goes to ${handle(p, conn) || name} when you press Schedule or Post now.`, connectLabel: null, canToggle: true, sendOn: true }
+      : { kind: "left_out", chip: "Connected - switched off", line: `Not sent to ${name} for this post. Switch it on to send it.`, connectLabel: null, canToggle: true, sendOn: false };
+  }
+  if (CONNECTABLE_NOW[p]) {
+    return {
+      kind: "connect",
+      chip: `Not connected - Connect ${name}`,
+      line: `Nothing is sent to ${name} until you connect it. You can still copy the text.`,
+      connectLabel: `Connect ${name}`,
+      canToggle: false,
+      sendOn: false,
+    };
+  }
+  return { kind: "soon", chip: "Coming soon - copy text", line: `Spectravo cannot post to ${name} yet. Copy the text and paste it yourself.`, connectLabel: null, canToggle: false, sendOn: false };
+}
+
+// ---- the dead end ("Nothing to schedule") --------------------------------------------------------------------------------
+
+export type Blocked =
+  | { kind: "connect"; title: string; body: string; action: string }
+  | { kind: "reconnect"; title: string; body: string; action: string }
+  | { kind: "switch_on"; title: string; body: string; action: string; platform: PlatformId };
+
+/**
+ * Called when Schedule / Post now finds nothing to send. Says what is wrong in plain words and offers the one fix that
+ * works. null = something can be sent (or everything already left: the screen has its own words for that).
+ */
+export function explainNothingToSend(m: ComposerModel): Blocked | null {
+  if (postable(m).length > 0) return null;
+  if (PLATFORM_IDS.some((p) => !isDraftTab(m.tabs[p]))) return null;
+  const others = copyOnly(m).filter((p) => p !== "bluesky");
+  const bs = m.tabs.bluesky;
+  if (bs.connected && !bs.included) {
+    return {
+      kind: "switch_on",
+      platform: "bluesky",
+      title: "Nothing is switched on to send",
+      body: others.length
+        ? `${nameList(others)} can't be scheduled yet. Copy the text, or include Bluesky.`
+        : "Bluesky is switched off for this post. Switch it on to send it.",
+      action: "Include Bluesky",
+    };
+  }
+  if (!bs.connected) {
+    return {
+      kind: "connect",
+      title: "Connect Bluesky to schedule",
+      body: `Bluesky is the only place Spectravo can send to today, and it is not connected yet.${others.length ? ` ${nameList(others)} can't be scheduled yet: copy the text for ${others.length > 1 ? "those" : "that one"}.` : ""} Your text is saved. After you connect, you come straight back to this draft.`,
+      action: "Connect Bluesky",
+    };
+  }
+  return null;
+}
+
+/** Included, connected places whose saved login stopped working: the server refuses these, so say it before asking. */
+export function needsReconnect(m: ComposerModel, conns: Conns): PlatformId[] {
+  return postable(m).filter((p) => conns[p] && !conns[p]!.active);
+}
+
+export function reconnectBlocked(ids: PlatformId[]): Blocked {
+  const n = nameList(ids);
+  return {
+    kind: "reconnect",
+    title: `Reconnect ${n} to schedule`,
+    body: `The saved login for ${n} stopped working, so nothing can be sent there. Your text is saved. After you reconnect, you come straight back to this draft.`,
+    action: ids.length === 1 ? `Reconnect ${n}` : "Open the connect screen",
+  };
+}
+
+/** The dock line under "Goes to ...": what does NOT go out, in plain words. */
+export function notSentBits(m: ComposerModel): string[] {
+  const out: string[] = [];
+  const co = copyOnly(m);
+  const lo = leftOut(m);
+  if (co.length) out.push(`Not sent: ${nameList(co)}`);
+  if (lo.length) out.push(`Switched off: ${nameList(lo)}`);
+  return out;
+}
+
+// ---- "how this works" strip ------------------------------------------------------------------------------------------
+
+/** The strip is dismissed for good with a cookie, so the SERVER knows and draws the page right the first time (no jump). */
+export const HOWTO_COOKIE = "sv_howto_done";
+export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
+  { title: "Write it once", text: "Type your idea in the big box. Every place starts with this same text." },
+  { title: "Check each place", text: "The cards show how it will look. Edit one place if it needs other words." },
+  { title: "Choose where and when", text: "Switch off any place you do not want, then press Schedule or Post now." },
+];
+
+// ---- Same everywhere / Fit each explainer ------------------------------------------------------------------------------
+
+/**
+ * What the switch means, in words that are TRUE today. Fit each does NOT rewrite anything: it lets you edit each place's text and shows
+ * the preview. The suggestions (m4-design section 7, slice S5b: "it only suggests; you press Accept") are planned but not built,
+ * so the last line says "Coming next" and nothing here may claim an automatic conversion. A test guards the wording.
+ */
+export const MODE_EXPLAINER = {
+  hook: "One idea, every platform, tuned for each.",
+  same: { name: "Same everywhere", text: "sends your text as written." },
+  fit: { name: "Fit each", text: "lets you tune the text for each platform and shows how it will look." },
+  soon: "Coming next: suggestions you can accept or ignore. Spectravo never changes your text on its own.",
+} as const;

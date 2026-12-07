@@ -6,7 +6,7 @@ import type { ComposerInit } from "@/components/composer/composer";
 import { whoIs } from "@/components/sv/sv-shell";
 
 /** Everything the composer screen needs from the database: who is writing, which accounts are connected, and the draft (if opened by id). */
-export async function loadComposerInit(user: { userId: string; workspaceId: string; email: string }, postId: string | null): Promise<{ init: ComposerInit; found: boolean }> {
+export async function loadComposerInit(user: { userId: string; workspaceId: string; email: string }, postId: string | null): Promise<{ init: Omit<ComposerInit, "showHowTo" | "justConnected">; found: boolean }> {
   const pool = getPool();
   const u = await pool.query("select display_name, timezone from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
   const conns = await pool.query(
