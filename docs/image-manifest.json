@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "sha256 of every image in the repository, with who looked at it. A new or changed image fails CI (test 62e) until it is listed here. Sign-off must be a person and a date after they LOOKED at the picture; PENDING means nobody has yet. Update with: node scripts/image-manifest.mjs --write",
+  "images": {
+    "src/app/favicon.ico": {
+      "sha256": "c28fdd2a4f31e2dc64f653962286da5c82a4cdfc518b242d32812c624e9a19a4",
+      "signoff": "PENDING"
+    }
+  }
+}
