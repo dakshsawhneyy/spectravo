@@ -1,0 +1,22 @@
+# Reviewed scanner findings in the history of this repository (S-091, first scan).
+# Format: one gitleaks fingerprint per line, the reason on the line above it.
+# A line is allowed here only when a human looked at the finding and it is NOT a secret.
+# If a finding IS a secret: rotate it first. Do not add it here.
+
+# spectravo-ntfy-topic in README.md: documentation placeholder topic ("my-hard-to-guess-..."), not a real topic
+2152ffb8a7e38f7fdd746e0fdfac3870f2463307:README.md:spectravo-ntfy-topic:55
+
+# generic-api-key in src/lib/alerts.test.ts: unit-test fixture: a made-up alert config / a truncated fake JWT / an invented secret string, used to prove alerts never print them
+06d108ef28a2d20d252673977eca944171fbe72e:src/lib/alerts.test.ts:generic-api-key:117
+
+# spectravo-ntfy-topic in src/lib/alerts.test.ts: unit-test fixture: a made-up alert config / a truncated fake JWT / an invented secret string, used to prove alerts never print them
+06d108ef28a2d20d252673977eca944171fbe72e:src/lib/alerts.test.ts:spectravo-ntfy-topic:47
+
+# spectravo-jwt in src/lib/alerts.test.ts: unit-test fixture: a made-up alert config / a truncated fake JWT / an invented secret string, used to prove alerts never print them
+06d108ef28a2d20d252673977eca944171fbe72e:src/lib/alerts.test.ts:spectravo-jwt:114
+
+# jwt in src/lib/alerts.test.ts: unit-test fixture: a made-up alert config / a truncated fake JWT / an invented secret string, used to prove alerts never print them
+06d108ef28a2d20d252673977eca944171fbe72e:src/lib/alerts.test.ts:jwt:114
+
+# spectravo-database-url-password in .env.example: the old public default database password (change-me) in the example file; removed from the file in S2b, the history entry stays and is not a secret
+3cc5701fe9fb908c82d648e599a92a17f66c2528:.env.example:spectravo-database-url-password:10

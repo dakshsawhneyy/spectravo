@@ -1,0 +1,90 @@
+# Secret-scanner config for Spectravo (gitleaks, pinned in .github/workflows/secret-scan.yml).
+#
+# The repo is public. Everything here exists so that a real secret is caught before, or right after, it is
+# committed. Design: work/builder/m5-design.md, sections 17.1 and 19 (T1, T2, T17).
+#
+# Rules for editing this file:
+#   * Every allowlist entry says WHY. No reason, no entry.
+#   * Never allowlist a file or folder just because a scan is red. If a real secret is found: ROTATE IT
+#     FIRST (rewriting history does not un-leak it), then fix the file.
+#   * The canary self-test (scripts/secret-scan-canary.mjs) feeds this config fake secrets built at run
+#     time and fails if any rule below stops firing, so a broken rule cannot rot silently.
+
+title = "Spectravo secret scan"
+
+[extend]
+# Start from gitleaks' own rules (GitHub, AWS, Stripe, Slack, private keys ...), then add ours.
+useDefault = true
+
+# ---------------------------------------------------------------------------------------------------------
+# Project rules
+# ---------------------------------------------------------------------------------------------------------
+
+[[rules]]
+id = "spectravo-encryption-key"
+description = "ENCRYPTION_KEY (or a retired ENCRYPTION_KEY_V<n>) with a real-looking 32-byte base64 value"
+# openssl rand -base64 32 and `npm run gen-key` both give 43 characters + one "=".
+regex = '''(?i)\bENCRYPTION_KEY(?:_V\d+)?["']?[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/]{43}=)'''
+secretGroup = 1
+keywords = ["encryption_key"]
+
+[[rules]]
+id = "spectravo-bearer-token"
+description = "A Bearer value (an Authorization header copied into code, a fixture or a doc)"
+regex = '''(?i)\bBearer[ \t]+([A-Za-z0-9\-._~+/]{20,}=*)'''
+secretGroup = 1
+keywords = ["bearer"]
+
+[[rules]]
+id = "spectravo-jwt"
+description = "A JSON Web Token (three base64url parts, header and payload start with eyJ)"
+regex = '''\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'''
+keywords = ["eyj"]
+
+[[rules]]
+id = "spectravo-database-url-password"
+description = "A database URL with a literal password (anything except an interpolation or a documented placeholder)"
+regex = '''postgres(?:ql)?://[^:@\s/]+:([^@\s/]{3,})@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+  [[rules.allowlists]]
+  description = "Compose/shell interpolation (a variable, not a literal), the documented placeholder, and the throw-away CI password"
+  regexTarget = "secret"
+  regexes = [
+    '''^\$\{''',          # ${POSTGRES_PASSWORD:?...} : the value is read from the environment at run time
+    '''^\$[A-Za-z_]''',   # $POSTGRES_PASSWORD
+    '''^YOUR_DB_PASSWORD$''', # the placeholder in .env.example (letters only, obviously not a password)
+    '''^ci-only$''',      # CI throw-away database password (ci.yml): the CI database only lives for one job
+  ]
+
+[[rules]]
+id = "spectravo-discord-webhook"
+description = "A Discord webhook URL (anyone holding it can post in the channel)"
+regex = '''https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d{17,20}/[A-Za-z0-9_-]{40,}'''
+keywords = ["discord"]
+
+[[rules]]
+id = "spectravo-ntfy-topic"
+description = "A real ntfy topic (anyone who knows it can read the alerts)"
+regex = '''(?i)\bNTFY_TOPIC["']?[ \t]*[:=][ \t]*["']?([A-Za-z0-9_-]{12,})'''
+secretGroup = 1
+keywords = ["ntfy_topic"]
+
+[[rules]]
+id = "spectravo-client-secret-assignment"
+description = "A platform app Client Secret assigned in code or config (X, LinkedIn): section 17.1 T17"
+regex = '''(?i)\bclient[_-]?secret["']?[ \t]*[:=][ \t]*["']([A-Za-z0-9_\-./+=]{20,})["']'''
+secretGroup = 1
+keywords = ["client_secret", "client-secret", "clientsecret"]
+
+# ---------------------------------------------------------------------------------------------------------
+# Global allowlist: only what a human has reasoned about. (Empty on purpose when nothing is needed.)
+# ---------------------------------------------------------------------------------------------------------
+
+[[allowlists]]
+description = "Package-lock integrity hashes and the committed image manifest are hashes, not secrets"
+paths = [
+  '''^package-lock\.json$''',
+  '''^docs/image-manifest\.json$''',
+]
