@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
-import { readRepoFile, repoRoot } from "./repo";
+import { listRepoFiles, readRepoFile, repoRoot } from "./repo";
 import { lintSecretScanWorkflow, lintWorkflow } from "./workflows";
 
 const SHA = "11d5960a326750d5838078e36cf38b85af677262";
@@ -96,12 +97,51 @@ describe("62g the real workflows in this repository", () => {
 
   it("finds the workflows", () => {
     expect(files).toContain("secret-scan.yml");
+    expect(files).toContain("ci.yml");
   });
 
-  // S2a covers the new workflow; S2b pins the actions of ci.yml and widens this to every file.
-  for (const file of files.filter((f) => f === "secret-scan.yml")) {
-    it(`${file} passes the lint`, () => {
+  for (const file of files) {
+    it(`${file} passes the lint (pinned to commit SHAs, read-only token, no pull_request_target, no secrets in PR workflows)`, () => {
       expect(lintWorkflow(file, readRepoFile(`.github/workflows/${file}`))).toEqual([]);
     });
   }
+
+  it("break-it: the CI file as it was before S2b (movable @v4 tags) is rejected", () => {
+    const old = readRepoFile(".github/workflows/ci.yml").replace(/@[0-9a-f]{40} # v4\.4\.0/g, "@v4");
+    const problems = lintWorkflow("ci.yml", old);
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems.join("\n")).toMatch(/uses: actions\/checkout@v4" is not pinned/);
+  });
+
+  it("every pinned action carries its version in a comment (so Dependabot and humans can read it)", () => {
+    for (const file of files) {
+      const lines = readRepoFile(`.github/workflows/${file}`).split("\n").filter((l) => /^\s*-?\s*uses:\s*[\w.-]+\/[\w./-]+@[0-9a-f]{40}/.test(l));
+      for (const l of lines) expect(l, `${file}: ${l.trim()}`).toMatch(/# v?\d+(\.\d+)*/);
+    }
+  });
+});
+
+describe("17.4 Dependabot", () => {
+  const cfg = yaml.load(readRepoFile(".github/dependabot.yml")) as { version: number; updates: { "package-ecosystem": string; directory: string; schedule: { interval: string } }[] };
+
+  it("watches GitHub Actions, npm, the Dockerfile and docker-compose, weekly", () => {
+    expect(cfg.version).toBe(2);
+    const ecos = cfg.updates.map((u) => u["package-ecosystem"]).sort();
+    expect(ecos).toEqual(["docker", "docker-compose", "github-actions", "npm"]);
+    for (const u of cfg.updates) {
+      expect(u.directory).toBe("/");
+      expect(u.schedule.interval).toBe("weekly");
+    }
+  });
+});
+
+describe("67 install from the lockfile only", () => {
+  it("package-lock.json is committed and the Dockerfile and every workflow install with `npm ci` (never `npm install`)", () => {
+    expect(listRepoFiles()).toContain("package-lock.json");
+    const sources = [readRepoFile("Dockerfile"), ...readdirSync(path.join(repoRoot, ".github", "workflows")).map((f) => readRepoFile(`.github/workflows/${f}`))];
+    for (const s of sources) {
+      expect(s).not.toMatch(/^\s*(RUN|run:|-\s*run:)?\s*npm (install|i)\b/m);
+    }
+    expect(readRepoFile("Dockerfile")).toMatch(/RUN npm ci/);
+  });
 });
