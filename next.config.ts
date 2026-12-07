@@ -1,5 +1,20 @@
 import type { NextConfig } from "next";
 
+// Security headers (design 17.3, test 63). Baseline only: CSP and HSTS stay M8 (a CSP needs per-request nonces with Next,
+// and HSTS means nothing over plain http on localhost).
+//   X-Content-Type-Options: nosniff        the browser must not guess a file type (no script from a mislabelled file)
+//   Referrer-Policy: no-referrer           the OAuth callback URL carries `code` and `state`: never send it on as a Referer
+//   X-Frame-Options: DENY + frame-ancestors 'none'   nobody can frame the app (clickjacking on "Post now")
+//   Cache-Control: no-store on /connect/* and the OAuth callback   a code or a token page is never cached
+// The two frame headers say the same thing twice on purpose: old browsers read X-Frame-Options, current ones read frame-ancestors.
+const everyPage = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+];
+const noStore = [{ key: "Cache-Control", value: "no-store" }];
+
 const nextConfig: NextConfig = {
   // "standalone" makes `next build` copy only the files the server really needs
   // into .next/standalone. That is what keeps the Docker image small.
@@ -21,6 +36,15 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+
+  async headers() {
+    return [
+      { source: "/:path*", headers: everyPage },
+      // The connect pages and the OAuth callback do not exist yet (M5 slice A1/A4); the rule is here first, so they are born safe.
+      { source: "/connect/:path*", headers: noStore },
+      { source: "/api/oauth/:platform/callback", headers: noStore },
+    ];
   },
 };
 
