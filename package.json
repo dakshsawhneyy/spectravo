@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
     "build:worker": "node scripts/build-worker.mjs",
-    "start": "next start",
+    "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -15,7 +15,10 @@
     "db:migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
     "db:check": "node scripts/check-db-constraints.mjs",
     "worker": "tsx --env-file-if-exists=.env src/worker/index.ts",
-    "gen-key": "node scripts/gen-key.mjs"
+    "gen-key": "node scripts/gen-key.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
+    "check:canary": "node scripts/secret-scan-canary.mjs",
+    "check:built-app": "node scripts/check-built-app.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -35,6 +38,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
@@ -43,6 +47,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "js-yaml": "^4.3.3",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5",
