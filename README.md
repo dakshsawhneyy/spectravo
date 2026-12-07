@@ -38,6 +38,16 @@ printed, never overwritten), starts everything, waits until it is healthy, and t
 
   If you made a second copy with another name (such as `spectravo2`), use that name instead; `docker compose ls` shows it.
   Never leave the name out and let Docker guess: it would be the folder name, which means a new, empty database.
+- **Upgrading an install you made before the database password change?** Older versions used the public default
+  password `change-me` for the bundled database when `.env` had none. That default is gone: after `git pull`,
+  `docker compose` stops with "run sh install.sh - an existing install must NOT type a new password" until `.env` has a
+  `POSTGRES_PASSWORD`. **Run `sh install.sh` again in the same folder.** It sees your existing database volume
+  (`<name>_pgdata`), writes the password that database already has into your own `.env` (never into the repository) and
+  prints one line saying so. **Do not type a new password yourself:** Postgres only reads `POSTGRES_PASSWORD` when it creates
+  the database, so a new value would lock web and worker out of the data you already have. To move to a random password
+  later: `docker compose exec postgres psql -U spectravo -c "ALTER USER spectravo PASSWORD 'NEW'"` (`NEW` = letters and
+  digits only), then put the same `NEW` on the `POSTGRES_PASSWORD=` line of `.env` and run `docker compose up -d`.
+  A brand-new install gets a random 32-character password (letters and digits) from the installer, never shown on screen.
 
 Prefer to read the script before you run it? It is [`install.sh`](install.sh), plain shell, no Node. Read it top to bottom
 in a few minutes.
@@ -50,6 +60,7 @@ cd spectravo
 cp .env.example .env
 # set COMPOSE_PROJECT_NAME=spectravo on that line of .env (a second copy in another folder: another name, e.g. spectravo2)
 # put a key on the ENCRYPTION_KEY= line of .env:  openssl rand -base64 32   (or: npm run gen-key)
+# put a password of letters and digits ONLY on the POSTGRES_PASSWORD= line of .env (there is no default: docker compose stops without one)
 docker compose up --build
 ```
 
