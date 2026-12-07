@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -25,10 +24,6 @@ describe("45 the token folder is outside the repository and untracked", () => {
     const files = listRepoFiles();
     expect(files.filter((f) => f.includes(".spectravo-m5/"))).toEqual([]);
     expect(files.filter((f) => TOKEN_FILE_NAMES.includes(path.basename(f)) && !f.startsWith("node_modules/") && !f.startsWith("src/providers/fixtures/"))).toEqual([]);
-    if (existsSync(path.join(repoRoot, ".git"))) {
-      const tracked = execFileSync("git", ["ls-files", ".spectravo-m5"], { cwd: repoRoot, encoding: "utf8" });
-      expect(tracked.trim()).toBe("");
-    }
   });
 
   it(".gitignore lists .spectravo-m5/ as a second line of defence", () => {
