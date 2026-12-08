@@ -11,9 +11,6 @@ next-env.d.ts
 .env.*
 !.env.example
 
-# M5 live-check tokens (scripts/m5-token.mjs writes to ~/.spectravo-m5/, outside the repo; this is a backstop)
-.spectravo-m5/
-
 # logs, OS and editor noise
 *.log
 npm-debug.log*
@@ -33,3 +30,6 @@ coverage/
 
 # worker bundle output
 dist/
+
+# plaintext token files of the live checks (A0/B0) live in the home folder, never here
+.spectravo-m5/
