@@ -15,6 +15,7 @@ import {
   explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, TEXT_TOGGLE, needsReconnect, notSentBits, platformStatus, reconnectBlocked, oneTextQuestion, CONNECTABLE_NOW, type Blocked, type PlatformStatus,
 } from "@/lib/platform-status";
 import { connectHref, draftPath } from "@/lib/return-path";
+import { foldSettled, revealDelta } from "@/lib/reveal-box";
 import { checkScheduleWindow, isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 import type { CounterState } from "@/platforms/rules/counter";
@@ -268,10 +269,38 @@ export function Composer({ init }: { init: ComposerInit }) {
   useEffect(() => {
     if (focusReq === 0) return;
     const ta = tabRef.current;
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }
+    if (!ta) return;
+    // S-108 F1: focus WITHOUT the browser's own scroll (the per-platform part is still opening, so it would scroll to a clipped box),
+    // wait until it has opened, then scroll so the whole box is on screen and clear of the bottom dock.
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    let cancelled = false;
+    const rm = reduced();
+    // While the part opens above the cards (phone), the browser would scroll DOWN to keep the clicked card still, and then we scroll back up:
+    // a 1300 px swing. Switch that off until our own scroll is done.
+    const root = document.documentElement;
+    root.style.overflowAnchor = "none";
+    const restore = () => {
+      root.style.overflowAnchor = "";
+    };
+    void foldSettled(document.getElementById("fold"), {
+      reducedMotion: rm,
+      nextFrame: (fn) => requestAnimationFrame(() => fn()),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+    }).then(() => {
+      if (cancelled || !ta.isConnected) return;
+      const dock = document.getElementById("dockWrap");
+      const floats = !!dock && /^(sticky|fixed)$/.test(getComputedStyle(dock).position);
+      const r = ta.getBoundingClientRect();
+      const dy = revealDelta({ top: r.top, bottom: r.bottom }, window.innerHeight, floats && dock ? dock.getBoundingClientRect().top : null);
+      if (dy !== 0) window.scrollBy({ top: dy, behavior: rm ? "auto" : "smooth" });
+      setTimeout(restore, rm ? 0 : 900);
+    });
+    return () => {
+      cancelled = true;
+      restore();
+    };
   }, [focusReq]);
   useEffect(() => {
     if (navReq === 0) return;
