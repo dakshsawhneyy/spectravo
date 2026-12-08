@@ -91,9 +91,8 @@ export function AllView({ view, conn, onTrim, onSend, onCopy }: { view: ScreenVi
   return (
     <div data-testid="all-view">
       <div className="c3-tiles">{view.tiles.map((t) => <TileView key={t.p} t={t} conn={conn} onTrim={onTrim} onSend={onSend} onCopy={onCopy} />)}</div>
-      {note && view.buddies.scheduled ? (
+      {note ? (
         <div className="c3-help sleep" data-testid="sleep-note">
-          <Buddy art="scheduled" />
           <div><b>{note.title}</b>{note.text}</div>
         </div>
       ) : null}

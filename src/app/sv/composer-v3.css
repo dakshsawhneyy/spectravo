@@ -99,7 +99,6 @@
 .sv .c3-help.pick { background: var(--c3-warn-soft); color: var(--c3-warn-ink); }
 .sv .c3-help.trim { background: var(--c3-blue-soft); color: var(--c3-blue); }
 .sv .c3-help.sleep { margin: 12px 0 0; padding: 8px 12px; background: var(--c3-violet-soft); color: var(--c3-violet); }
-.sv .c3-help.sleep img { width: 44px; height: 44px; }
 .sv .c3-lnk { display: inline; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .sv .c3-lnk:hover { color: var(--fg); }
 @keyframes c3-rise { from { opacity: 0; } to { opacity: 1; } }

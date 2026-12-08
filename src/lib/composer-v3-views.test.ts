@@ -108,21 +108,34 @@ describe("OFF: ONE text, every platform on screen as a tile", () => {
     expect(html).toContain("X, LinkedIn and Threads are asleep for now");
     expect(html).toContain("Spectravo can&#x27;t post there yet. You can still check the preview and copy the text.");
   });
-  it("buddies OFF + over limit: retrying (helper) and scheduled (asleep note), nothing else from this card", () => {
-    expect(poses(html)).toEqual(["retrying", "scheduled"]);
+  it("buddies OFF + over limit: only retrying (the helper); the asleep note has NO buddy (S-116 F4)", () => {
+    expect(poses(html)).toEqual(["retrying"]);
     expect(html).toContain("Bluesky is 13 over its limit");
     expect(html).toContain("Nothing is cut for you.");
     expect(html).toContain("Trim it for Bluesky");
   });
   it("nothing over the limit: NO retrying buddy, no helper", () => {
     const ok = draw(fresh(BSKY, "A short one."), BSKY);
-    expect(poses(ok)).toEqual(["scheduled"]);
+    expect(poses(ok)).toEqual([]);
     expect(ok).not.toContain("over its limit");
     expect(ok).toContain("Fits (12 / 300)");
   });
-  it("nothing to asleep-note when every platform can be sent to or connected: no scheduled buddy", () => {
+  it("S-116 F4: the asleep note is ONE block of words with no picture in it, in every OFF state that shows it", () => {
+    const states: ComposerModel[] = [fresh(BSKY), fresh(BSKY, "A short one."), fresh(NONE, "")];
+    for (const m of states) {
+      const out = draw(m, m === states[2] ? NONE : BSKY);
+      const note = out.slice(out.indexOf('data-testid="sleep-note"')).split("</div></div>")[0];
+      expect(note).toContain("asleep for now");
+      expect(note).not.toContain("<img");
+      expect(note).not.toContain("data-art");
+      expect(out).not.toContain('data-art="scheduled"');
+    }
+  });
+  it("nothing to asleep-note when every platform can be sent to or connected: no note at all", () => {
     const all: Conns = { bluesky: { label: "a", active: true }, x: { label: "b", active: true }, linkedin: { label: "c", active: true }, threads: { label: "d", active: true } };
-    expect(poses(draw(fresh(all, "hi"), all))).toEqual([]);
+    const out = draw(fresh(all, "hi"), all);
+    expect(poses(out)).toEqual([]);
+    expect(out).not.toContain("sleep-note");
   });
   it("Bluesky not connected: its chip is a link to connect, not a plain label", () => {
     const html0 = draw(fresh(NONE, "hi"), NONE);
@@ -245,7 +258,7 @@ describe("no pose twice, in any state of the right card", () => {
     for (const [name, m, c, p] of states) {
       const found = poses(draw(m, c, p));
       expect(new Set(found).size, name).toBe(found.length);
-      for (const pose of found) expect(["retrying", "scheduled", "unsure"], name).toContain(pose);
+      for (const pose of found) expect(["retrying", "unsure"], name).toContain(pose);
       if (perPlatformOn(m)) expect(found, name).toEqual(p ? [] : ["unsure"]);
     }
   });

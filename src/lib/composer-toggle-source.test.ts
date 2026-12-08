@@ -121,10 +121,11 @@ describe("Trim it", () => {
   });
 });
 
-describe("the buddies (the approved mockup's four poses, never a pose twice)", () => {
+describe("the buddies (the approved mockup's poses, never a pose twice)", () => {
   const all = [...(composer + views).matchAll(/<Buddy art="(\w+)"/g)].map((m) => m[1]);
-  it("exactly four poses are ever drawn, one place each: post (the writing card), retrying (the trim helper), unsure (the pick help), scheduled (the asleep note)", () => {
-    expect(all.sort()).toEqual(["post", "retrying", "scheduled", "unsure"]);
+  it("exactly three poses are ever drawn, one place each: post (the writing card), retrying (the trim helper), unsure (the pick help). NOT scheduled: the asleep note has no buddy (S-116 F4)", () => {
+    expect(all.sort()).toEqual(["post", "retrying", "unsure"]);
+    expect(composer + views).not.toMatch(/art="scheduled"/);
   });
   it("each pose is decorative: the shared Buddy draws alt='' and aria-hidden", () => {
     const art = readFileSync(join(root, "components", "sv", "art.tsx"), "utf8");
@@ -137,6 +138,7 @@ describe("the buddies (the approved mockup's four poses, never a pose twice)", (
   it("the pose files are the mockup's own (same bytes as work/design/composer-v3-toggle/assets/art)", () => {
     // the files are copied into the app already (composer-v2); this pins the names the screen imports
     const art = readFileSync(join(root, "components", "sv", "art.tsx"), "utf8");
+    // (the scheduled file stays in art.tsx: the Posts list uses it)
     for (const f of ["buddy-post", "buddy-retrying", "buddy-scheduled", "buddy-unsure"]) expect(art).toContain(`@/app/sv/art/${f}.webp`);
   });
   it("reduced motion: every animation and transition on the screen is switched off", () => {

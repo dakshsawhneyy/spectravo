@@ -142,29 +142,33 @@ describe("the buddies: which pose, when, never twice", () => {
   const plan = buddyPlan;
   const helper = { platform: "bluesky" as const, over: 5, canTrim: true };
   it("post is always there", () => {
-    for (const on of [false, true]) expect(plan({ on, picked: null, helper: null, sleeping: [] }).post).toBe(true);
+    for (const on of [false, true]) expect(plan({ on, picked: null, helper: null }).post).toBe(true);
   });
   it("retrying ONLY while a platform is really over its limit AND the tiles are showing", () => {
-    expect(plan({ on: false, picked: null, helper, sleeping: [] }).retrying).toBe(true);
-    expect(plan({ on: false, picked: null, helper: null, sleeping: [] }).retrying).toBe(false);
-    expect(plan({ on: true, picked: null, helper, sleeping: [] }).retrying).toBe(false);
+    expect(plan({ on: false, picked: null, helper }).retrying).toBe(true);
+    expect(plan({ on: false, picked: null, helper: null }).retrying).toBe(false);
+    expect(plan({ on: true, picked: null, helper }).retrying).toBe(false);
   });
   it("unsure ONLY until a platform is picked (switch ON)", () => {
-    expect(plan({ on: true, picked: null, helper: null, sleeping: [] }).unsure).toBe(true);
-    expect(plan({ on: true, picked: "bluesky", helper: null, sleeping: [] }).unsure).toBe(false);
-    expect(plan({ on: false, picked: null, helper: null, sleeping: [] }).unsure).toBe(false);
+    expect(plan({ on: true, picked: null, helper: null }).unsure).toBe(true);
+    expect(plan({ on: true, picked: "bluesky", helper: null }).unsure).toBe(false);
+    expect(plan({ on: false, picked: null, helper: null }).unsure).toBe(false);
   });
-  it("scheduled sits beside the 'asleep' note: tiles showing and some platform cannot be posted to yet", () => {
-    expect(plan({ on: false, picked: null, helper: null, sleeping: ["x"] }).scheduled).toBe(true);
-    expect(plan({ on: false, picked: null, helper: null, sleeping: [] }).scheduled).toBe(false);
-    expect(plan({ on: true, picked: null, helper: null, sleeping: ["x"] }).scheduled).toBe(false);
+  it("S-116 F4: there is NO scheduled buddy on the composer in any state, and the plan has no input for it either", () => {
+    // the 'asleep for now' note is a platform fact, not a post state (website/ART.md: one buddy = one post state)
+    expect(plan({ on: false, picked: null, helper: null })).toEqual({ post: true, retrying: false, unsure: false });
+    expect(Object.keys(plan({ on: false, picked: null, helper: null }))).not.toContain("scheduled");
+    // even with every platform asleep (the screen still says so in words), the plan is the same
+    const m = fresh(NONE);
+    expect(sleepers(m)).toEqual(["x", "linkedin", "threads"]);
+    expect(screenView({ model: m, counters: countersOf(m), conns: NONE, picked: null, on: false }).buddies).not.toHaveProperty("scheduled");
   });
-  it("over every combination of the inputs, the poses on screen are all different (a plan is a set of four flags, one per pose)", () => {
-    for (const on of [false, true]) for (const picked of [null, "bluesky"] as const) for (const h of [null, helper]) for (const sleeping of [[], ["x"] as PlatformId[]]) {
-      const p = plan({ on, picked, helper: h, sleeping });
-      expect(Object.keys(p).sort()).toEqual(["post", "retrying", "scheduled", "unsure"]);
-      // ON: only post (+ unsure until a pick); OFF: post (+ retrying, + scheduled)
-      if (on) expect(p.retrying || p.scheduled).toBe(false);
+  it("over every combination of the inputs, the poses on screen are all different (a plan is a set of three flags, one per pose)", () => {
+    for (const on of [false, true]) for (const picked of [null, "bluesky"] as const) for (const h of [null, helper]) {
+      const p = plan({ on, picked, helper: h });
+      expect(Object.keys(p).sort()).toEqual(["post", "retrying", "unsure"]);
+      // ON: only post (+ unsure until a pick); OFF: post (+ retrying)
+      if (on) expect(p.retrying).toBe(false);
       else expect(p.unsure).toBe(false);
     }
   });
@@ -193,7 +197,7 @@ describe("every state of the screen, walked", () => {
     expect(v.tiles.map((t) => t.canTrim)).toEqual([true, false, false, false]); // Trim it: Bluesky only while the others are coming soon
     expect(v.tiles.every((t) => t.text === LONG)).toBe(true); // one text goes to every platform
     expect(v.editor).toBeNull();
-    expect(v.buddies).toEqual({ post: true, retrying: true, unsure: false, scheduled: true });
+    expect(v.buddies).toEqual({ post: true, retrying: true, unsure: false });
   });
 
   it("OFF and nothing over the limit: no retrying buddy, no helper", () => {
@@ -212,7 +216,7 @@ describe("every state of the screen, walked", () => {
     expect(v.rows.every((r) => r.sending && !r.selected)).toBe(true);
     expect(v.rows.map((r) => r.over)).toEqual([13, 33, 0, 0]);
     expect(v.editor).toBeNull();
-    expect(v.buddies).toEqual({ post: true, retrying: false, unsure: true, scheduled: false });
+    expect(v.buddies).toEqual({ post: true, retrying: false, unsure: true });
     expect(toPayload(on)).toEqual(toPayload(fresh(BSKY, LONG))); // turning it ON changes nothing that is saved: every platform stays included and on the main text
   });
 

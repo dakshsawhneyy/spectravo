@@ -102,17 +102,18 @@ export function trimHelper(m: ComposerModel, counters: Counters, conns: Conns): 
 
 // ---- the buddies -------------------------------------------------------------------------------------------------------------------
 
-export type BuddyPlan = { post: boolean; retrying: boolean; unsure: boolean; scheduled: boolean };
+export type BuddyPlan = { post: boolean; retrying: boolean; unsure: boolean };
 
 /**
- * Which of the four poses are on the screen. One of each at most, and they never repeat:
+ * Which of the three poses are on the composer. One of each at most, and they never repeat:
  *   post      always: it peeks over the writing card;
  *   retrying  ONLY while a platform is really over its limit (the trim helper, switch OFF);
- *   unsure    ONLY while the switch is ON and no platform is picked yet;
- *   scheduled beside the "asleep for now" note: switch OFF and some platform cannot be posted to yet (waiting for later = lavender).
+ *   unsure    ONLY while the switch is ON and no platform is picked yet.
+ * The "asleep for now" note has NO buddy (S-116 F4, Daksh's rule): a buddy means one post state (website/ART.md), and a platform that
+ * cannot post yet is not a post state. The lavender "scheduled" buddy there would read as "these will go out later", which is false.
  */
-export function buddyPlan(i: { on: boolean; picked: PlatformId | null; helper: TrimHelper | null; sleeping: PlatformId[] }): BuddyPlan {
-  return { post: true, retrying: !i.on && i.helper !== null, unsure: i.on && i.picked === null, scheduled: !i.on && i.sleeping.length > 0 };
+export function buddyPlan(i: { on: boolean; picked: PlatformId | null; helper: TrimHelper | null }): BuddyPlan {
+  return { post: true, retrying: !i.on && i.helper !== null, unsure: i.on && i.picked === null };
 }
 
 // ---- the right card: tiles (switch OFF), list + the picked platform's box (switch ON) ------------------------------------------------
@@ -251,5 +252,5 @@ export function screenView(i: { model: ComposerModel; counters: Counters; conns:
   }
   const helper = trimHelper(m, counters, conns);
   const sleeping = sleepers(m);
-  return { on, words: toggleWords(on), tiles, rows, editor, helper, sleeping, goes: goesTo(m, conns, on), buddies: buddyPlan({ on, picked, helper, sleeping }) };
+  return { on, words: toggleWords(on), tiles, rows, editor, helper, sleeping, goes: goesTo(m, conns, on), buddies: buddyPlan({ on, picked, helper }) };
 }
