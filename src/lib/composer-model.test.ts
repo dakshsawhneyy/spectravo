@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  FIELD_MAX_CHARS, blockers, copyOnly, countersOf, counterFor, departed, editTab, emptyModel, fixWords, followers, leftOut, modelFromDraft, nameList,
-  ownTextTabs, perPlatformOn, postable, relink, setMain, setMode, toPayload, toggleIncluded, toggleStep, undoOwnText, toOneText, writeOwnVersion, type ComposerModel,
+  FIELD_MAX_CHARS, blockers, copyOnly, countersOf, counterFor, cutAt, departed, editTab, emptyModel, followers, leftOut, modelFromDraft, nameList,
+  ownTextTabs, perPlatformOn, postable, relink, rowState, setAllIncluded, setMain, setMode, toPayload, toggleIncluded, toggleStep, trimForPlatform, trimmedFor, undoOwnText, toOneText, type ComposerModel,
 } from "./composer-model";
 import type { WireDraft } from "./autosave";
+import { PLATFORM_IDS as PLATFORM_IDS_FOR_TEST } from "@/platforms/rules/common";
+import { PLATFORM_RULES } from "@/platforms/rules";
 
 // Daksh's rule: typing in a place changes ONLY that place. Everything here is the model behind the screen.
 const CONNECTED = { bluesky: true, x: true, linkedin: false, threads: false };
@@ -114,10 +116,14 @@ describe("what goes to the server", () => {
     expect(postable(m)).toEqual(["bluesky"]);
   });
 
-  it("a copy-only place cannot be 'left out' (it is never sent anyway)", () => {
+  it("a copy-only platform has its own send switch too (S-114): switching it off is the 'Not sending' row, nothing about connecting changes", () => {
     const m0 = setMain(emptyModel(CONNECTED), "hi");
-    expect(toggleIncluded(m0, "linkedin")).toBe(m0);
+    const m1 = toggleIncluded(m0, "linkedin");
+    expect(m1.tabs.linkedin.included).toBe(false);
+    expect(toPayload(m1).tabs.find((t) => t.platform === "linkedin")).toMatchObject({ included: false });
     expect(copyOnly(m0)).toEqual(["linkedin", "threads"]);
+    expect(postable(m1)).toEqual(["bluesky", "x"]); // it was never sent (no account): nothing changes in what goes out
+    expect(toggleIncluded(m1, "linkedin").tabs.linkedin.included).toBe(true);
   });
 });
 
@@ -130,11 +136,11 @@ describe("modes", () => {
     })),
   });
 
-  it("derived from the data: any included draft place with its own text = Fit each, otherwise Same everywhere", () => {
+  it("derived from the data: any draft platform with its own text = individual platforms (ON), otherwise all at once (OFF)", () => {
     expect(modelFromDraft(draft({ platform: "x" }), CONNECTED).mode).toBe("same");
     expect(modelFromDraft(draft({ platform: "x", linked: false, body: "own" }), CONNECTED).mode).toBe("fit");
-    // a place that is left OUT with its own text does not make it Fit each (same rule as the server's switch)
-    expect(modelFromDraft(draft({ platform: "x", linked: false, included: false, body: "parked" }), CONNECTED).mode).toBe("same");
+    // S-114: a platform that is switched OFF with its own text still has its own text: the switch says ON (nothing hides behind OFF)
+    expect(modelFromDraft(draft({ platform: "x", linked: false, included: false, body: "parked" }), CONNECTED).mode).toBe("fit");
   });
 
   it("an unlinked place that equals the main text counts as following it in Same everywhere", () => {
@@ -149,12 +155,12 @@ describe("modes", () => {
     expect(m.tabs.x.body).toBe("parked");
   });
 
-  it("'3 places have their own text': only included draft places with different text count", () => {
+  it("the places that have their own text: every draft platform with different text counts, switched off or not (S-114)", () => {
     let m = setMain(emptyModel(CONNECTED), "main");
     m = editTab(m, "x", "X").model;
     m = editTab(m, "linkedin", "main").model; // edited back to the same words: nothing would be replaced
-    m = toggleIncluded(editTab(m, "bluesky", "B").model, "bluesky"); // left out: not counted
-    expect(ownTextTabs(m)).toEqual(["x"]);
+    m = toggleIncluded(editTab(m, "bluesky", "B").model, "bluesky"); // switched off, its text is parked: still its own text
+    expect(ownTextTabs(m)).toEqual(["bluesky", "x"]);
   });
 });
 
@@ -229,13 +235,13 @@ describe("S-106 the switch: OFF, ON, OFF with edits, the over-limit fix, reload"
     expect(m.tabs.x.body).toBe("X's own words"); // nothing was thrown away by asking
   });
 
-  it("OFF asks about several places, and does not count a place that was edited back to the main text or is switched off", () => {
+  it("OFF asks about several platforms (a platform edited back to the main text is not counted; a switched-off one with its own text IS)", () => {
     let m = setMode(setMain(emptyModel(CONNECTED), "main"), "fit");
     m = editTab(m, "x", "X").model;
     m = editTab(m, "linkedin", "L").model;
     m = editTab(m, "threads", "main").model; // same words again: nothing to replace
-    m = toggleIncluded(editTab(m, "bluesky", "B").model, "bluesky"); // switched off: its text is parked, not counted
-    expect(toggleStep(m, false)).toEqual({ kind: "confirm", places: ["x", "linkedin"] });
+    m = toggleIncluded(editTab(m, "bluesky", "B").model, "bluesky"); // switched off: its text is parked, but still its own
+    expect(toggleStep(m, false)).toEqual({ kind: "confirm", places: ["bluesky", "x", "linkedin"] });
   });
 
   it("OFF with nothing to replace makes a place that was edited back to the main text follow it again", () => {
@@ -270,56 +276,104 @@ describe("S-106 the switch: OFF, ON, OFF with edits, the over-limit fix, reload"
     expect(perPlatformOn(modelFromDraft(wire("m"), CONNECTED))).toBe(false);
   });
 
-  it("the switch cannot say OFF while a place that will be sent has its own text (e.g. a switched-off place with its own words is switched back on)", () => {
+  it("the switch cannot say OFF while a platform hides its own text, switched off or not", () => {
     let m = modelFromDraft(wire("m", { x: { body: "parked", included: false } }), CONNECTED);
-    expect(perPlatformOn(m)).toBe(false); // parked text of a switched-off place: OFF, same rule as the server's
-    m = toggleIncluded(m, "x"); // from the card's "Send to this platform" switch
-    expect(m.mode).toBe("same");
-    expect(perPlatformOn(m)).toBe(true); // its own text is about to be sent, so the boxes must be showing
+    expect(perPlatformOn(m)).toBe(true); // S-114: parked own text of a switched-off platform = ON after a reload
+    expect(m.mode).toBe("fit");
+    expect(toggleStep(m, false)).toEqual({ kind: "confirm", places: ["x"] }); // OFF asks, naming it
+    m = toggleIncluded(m, "x"); // from its send switch
+    expect(perPlatformOn(m)).toBe(true); // its own text is about to be sent, so the list must be showing
     expect(toggleStep(m, false)).toEqual({ kind: "confirm", places: ["x"] });
   });
 
-  describe("OFF and over the limit: the plain line and the one-click fix", () => {
-    const long = setMain(emptyModel(CONNECTED), "x".repeat(312)); // Bluesky 300 -> over by 12, X 280 -> over by 32, LinkedIn fine
-    const words = (m: ComposerModel, p: "bluesky" | "x" | "linkedin" | "threads") => fixWords(m, p, countersOf(m)[p]);
+  it("'Use one text' step 1: setAllIncluded switches every DRAFT platform back on and touches nothing else (so the server's replace reaches a parked text)", () => {
+    let m = setMode(setMain(emptyModel(CONNECTED), "main"), "fit");
+    m = toggleIncluded(editTab(m, "x", "parked").model, "x");
+    m = toggleIncluded(m, "bluesky");
+    m.tabs.threads = { ...m.tabs.threads, status: "scheduled", included: false };
+    const n = setAllIncluded(m);
+    expect(PLATFORM_IDS_FOR_TEST.map((p) => n.tabs[p].included)).toEqual([true, true, true, false]); // the one that already left stays as it is
+    expect(n.tabs.x.body).toBe("parked"); // the server replaces it after confirm, never this function
+    expect(n.main).toBe("main");
+  });
 
-    it("says 'Too long for Bluesky by 12.' and offers 'Write a shorter Bluesky version'", () => {
-      expect(words(long, "bluesky")).toEqual({ line: "Too long for Bluesky by 12.", button: "Write a shorter Bluesky version" });
-      expect(words(long, "x")).toEqual({ line: "Too long for X by 32.", button: "Write a shorter X version" });
-    });
+  it("rowState says Not sending / Own text / Main text, in that order of importance", () => {
+    let m = setMode(setMain(emptyModel(CONNECTED), "main"), "fit");
+    expect(rowState(m, "x")).toBe("main");
+    m = editTab(m, "x", "mine").model;
+    expect(rowState(m, "x")).toBe("own");
+    m = editTab(m, "x", "main").model; // back to the main words: it says Main text again
+    expect(rowState(m, "x")).toBe("main");
+    m = toggleIncluded(editTab(m, "x", "mine").model, "x");
+    expect(rowState(m, "x")).toBe("off"); // switched off wins over own text
+  });
 
-    it("says nothing for a place that fits, an empty text, a switched-off place, or a place that already left", () => {
-      expect(words(long, "linkedin")).toBeNull();
-      expect(words(emptyModel(CONNECTED), "bluesky")).toBeNull();
-      expect(words(toggleIncluded(long, "bluesky"), "bluesky")).toBeNull();
-      const gone = { ...long, tabs: { ...long.tabs, bluesky: { ...long.tabs.bluesky, status: "scheduled" } } };
-      expect(words(gone, "bluesky")).toBeNull();
-    });
-
-    it("one click turns the switch ON, goes to that platform, and CUTS NOTHING: every text is exactly what it was", () => {
-      const r = writeOwnVersion(long, "bluesky");
+  describe("Trim it (S-114): the platform's own text, cut at its limit, shown and undoable", () => {
+    const long = setMain(emptyModel(CONNECTED), "x".repeat(312) + " end"); // Bluesky 300 -> over, X 280 -> over, LinkedIn fine
+    it("turns the switch ON, gives ONLY that platform its own text, and fits it; main and the others are untouched", () => {
+      const r = trimForPlatform(long, "bluesky");
       expect(r.platform).toBe("bluesky");
       expect(perPlatformOn(r.model)).toBe(true);
-      expect(bodies(r.model)).toEqual(bodies(long));
       expect(r.model.main).toBe(long.main);
-      // and what is saved is unchanged: the place still follows the main text until the user types in its box
-      expect(toPayload(r.model)).toEqual(toPayload(long));
+      expect(r.model.tabs.bluesky.linked).toBe(false);
+      expect(countersOf(r.model).bluesky.ok).toBe(true);
+      expect(r.model.tabs.bluesky.body.endsWith("…")).toBe(true);
+      expect(r.model.tabs.x.body).toBe(long.main);
+      expect(r.model.tabs.x.linked).toBe(true);
+      expect(rowState(r.model, "bluesky")).toBe("own");
     });
 
-    it("after the fix, typing in that platform's box changes only that platform and the others still say the main text", () => {
-      const { model } = writeOwnVersion(long, "bluesky");
-      const edited = editTab(model, "bluesky", "short one").model;
+    it("cuts at the platform's own count (X counts emoji and the dots differently): the cut text fits, one more character would not", () => {
+      for (const p of ["bluesky", "x", "threads"] as const) {
+        const text = "word ".repeat(200) + "😀".repeat(30);
+        const cut = trimmedFor(p, text);
+        expect(counterFor(p, cut).used).toBeLessThanOrEqual(PLATFORM_RULES[p].limit);
+        expect(cut.endsWith("…")).toBe(true);
+        expect(text.startsWith(cut.slice(0, -1))).toBe(true); // nothing is rewritten, only cut
+      }
+    });
+
+    it("never cuts in the middle of an emoji (one family emoji is ONE character)", () => {
+      const fam = "👨‍👩‍👧‍👦";
+      const text = fam.repeat(400);
+      const cut = trimmedFor("bluesky", text);
+      expect(cut.slice(0, -1)).toBe(fam.repeat((cut.length - 1) / fam.length)); // whole emoji only
+      expect(counterFor("bluesky", cut).used).toBe(300);
+    });
+
+    it("text that already fits comes back unchanged, and a platform that already left is not touched", () => {
+      expect(trimmedFor("linkedin", "short")).toBe("short");
+      const gone = { ...long, tabs: { ...long.tabs, bluesky: { ...long.tabs.bluesky, status: "scheduled" } } };
+      expect(trimForPlatform(gone, "bluesky").model).toBe(gone);
+    });
+
+    it("what is saved: Bluesky carries its own text, every other platform still follows the main text", () => {
+      const p = toPayload(trimForPlatform(long, "bluesky").model);
+      expect(p.tabs.find((t) => t.platform === "bluesky")).toMatchObject({ linked: false, included: true });
+      expect(p.tabs.find((t) => t.platform === "x")).toEqual({ platform: "x", linked: true, included: true });
+    });
+
+    it("cutAt marks what a platform would cut: the part that fits and the part past the limit, together the whole text", () => {
+      const [head, tail] = cutAt("bluesky", long.main);
+      expect(head + tail).toBe(long.main);
+      expect([...head].length).toBe(300);
+      expect(cutAt("linkedin", long.main)).toEqual([long.main, ""]);
+    });
+
+    it("'Use the main text again' (relink) undoes the cut and keeps the switch ON", () => {
+      const cut = trimForPlatform(long, "bluesky").model;
+      const back = relink(cut, "bluesky");
+      expect(back.tabs.bluesky.body).toBe(long.main);
+      expect(back.tabs.bluesky.linked).toBe(true);
+      expect(perPlatformOn(back)).toBe(true);
+    });
+
+    it("typing in that platform's box afterwards changes only that platform", () => {
+      const cut = trimForPlatform(long, "bluesky").model;
+      const edited = editTab(cut, "bluesky", "short one").model;
       expect(edited.tabs.bluesky.body).toBe("short one");
-      expect(edited.tabs.x.body).toBe("x".repeat(312));
-      expect(blockers(edited, countersOf(edited))).toEqual(["x"]); // X is still too long, and still says so
-      expect(perPlatformOn(edited)).toBe(true);
-    });
-
-    it("a platform that is blocked for another reason than length gets the generic words", () => {
-      const links = setMain(emptyModel(CONNECTED), "https://a.com https://b.com https://c.com https://d.com https://e.com https://f.com");
-      const c = countersOf(links).threads;
-      expect(c.level).toBe("blocked");
-      expect(fixWords(links, "threads", c)).toEqual({ line: "Threads needs a change.", button: "Write a different Threads version" });
+      expect(edited.tabs.x.body).toBe(long.main);
+      expect(blockers(edited, countersOf(edited))).toEqual(["x"]); // X (connected in this fixture) is still too long, and still blocks
     });
   });
 });

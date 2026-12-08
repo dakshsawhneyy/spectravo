@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { emptyModel, postable, setMain, toggleIncluded, type ComposerModel } from "@/lib/composer-model";
 import {
-  explainNothingToSend, HOWTO_STEPS, TEXT_TOGGLE, needsReconnect, noAccountWords, notSentBits, oneTextQuestion, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
+  explainNothingToSend, HOWTO_STEPS, TOGGLE_WORDS, toggleWords, needsReconnect, noAccountWords, notSentBits, oneTextQuestion, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
 } from "@/lib/platform-status";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 
@@ -151,23 +151,37 @@ describe("words: true and plain (S-093 copy rules)", () => {
     expect(HOWTO_STEPS.map((s) => s.title)).toEqual(["Write it once", "Check each platform", "Choose where and when"]);
   });
 
-  it("the switch words never claim an automatic rewrite, and the one line next to it is exactly the true one (S-106)", () => {
-    const all = [TEXT_TOGGLE.label, TEXT_TOGGLE.line, TEXT_TOGGLE.hook, TEXT_TOGGLE.pick].join(" ");
+  it("the switch words are the approved mockup's, word for word, in BOTH states, and never claim an automatic rewrite (S-114)", () => {
+    expect(TOGGLE_WORDS.off).toEqual({
+      label: "Writing for all platforms at once",
+      help: "One text goes everywhere. Switch on to write for one platform at a time.",
+      lede: "One text, every platform at the same time. Check how it lands, then send.",
+      heading: "Where it goes: all platforms",
+      hint: "Goes to every platform as written",
+    });
+    expect(TOGGLE_WORDS.on).toEqual({
+      label: "Writing for individual platforms",
+      help: "Pick a platform and write just for it. Switch off to send one text to all.",
+      lede: "Pick a platform, write just for it. Switch off any platform you want to skip.",
+      heading: "Where it goes: pick a platform",
+      hint: "Your main text. Each platform starts from it.",
+    });
+    expect(toggleWords(false)).toBe(TOGGLE_WORDS.off);
+    expect(toggleWords(true)).toBe(TOGGLE_WORDS.on);
+    const all = [...Object.values(TOGGLE_WORDS.off), ...Object.values(TOGGLE_WORDS.on)].join(" ");
     expect(all).not.toMatch(/automatic|converted|rewrit(?:es|ten) for you|optimi[sz]/i);
-    expect(TEXT_TOGGLE.label).toBe("Write differently for each platform");
-    expect(TEXT_TOGGLE.line).toBe("Each platform gets your text as written. Turn this on to change it for one platform.");
   });
 
   it("S-106: nothing the user can read still says 'Same everywhere' or 'Fit each'", () => {
     const q1 = oneTextQuestion(["X"]);
     const q2 = oneTextQuestion(["X", "LinkedIn"]);
-    const words = [...everything, ...Object.values(TEXT_TOGGLE), ...Object.values(q1), ...Object.values(q2), ...HOWTO_STEPS.map((s) => s.text)];
+    const words = [...everything, ...Object.values(TOGGLE_WORDS.on), ...Object.values(TOGGLE_WORDS.off), ...Object.values(q1), ...Object.values(q2), ...HOWTO_STEPS.map((s) => s.text)];
     for (const t of words) expect(t, t).not.toMatch(/same everywhere|fit each/i);
   });
 
   it("N3 (S-108): every word the user can read says 'platform', never 'place' (chips, lines, dialogs, strip titles and steps, the switch, the question)", () => {
     const words = [
-      ...everything, ...Object.values(TEXT_TOGGLE), ...Object.values(oneTextQuestion(["X"])), ...Object.values(oneTextQuestion(["X", "LinkedIn"])),
+      ...everything, ...Object.values(TOGGLE_WORDS.on), ...Object.values(TOGGLE_WORDS.off), ...Object.values(oneTextQuestion(["X"])), ...Object.values(oneTextQuestion(["X", "LinkedIn"])),
       ...HOWTO_STEPS.flatMap((s) => [s.title, s.text]), noAccountWords(null).line, noAccountWords(null).chip,
     ];
     expect(words.length).toBeGreaterThan(20);
@@ -179,18 +193,20 @@ describe("words: true and plain (S-093 copy rules)", () => {
     expect(oneTextQuestion(["X"]).body).not.toMatch(/\bThey\b/);
   });
 
-  it("S-106: the question when the switch goes OFF names the platform in plain words, and the buttons are Keep separate / Use one text", () => {
-    expect(oneTextQuestion(["X"])).toEqual({ title: "Go back to one text for everyone?", body: "X's own text will be replaced by the main text.", keep: "Keep separate", use: "Use one text" });
-    expect(oneTextQuestion(["X", "LinkedIn"]).body).toBe("X and LinkedIn each have their own text. They will be replaced by the main text.");
-    expect(oneTextQuestion(["Bluesky", "X", "Threads"]).body).toBe("Bluesky, X and Threads each have their own text. They will be replaced by the main text.");
+  it("S-106 / S-114: the question when the switch goes OFF names the platform in plain words, says every platform is switched back on, and the buttons are Keep separate / Use one text", () => {
+    expect(oneTextQuestion(["X"])).toEqual({
+      title: "Go back to one text for everyone?",
+      body: "X's own text will be replaced by the main text, and every platform is switched back on.",
+      keep: "Keep separate",
+      use: "Use one text",
+    });
+    expect(oneTextQuestion(["X", "LinkedIn"]).body).toBe("X and LinkedIn each have their own text. They will be replaced by the main text, and every platform is switched back on.");
+    expect(oneTextQuestion(["Bluesky", "X", "Threads"]).body).toBe("Bluesky, X and Threads each have their own text. They will be replaced by the main text, and every platform is switched back on.");
   });
 
-  it("the how-this-works step 2 points at the new switch, by its name", () => {
-    expect(HOWTO_STEPS[1].text).toContain(`“${TEXT_TOGGLE.label}”`);
-  });
-
-  it("S-099 N1: the hook says what is true today: Bluesky posts, X and LinkedIn are next (no multi-platform publishing claim)", () => {
-    expect(TEXT_TOGGLE.hook).toBe("One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.");
+  it("the how-this-works step 2 points at the switch under the box, without quoting a label that changes with the switch", () => {
+    expect(HOWTO_STEPS[1].text).toContain("switch under the box");
+    expect(HOWTO_STEPS[1].text).not.toMatch(/Write differently|Writing for/);
   });
 });
 

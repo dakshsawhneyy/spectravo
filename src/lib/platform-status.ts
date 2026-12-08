@@ -144,33 +144,49 @@ export function notSentBits(m: ComposerModel): string[] {
 export const HOWTO_COOKIE = "sv_howto_done";
 export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
   { title: "Write it once", text: "Type your idea in the big box. Every platform starts with this same text." },
-  { title: "Check each platform", text: "The cards show how it will look. Need other words for one platform? Turn on “Write differently for each platform”." },
+  { title: "Check each platform", text: "The tiles show how it will look. Need other words for one platform? Use the switch under the box to write for individual platforms." },
   { title: "Choose where and when", text: "Switch off any platform you do not want, then press Schedule or Post now." },
 ];
 
-// ---- the one switch: "Write differently for each platform" (S-106) --------------------------------------------------------
+// ---- the one switch (S-106, S-114: the approved composer v3 mockup) -----------------------------------------------------------
 
 /**
- * The words of the switch, TRUE today. Turning it on does NOT rewrite anything: it shows one box per platform, each starting with the
- * main text, which you may change. The suggestions (m4-design section 7, slice S5b: "it only suggests; you press Accept") are planned but
- * not built, so nothing here may claim an automatic conversion. The hook is shown only while the switch is ON, where "tuned for each
- * platform" is what you are doing by hand. A test guards the wording.
+ * The words of the switch, in BOTH states: its label, its help line, the line under the title, the heading of the right card and the
+ * small hint under the main box all change with the switch. The strings are the mockup's, word for word (a test pins every one).
+ * Turning the switch ON does NOT rewrite anything: it shows a list of platforms; the one you pick gets its own box, which starts with
+ * the main text. The suggestions (m4-design section 7, slice S5b) are planned but not built, so nothing here may claim an automatic
+ * conversion.
  */
-export const TEXT_TOGGLE = {
-  label: "Write differently for each platform",
-  line: "Each platform gets your text as written. Turn this on to change it for one platform.",
-  hook: "One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.",
-  /** The small heading above the platform boxes. */
-  pick: "Pick a platform to write its own text",
+export const TOGGLE_WORDS = {
+  off: {
+    label: "Writing for all platforms at once",
+    help: "One text goes everywhere. Switch on to write for one platform at a time.",
+    lede: "One text, every platform at the same time. Check how it lands, then send.",
+    heading: "Where it goes: all platforms",
+    hint: "Goes to every platform as written",
+  },
+  on: {
+    label: "Writing for individual platforms",
+    help: "Pick a platform and write just for it. Switch off to send one text to all.",
+    lede: "Pick a platform, write just for it. Switch off any platform you want to skip.",
+    heading: "Where it goes: pick a platform",
+    hint: "Your main text. Each platform starts from it.",
+  },
 } as const;
+export const toggleWords = (on: boolean) => (on ? TOGGLE_WORDS.on : TOGGLE_WORDS.off);
 
-/** The question when the switch goes OFF and platforms have their own text. One platform: "X's own text will be replaced by the main text." */
+/**
+ * The question when the switch goes OFF and platforms have their own text. One platform: "X's own text will be replaced by the main
+ * text ...". It also says the other thing "Use one text" does (every platform is switched back on), so nothing happens unsaid.
+ */
 export function oneTextQuestion(names: string[]): { title: string; body: string; keep: string; use: string } {
   const list = names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const tail = "and every platform is switched back on.";
   return {
     title: "Go back to one text for everyone?",
-    body: names.length === 1 ? `${names[0]}'s own text will be replaced by the main text.` : `${list} each have their own text. They will be replaced by the main text.`,
+    body: names.length === 1 ? `${names[0]}'s own text will be replaced by the main text, ${tail}` : `${list} each have their own text. They will be replaced by the main text, ${tail}`,
     keep: "Keep separate",
     use: "Use one text",
   };
 }
+

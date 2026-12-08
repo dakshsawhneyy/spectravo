@@ -4,12 +4,13 @@
 //
 //   * typing in a PLACE's own box changes only that place (the tab stops following the main text);
 //   * typing in the MAIN box changes only the draft tabs that still follow it, and nothing else;
-//   * S-106: the screen has ONE switch, "Write differently for each platform". OFF = mode "same" = every included draft tab
-//     follows the main text. ON = mode "fit" = a place may have its own text. "Same everywhere" / "Fit each" are internal
-//     names only: they never reach the screen. Typing in a place while the mode is "same" still gives only that place its
-//     own text and flips the mode (the screen cannot do that now: the place boxes are hidden while the switch is OFF);
+//   * S-106 / S-114: the screen has ONE switch, "Writing for all platforms at once" (OFF) / "Writing for individual platforms" (ON).
+//     OFF = mode "same" = every draft tab follows the main text. ON = mode "fit" = a platform may have its own text.
+//     "Same everywhere" / "Fit each" are internal names only: they never reach the screen. Typing in a platform's box while
+//     the mode is "same" still gives only that platform its own text and flips the mode (the screen cannot do that: the
+//     platform boxes only exist while the switch is ON);
 //   * a tab that already left `draft` (scheduled, sent, cancelled ...) is read-only here: nothing in this file edits it.
-import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
+import { graphemes, PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common"; // graphemes: the rules folder is the only place that counts text
 import { counterState, type CounterState } from "@/platforms/rules/counter";
 import { PLATFORM_RULES } from "@/platforms/rules";
 import type { SavePayload, WireDraft } from "@/lib/autosave";
@@ -47,13 +48,13 @@ export function modelFromDraft(draft: Pick<WireDraft, "main" | "tabs">, connecte
     if (t.threadPosition !== 0) continue;
     m.tabs[t.platform] = { id: t.id, linked: t.linked, included: t.included, body: t.body, status: t.status, connected: t.connected };
   }
-  const ownText = PLATFORM_IDS.some((p) => isDraftTab(m.tabs[p]) && m.tabs[p].included && !m.tabs[p].linked && m.tabs[p].body !== m.main);
-  m.mode = ownText ? "fit" : "same";
+  // S-114: the switch follows the data. ANY draft platform with its own text (switched off or not) means ON: parked text is still own text.
+  m.mode = ownTextTabs(m).length > 0 ? "fit" : "same";
   if (m.mode === "same") {
-    // "same" means included draft tabs follow the main text: an unlinked tab that happens to equal it is linked again (same words, nothing lost)
+    // "same" means draft tabs follow the main text: an unlinked tab that happens to equal it is linked again (same words, nothing lost)
     for (const p of PLATFORM_IDS) {
       const t = m.tabs[p];
-      if (isDraftTab(t) && t.included && !t.linked && t.body === m.main) t.linked = true;
+      if (isDraftTab(t) && !t.linked && t.body === m.main) t.linked = true;
     }
   }
   return m;
@@ -118,10 +119,13 @@ export function relink(m: ComposerModel, platform: PlatformId): ComposerModel {
   return n;
 }
 
-/** "Leave X out today" / "Add X back". Only a connected draft tab can be left out. */
+/**
+ * The send switch of a platform ("skip this platform"). S-114: every draft platform has one, connected or not (the mockup's rows say
+ * "Not sending" for any of them). It only flips the existing `included` flag: no new data. A platform that already left cannot be switched.
+ */
 export function toggleIncluded(m: ComposerModel, platform: PlatformId): ComposerModel {
   const t = m.tabs[platform];
-  if (!isDraftTab(t) || !t.connected) return m;
+  if (!isDraftTab(t)) return m;
   const n = clone(m);
   n.tabs[platform].included = !t.included;
   return n;
@@ -133,8 +137,8 @@ export function setMode(m: ComposerModel, mode: TextMode): ComposerModel {
 }
 
 /**
- * Is the "Write differently for each platform" switch ON? It follows the data, so it never says OFF while a place that will be
- * sent has its own words: either the model's flag is set, or an included draft place really differs from the main text.
+ * Is the "Writing for individual platforms" switch ON? It follows the data, so it never says OFF while a platform has its own words:
+ * either the model's flag is set, or a draft platform really differs from the main text (no stored flag: a reload gives the same answer).
  */
 export const perPlatformOn = (m: ComposerModel): boolean => m.mode === "fit" || ownTextTabs(m).length > 0;
 
@@ -153,7 +157,7 @@ export function toggleStep(m: ComposerModel, wantOn: boolean): ToggleStep {
 }
 
 /**
- * OFF with nothing to replace: every included draft place already says the main text, so they all follow it again (a place edited
+ * OFF with nothing to replace: every draft platform already says the main text, so they all follow it again (a platform edited
  * back to the main text must follow later main edits, or the one-text view would show a lie).
  */
 export function toOneText(m: ComposerModel): ComposerModel {
@@ -166,32 +170,73 @@ export function toOneText(m: ComposerModel): ComposerModel {
   return n;
 }
 
-/** The one-click fix on a preview while the switch is OFF: turn it ON (each box still starts with the main text, nothing is cut) and go to that place. */
-export function writeOwnVersion(m: ComposerModel, platform: PlatformId): { model: ComposerModel; platform: PlatformId } {
-  return { model: setMode(m, "fit"), platform };
+/** Every draft platform is sent again (what "Use one text" does together with replacing the texts). Platforms that already left are not touched. */
+export function setAllIncluded(m: ComposerModel): ComposerModel {
+  const n = clone(m);
+  for (const p of PLATFORM_IDS) if (isDraftTab(n.tabs[p])) n.tabs[p].included = true;
+  return n;
 }
 
-export type FixWords = { line: string; button: string };
+/** The way a platform is drawn in the list: "off" = Not sending, "own" = Own text, "main" = Main text (the mockup's three words). */
+export type RowState = "off" | "own" | "main";
+export function rowState(m: ComposerModel, p: PlatformId): RowState {
+  const t = m.tabs[p];
+  if (!t.included) return "off";
+  return !t.linked && t.body !== m.main ? "own" : "main";
+}
+
+/** How many characters (graphemes) of the text fit in the platform: the longest start of the text whose count (plus `tail`) is within the limit. */
+function fitCount(platform: PlatformId, parts: string[], tail: string): number {
+  const limit = PLATFORM_RULES[platform].limit;
+  const fits = (n: number) => counterFor(platform, parts.slice(0, n).join("").trimEnd() + tail).used <= limit;
+  let lo = 0;
+  let hi = parts.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (fits(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** The text cut at the platform's limit, for "Trim it": the start that fits, then "…". Text that already fits comes back unchanged. */
+export function trimmedFor(platform: PlatformId, text: string): string {
+  if (counterFor(platform, text).used <= PLATFORM_RULES[platform].limit) return text;
+  const parts = graphemes(text);
+  return parts.slice(0, fitCount(platform, parts, "…")).join("").trimEnd() + "…";
+}
+
+/** The preview marks what a platform would cut off: [the part that fits, the part past the limit]. */
+export function cutAt(platform: PlatformId, text: string): [string, string] {
+  if (counterFor(platform, text).used <= PLATFORM_RULES[platform].limit) return [text, ""];
+  const parts = graphemes(text);
+  const n = fitCount(platform, parts, "");
+  return [parts.slice(0, n).join(""), parts.slice(n).join("")];
+}
 
 /**
- * What a preview says when its place cannot take the text as written and the switch is OFF (null = nothing to say).
- * Only places that would be sent or copied: a place that is left out, or has already gone, says nothing.
+ * "Trim it" (S-114, the approved mockup): turn the switch ON and give that platform its OWN text, the main text cut at its limit
+ * (with "…"). The main text and every other platform stay as they are. The cut is one click the user made and is shown in the
+ * platform's own box, where it can be edited or undone with "Use the main text again": nothing is cut silently.
  */
-export function fixWords(m: ComposerModel, platform: PlatformId, c: CounterState): FixWords | null {
+export function trimForPlatform(m: ComposerModel, platform: PlatformId): { model: ComposerModel; platform: PlatformId } {
   const t = m.tabs[platform];
-  if (!isDraftTab(t) || !t.included || !t.body.trim()) return null;
-  const name = platformName(platform);
-  const n = overBy(c);
-  if (n > 0) return { line: `Too long for ${name} by ${n.toLocaleString("en-US")}.`, button: `Write a shorter ${name} version` };
-  if (c.level === "blocked") return { line: `${name} needs a change.`, button: `Write a different ${name} version` };
-  return null;
+  if (!isDraftTab(t)) return { model: m, platform };
+  const n = clone(setMode(m, "fit"));
+  n.tabs[platform].body = trimmedFor(platform, t.body);
+  n.tabs[platform].linked = false;
+  return { model: n, platform };
 }
 
-/** Places that have their own text (what "Replace with the main text?" is about). Included draft tabs only, like the server. */
+/**
+ * Platforms that have their own text (what "Go back to one text for everyone?" is about): draft tabs that are unlinked AND really
+ * differ from the main text. S-114: a switched-off platform counts too (its parked text is still its own text), so the switch cannot
+ * say OFF while one is hiding; "Use one text" switches every platform back on first, so the server's replace reaches it too.
+ */
 export function ownTextTabs(m: ComposerModel): PlatformId[] {
   return PLATFORM_IDS.filter((p) => {
     const t = m.tabs[p];
-    return isDraftTab(t) && t.included && !t.linked && t.body !== m.main;
+    return isDraftTab(t) && !t.linked && t.body !== m.main;
   });
 }
 
