@@ -181,7 +181,7 @@ try {
     check(`evil merge (${kind}): the CI scan finds it`, status === 1 && ruleIds.includes("spectravo-encryption-key"), `exit ${status}, rules hit: ${[...new Set(ruleIds)].join(",") || "none"}, log-opts: ${LOG_OPTS}`);
   }
 
-  // ---- 1c. package-lock.json (S-092 R3) --------------------------------------------------------------------
+  // ---- 1c. package-lock.json, at any depth (S-092 R3, S-103 R3a) -------------------------------------------
   // gitleaks' built-in config skips the file NAME package-lock.json, so `gitleaks git` cannot see inside it (the Skeptic's finding
   // blamed our own allowlist; removing it was not enough). scripts/scan-lockfile.mjs, which CI runs next to the history scan, scans
   // every committed version of the file under another name. Prove that it finds a secret in an old version, and that the real one is clean.
@@ -201,6 +201,46 @@ try {
     console.log(`NOTE  the history scan alone ${scanHistory(dir).status === 0 ? "does NOT see" : "now DOES see"} a secret inside package-lock.json (gitleaks skips that file name by default)`);
     const viaScript = lockScan(dir);
     check("package-lock.json: scan-lockfile.mjs finds a secret in an OLD version of it, without printing it", viaScript.status === 1 && !(viaScript.stdout + viaScript.stderr).includes(lockKey), `exit ${viaScript.status}`);
+
+    // S-103 (R3a): the same for a lockfile in a sub-folder (the website has its own), as an OLD version and as the CURRENT one, and for a
+    // lockfile that is deleted again. Each case checks that the name rule really hides it from the history scan first, where that applies.
+    for (const [kind, lockRel, stateAfter] of [
+      ["website/ old version", "website/package-lock.json", "cleaned"],
+      ["website/ current version", "website/package-lock.json", "kept"],
+      ["deep path, deleted again", "tools/a/b/package-lock.json", "deleted"],
+    ]) {
+      const sub = tempRepo();
+      cleanups.push(sub);
+      const subKey = keyPadded();
+      mkdirSync(path.dirname(path.join(sub, lockRel)), { recursive: true });
+      writeFileSync(path.join(sub, lockRel), `{ "note": "x", "ENCRYPTION_KEY": "${subKey}" }\n`);
+      git(sub, "add", ".");
+      git(sub, "commit", "-q", "-m", `${lockRel} with a secret`);
+      if (stateAfter === "cleaned") {
+        writeFileSync(path.join(sub, lockRel), "{}\n");
+        git(sub, "commit", "-q", "-am", "lockfile cleaned again");
+      } else if (stateAfter === "deleted") {
+        git(sub, "rm", "-q", lockRel);
+        git(sub, "commit", "-q", "-m", "lockfile deleted again");
+      }
+      const viaSub = lockScan(sub);
+      const out = viaSub.stdout + viaSub.stderr;
+      check(`${lockRel} (${kind}): scan-lockfile.mjs finds a secret in it, without printing it`, viaSub.status === 1 && !out.includes(subKey), `exit ${viaSub.status}`);
+      const named = out.includes(`rule spectravo-encryption-key  in ${lockRel}`);
+      check(`${lockRel} (${kind}): the finding names the lockfile and the rule`, named, `output names ${lockRel} and the rule: ${named}`);
+    }
+
+    // Negative control for the case above: the old behaviour (root path only) really does miss a sub-folder lockfile.
+    {
+      const sub = tempRepo();
+      cleanups.push(sub);
+      mkdirSync(path.join(sub, "website"));
+      writeFileSync(path.join(sub, "website", "package-lock.json"), `{ "ENCRYPTION_KEY": "${keyPadded()}" }\n`);
+      git(sub, "add", ".");
+      git(sub, "commit", "-q", "-m", "website lockfile with a secret");
+      const rootOnly = git(sub, "log", "--all", "-m", "--format=%H", "--", "package-lock.json").trim();
+      check("website/package-lock.json: a root-path-only scan would have seen nothing (negative control for the checks above)", rootOnly === "", `root-path-only log found ${rootOnly === "" ? "no commits" : "commits"}`);
+    }
 
     const clean = tempRepo();
     cleanups.push(clean);
