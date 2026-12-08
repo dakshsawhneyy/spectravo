@@ -6,6 +6,8 @@
 // Rules this file keeps (tests: src/scripts/m5-token.test.ts):
 //  - Client ID and Secret come ONLY from the environment, never from argv (shell history).
 //  - The token goes to ~/.spectravo-m5/linkedin.json, OUTSIDE the repo, user-only permissions.
+//    The folder rule (which folder, "is it inside the repo", deleting the files, the by-hand revoke
+//    steps) lives in ONE place, scripts/m5-cleanup.mjs (S2a, test 45); this file imports it.
 //  - Output is a fixed set of sentences. The token, the code, the secret and the token
 //    endpoint's response body are never printed. Error text never echoes a response body.
 //  - The listener takes exactly ONE callback, then closes.
@@ -16,25 +18,31 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { cleanup as deleteTokenFiles, isInside, m5Dir, REVOKE_STEPS } from "./m5-cleanup.mjs";
 
 // Test-only overrides. Ignored unless NODE_ENV=test, so a stray variable can never send the
-// Client Secret to another host or the token to another folder.
+// Client Secret (or the token) to another host. The token FOLDER is not a test override: it is
+// m5-cleanup.mjs's rule (SPECTRAVO_M5_DIR, else ~/.spectravo-m5) and the repo guard applies to it.
 const T = process.env.NODE_ENV === "test";
-const BASE = (T && process.env.M5_TEST_BASE) || "https://www.linkedin.com";
-const DIR = (T && process.env.M5_TEST_DIR) || path.join(os.homedir(), ".spectravo-m5");
+const BASE = (T && process.env.M5_TEST_BASE) || "https://www.linkedin.com"; // authorize, token, revoke
+const API = (T && process.env.M5_TEST_BASE) || "https://api.linkedin.com"; // /v2/userinfo (the revoke check)
+const DIR = m5Dir();
 const PORT = Number((T && process.env.M5_TEST_PORT) || 3100);
 const WAIT_MS = Number((T && process.env.M5_TEST_WAIT_MS) || 5 * 60 * 1000);
 const FILE = path.join(DIR, "linkedin.json");
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CALLBACK = "/api/oauth/linkedin/callback";
 const SCOPE = "openid profile w_member_social";
-const HAND = "by hand: LinkedIn Settings -> Data privacy -> Permitted services -> remove the app";
 
 const say = (s) => console.log(s);
 const die = (s, code = 1) => { console.error(s); process.exit(code); };
 // Only a short snake_case word from a response is ever shown (an OAuth `error` code), never a body.
 const word = (v) => (typeof v === "string" && /^[a-z_]{1,40}$/.test(v) ? v : "unknown");
-const netCode = (e) => (/^[A-Z_]{3,30}$/.test(e?.cause?.code ?? "") ? e.cause.code : e?.name ?? "error");
+// A system/network error code (ECONNREFUSED, ENOTDIR, EACCES ...) is safe to show; a message or body is not.
+const netCode = (e) => {
+  const c = e?.code ?? e?.cause?.code;
+  return typeof c === "string" && /^E[A-Z0-9_]{2,30}$/.test(c) ? c : e?.name ?? "error";
+};
 
 process.on("uncaughtException", (e) => die(`unexpected error (${netCode(e)}); details hidden so no secret can leak`));
 
@@ -51,17 +59,28 @@ if (host !== "localhost" && host !== "127.0.0.1") die("--redirect-host must be l
 const id = process.env.M5_CLIENT_ID;
 const secret = process.env.M5_CLIENT_SECRET;
 if (!id || !secret) die("set M5_CLIENT_ID and M5_CLIENT_SECRET in the environment first (values are never printed)");
-if (!path.relative(REPO, FILE).startsWith("..")) die("refusing to write a token inside the repo");
+if (isInside(REPO, DIR)) die("refusing to write a token inside the repo");
 
 const post = async (url, form) => {
   const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form),
-    redirect: "manual", // never follow a redirect with a secret in the body
+    redirect: "manual", // never follow a redirect with a secret in the body (tested: S-096 R4)
     signal: AbortSignal.timeout(12_000),
   });
   return res;
+};
+// The one call that uses the token itself: does LinkedIn still accept it? Status only, no body is read.
+const userinfoStatus = async (token) => {
+  try {
+    const res = await fetch(`${API}/v2/userinfo`, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "manual", // never follow a redirect with the token in a header
+      signal: AbortSignal.timeout(12_000),
+    });
+    return res.status;
+  } catch (e) { return netCode(e); }
 };
 
 // ---- token file: user-only ----
@@ -69,7 +88,10 @@ function lockDown(target, isDir) {
   if (process.platform !== "win32") return fs.chmodSync(target, isDir ? 0o700 : 0o600);
   const user = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${os.userInfo().username}` : os.userInfo().username;
   try {
-    // Best effort on Windows: drop inherited rights, grant only the current user.
+    // Best effort on Windows. "/inheritance:r" drops only INHERITED rights, so a pre-existing folder that
+    // already has an explicit "Everyone" entry would keep it: "/reset" (this folder only, no /T) clears the
+    // explicit entries first, then we drop the inherited ones and grant only the current user (S-096 R5).
+    if (isDir) execFileSync("icacls", [target, "/reset"], { stdio: "ignore" });
     execFileSync("icacls", [target, "/inheritance:r", "/grant:r", `${user}:${isDir ? "(OI)(CI)F" : "F"}`], { stdio: "ignore" });
   } catch {
     console.error("warning: could not tighten Windows file permissions (the default per-user profile rules apply)");
@@ -79,32 +101,58 @@ function lockDown(target, isDir) {
 function save(token, expiresIn, scope) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   lockDown(DIR, true);
-  fs.closeSync(fs.openSync(FILE, "w", 0o600)); // exists and is user-only BEFORE the token is written
+  // A copied, restored or hand-edited old file can carry loose explicit permissions (or be a planted
+  // symlink): never reuse it. Remove it, then create a NEW file that must not exist ("wx"), user-only,
+  // before any token is written (S-096 R5).
+  fs.rmSync(FILE, { force: true });
+  fs.closeSync(fs.openSync(FILE, "wx", 0o600));
   lockDown(FILE, false);
   const body = { platform: "linkedin", access_token: token, expires_in: expiresIn, scope, saved_at: new Date().toISOString() };
   fs.writeFileSync(FILE, JSON.stringify(body, null, 2));
 }
 
-// ---- --cleanup: revoke, then delete, then say what happened ----
+// ---- --cleanup: revoke, PROVE it, delete, say what happened ----
+// "revoked" is printed only when it is proven: the token worked just before (userinfo 200), the revoke
+// answered 2xx, and LinkedIn now refuses the token (userinfo 401). The revoke endpoint is ASSUMED (F52:
+// sources disagree whether LinkedIn documents one) and a login wall or catch-all page can answer 2xx, so
+// a 2xx alone proves nothing (S-096 R3). Anything else: "NOT CONFIRMED, revoke by hand" + the route.
+async function revokeAndProve(token) {
+  const before = await userinfoStatus(token);
+  if (before !== 200) return { ok: false, why: `LinkedIn did not accept the token even before the revoke (${before}); it may have expired or been revoked earlier` };
+  let revokeSays;
+  try {
+    revokeSays = (await post(`${BASE}/oauth/v2/revoke`, { client_id: id, client_secret: secret, token })).status;
+  } catch (e) { revokeSays = netCode(e); }
+  const after = await userinfoStatus(token);
+  const revokeOk = typeof revokeSays === "number" && revokeSays >= 200 && revokeSays < 300;
+  if (revokeOk && after === 401) return { ok: true, why: `the revoke answered HTTP ${revokeSays} and LinkedIn now refuses the token (HTTP 401)` };
+  return { ok: false, why: `the revoke answered ${revokeSays} and the check afterwards answered ${after}${after === 200 ? " (LinkedIn still accepts the token)" : ""}` };
+}
+
 async function doCleanup() {
-  if (!fs.existsSync(FILE)) return say(`no token file at ${FILE}; nothing to clean up`);
   let token;
-  try { token = JSON.parse(fs.readFileSync(FILE, "utf8")).access_token; } catch { /* unreadable: still deleted */ }
-  let revoked = "not revoked (no token in the file)";
-  let ok = false;
-  if (typeof token === "string" && token) {
-    try {
-      // ASSUMED endpoint (F52): sources disagree whether LinkedIn documents one. Unverified.
-      const res = await post(`${BASE}/oauth/v2/revoke`, { client_id: id, client_secret: secret, token });
-      ok = res.status >= 200 && res.status < 300;
-      revoked = ok ? "revoked at LinkedIn" : `revoke FAILED (HTTP ${res.status}); remove it ${HAND}`;
-    } catch (e) {
-      revoked = `revoke FAILED (${netCode(e)}); remove it ${HAND}`;
-    }
+  let readable = true;
+  if (fs.existsSync(FILE)) {
+    try { token = JSON.parse(fs.readFileSync(FILE, "utf8")).access_token; } catch { /* unreadable: still deleted */ }
+    if (typeof token !== "string" || !token) { token = undefined; readable = false; }
   }
-  fs.rmSync(FILE, { force: true }); // deleted even if the revoke failed: no plaintext token stays on disk
-  say(`${revoked}; token file deleted (${fs.existsSync(FILE) ? "STILL THERE" : "gone"})`);
-  process.exit(ok ? 0 : 2);
+  let verdict = null; // null = there was no LinkedIn token file, so nothing to revoke
+  if (token) verdict = await revokeAndProve(token);
+  else if (!readable) verdict = { ok: false, why: "could not read a token from the file, so nothing was revoked" };
+
+  // One rule set: the delete (overwrite, flush, unlink; x.json too) is m5-cleanup.mjs. Its revoke steps are
+  // the by-hand route: printed unless the revoke was proven and nothing else (x.json) was deleted.
+  const lines = [];
+  const r = deleteTokenFiles({ dir: DIR, log: (l) => lines.push(l) });
+  const gone = !fs.existsSync(FILE);
+  const other = r.deleted.some((n) => n !== "linkedin.json");
+  const header = verdict === null ? "no LinkedIn token file; nothing to clean up for LinkedIn"
+    : verdict.ok ? `revoked at LinkedIn (proven: ${verdict.why})`
+    : `revoke NOT CONFIRMED, revoke by hand: ${verdict.why}`;
+  say(`${header}; token file ${gone ? "deleted (gone)" : "STILL THERE"}`);
+  const showSteps = (verdict !== null && !verdict.ok) || other;
+  for (const l of lines) if (showSteps || !REVOKE_STEPS.includes(l)) say(l);
+  process.exit(gone && (verdict === null || verdict.ok) ? 0 : 2);
 }
 if (cleanup) { await doCleanup(); process.exit(0); } // never falls through into a new connect
 
