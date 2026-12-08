@@ -4,8 +4,10 @@
 //
 //   * typing in a PLACE's own box changes only that place (the tab stops following the main text);
 //   * typing in the MAIN box changes only the draft tabs that still follow it, and nothing else;
-//   * "Same everywhere" = every included draft tab follows the main text; typing in a place there gives that place its own
-//     text and the mode becomes "Fit each" (the screen says so and offers Undo, it never writes one keystroke everywhere);
+//   * S-106: the screen has ONE switch, "Write differently for each platform". OFF = mode "same" = every included draft tab
+//     follows the main text. ON = mode "fit" = a place may have its own text. "Same everywhere" / "Fit each" are internal
+//     names only: they never reach the screen. Typing in a place while the mode is "same" still gives only that place its
+//     own text and flips the mode (the screen cannot do that now: the place boxes are hidden while the switch is OFF);
 //   * a tab that already left `draft` (scheduled, sent, cancelled ...) is read-only here: nothing in this file edits it.
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 import { counterState, type CounterState } from "@/platforms/rules/counter";
@@ -33,7 +35,8 @@ export const isDraftTab = (t: TabState) => t.status === "draft";
 
 export function emptyModel(connected: Record<PlatformId, boolean>): ComposerModel {
   const tab = (p: PlatformId): TabState => ({ id: null, linked: true, included: true, body: "", status: "draft", connected: connected[p] });
-  return { main: "", mode: "fit", tabs: { bluesky: tab("bluesky"), x: tab("x"), linkedin: tab("linkedin"), threads: tab("threads") } };
+  // S-106: a new draft starts with the switch OFF (one text for everyone)
+  return { main: "", mode: "same", tabs: { bluesky: tab("bluesky"), x: tab("x"), linkedin: tab("linkedin"), threads: tab("threads") } };
 }
 
 /** A model from what the server holds (opened by id, or after a switch / load-that-version). */
@@ -80,7 +83,7 @@ export function setMain(m: ComposerModel, text: string): ComposerModel {
   return n;
 }
 
-export type TabEdit = { model: ComposerModel; /** Typing in Same everywhere: the model switched to Fit each; the screen shows the Undo toast. */ switchedFromSame: boolean };
+export type TabEdit = { model: ComposerModel; /** Typing in a place while the model said "one text": the flag flipped to "per platform". */ switchedFromSame: boolean };
 
 /** Typing in a PLACE's own box. Changes that place and nothing else. */
 export function editTab(m: ComposerModel, platform: PlatformId, text: string): TabEdit {
@@ -94,7 +97,7 @@ export function editTab(m: ComposerModel, platform: PlatformId, text: string): T
   return { model: n, switchedFromSame: switched };
 }
 
-/** "Undo" after the Same everywhere -> Fit each toast: that place follows the main text again. */
+/** That place follows the main text again (the "Undo" of S-093; no screen uses it since S-106, the model keeps it and its tests). */
 export function undoOwnText(m: ComposerModel, platform: PlatformId): ComposerModel {
   const n = clone(m);
   const t = n.tabs[platform];
@@ -124,9 +127,64 @@ export function toggleIncluded(m: ComposerModel, platform: PlatformId): Composer
   return n;
 }
 
-/** The switch itself. (Fit each -> Same everywhere replaces own texts: the screen asks first, and the server does it.) */
+/** Sets the flag only. (Turning the screen switch OFF goes through toggleStep: it asks first when own texts would be replaced, and the server does the replacing.) */
 export function setMode(m: ComposerModel, mode: TextMode): ComposerModel {
   return m.mode === mode ? m : { ...clone(m), mode };
+}
+
+/**
+ * Is the "Write differently for each platform" switch ON? It follows the data, so it never says OFF while a place that will be
+ * sent has its own words: either the model's flag is set, or an included draft place really differs from the main text.
+ */
+export const perPlatformOn = (m: ComposerModel): boolean => m.mode === "fit" || ownTextTabs(m).length > 0;
+
+export type ToggleStep =
+  | { kind: "on"; model: ComposerModel }
+  | { kind: "off"; model: ComposerModel }
+  /** Turning it OFF would throw text away: ask first (these places). The server does the replacing, after "Use one text". */
+  | { kind: "confirm"; places: PlatformId[] };
+
+/** The user flipped the switch. ON is always free (every box starts with the main text). OFF asks first when a place has its own text. */
+export function toggleStep(m: ComposerModel, wantOn: boolean): ToggleStep {
+  if (wantOn) return { kind: "on", model: setMode(m, "fit") };
+  const places = ownTextTabs(m);
+  if (places.length > 0) return { kind: "confirm", places };
+  return { kind: "off", model: toOneText(m) };
+}
+
+/**
+ * OFF with nothing to replace: every included draft place already says the main text, so they all follow it again (a place edited
+ * back to the main text must follow later main edits, or the one-text view would show a lie).
+ */
+export function toOneText(m: ComposerModel): ComposerModel {
+  const n = clone(m);
+  n.mode = "same";
+  for (const p of PLATFORM_IDS) {
+    const t = n.tabs[p];
+    if (isDraftTab(t) && !t.linked && t.body === n.main) t.linked = true;
+  }
+  return n;
+}
+
+/** The one-click fix on a preview while the switch is OFF: turn it ON (each box still starts with the main text, nothing is cut) and go to that place. */
+export function writeOwnVersion(m: ComposerModel, platform: PlatformId): { model: ComposerModel; platform: PlatformId } {
+  return { model: setMode(m, "fit"), platform };
+}
+
+export type FixWords = { line: string; button: string };
+
+/**
+ * What a preview says when its place cannot take the text as written and the switch is OFF (null = nothing to say).
+ * Only places that would be sent or copied: a place that is left out, or has already gone, says nothing.
+ */
+export function fixWords(m: ComposerModel, platform: PlatformId, c: CounterState): FixWords | null {
+  const t = m.tabs[platform];
+  if (!isDraftTab(t) || !t.included || !t.body.trim()) return null;
+  const name = platformName(platform);
+  const n = overBy(c);
+  if (n > 0) return { line: `Too long for ${name} by ${n.toLocaleString("en-US")}.`, button: `Write a shorter ${name} version` };
+  if (c.level === "blocked") return { line: `${name} needs a change.`, button: `Write a different ${name} version` };
+  return null;
 }
 
 /** Places that have their own text (what "Replace with the main text?" is about). Included draft tabs only, like the server. */

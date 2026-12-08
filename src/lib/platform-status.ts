@@ -144,20 +144,33 @@ export function notSentBits(m: ComposerModel): string[] {
 export const HOWTO_COOKIE = "sv_howto_done";
 export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
   { title: "Write it once", text: "Type your idea in the big box. Every place starts with this same text." },
-  { title: "Check each place", text: "The cards show how it will look. Edit one place if it needs other words." },
+  { title: "Check each place", text: "The cards show how it will look. Need other words for one platform? Turn on “Write differently for each platform”." },
   { title: "Choose where and when", text: "Switch off any place you do not want, then press Schedule or Post now." },
 ];
 
-// ---- Same everywhere / Fit each explainer ------------------------------------------------------------------------------
+// ---- the one switch: "Write differently for each platform" (S-106) --------------------------------------------------------
 
 /**
- * What the switch means, in words that are TRUE today. Fit each does NOT rewrite anything: it lets you edit each place's text and shows
- * the preview. The suggestions (m4-design section 7, slice S5b: "it only suggests; you press Accept") are planned but not built,
- * so the last line says "Coming next" and nothing here may claim an automatic conversion. A test guards the wording.
+ * The words of the switch, TRUE today. Turning it on does NOT rewrite anything: it shows one box per platform, each starting with the
+ * main text, which you may change. The suggestions (m4-design section 7, slice S5b: "it only suggests; you press Accept") are planned but
+ * not built, so nothing here may claim an automatic conversion. The hook is shown only while the switch is ON, where "tuned for each
+ * platform" is what you are doing by hand. A test guards the wording.
  */
-export const MODE_EXPLAINER = {
+export const TEXT_TOGGLE = {
+  label: "Write differently for each platform",
+  line: "Each platform gets your text as written. Turn this on to change it for one platform.",
   hook: "One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.",
-  same: { name: "Same everywhere", text: "sends your text as written." },
-  fit: { name: "Fit each", text: "lets you tune the text for each platform and shows how it will look." },
-  soon: "Coming next: suggestions you can accept or ignore. Spectravo never changes your text on its own.",
+  /** The small heading above the platform boxes. */
+  pick: "Pick a platform to write its own text",
 } as const;
+
+/** The question when the switch goes OFF and places have their own text. One place: "X's own text will be replaced by the main text." */
+export function oneTextQuestion(names: string[]): { title: string; body: string; keep: string; use: string } {
+  const list = names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return {
+    title: "Go back to one text for everyone?",
+    body: names.length === 1 ? `${names[0]}'s own text will be replaced by the main text.` : `${list} each have their own text. It will be replaced by the main text.`,
+    keep: "Keep separate",
+    use: "Use one text",
+  };
+}

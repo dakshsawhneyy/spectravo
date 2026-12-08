@@ -8,11 +8,11 @@ import { Buddy, Face, type ArtKey } from "@/components/sv/art";
 import { Icon, PIcon } from "@/components/sv/icons";
 import { Autosave, type AutosaveSnapshot, type SavePayload, type WireDraft } from "@/lib/autosave";
 import {
-  blockers, copyOnly, countersOf, departed, editTab, emptyModel, followers, hasAnyText, isDraftTab, leftOut, modelFromDraft, nameList, overBy,
-  ownTextTabs, platformName, postable, relink, setMain, setMode, toPayload, toggleIncluded, undoOwnText, type ComposerModel, type TextMode,
+  blockers, copyOnly, countersOf, departed, editTab, emptyModel, fixWords, followers, hasAnyText, isDraftTab, leftOut, modelFromDraft, nameList, overBy,
+  ownTextTabs, perPlatformOn, platformName, postable, relink, setMain, toPayload, toggleIncluded, toggleStep, writeOwnVersion, type ComposerModel,
 } from "@/lib/composer-model";
 import {
-  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, CONNECTABLE_NOW, type Blocked, type PlatformStatus,
+  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, TEXT_TOGGLE, needsReconnect, notSentBits, platformStatus, reconnectBlocked, oneTextQuestion, CONNECTABLE_NOW, type Blocked, type PlatformStatus,
 } from "@/lib/platform-status";
 import { connectHref, draftPath } from "@/lib/return-path";
 import { checkScheduleWindow, isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
@@ -142,7 +142,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const [focus, setFocus] = useState<PlatformId | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [review, setReview] = useState<Review | null>(null);
-  const [confirm, setConfirm] = useState<"discard" | "same" | null>(null);
+  const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and places have their own text
   const [dockNote, setDockNote] = useState("");
   const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -194,7 +194,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const gone = departed(model);
   const blocks = blockers(slow, counters);
   const feeders = followers(model);
-  const mode: TextMode = model.mode;
+  const on = perPlatformOn(model); // S-106: the switch "Write differently for each platform" follows the data
   const tab = model.tabs[active];
   const activeDraft = isDraftTab(tab);
   const hasText = hasAnyText(model);
@@ -278,9 +278,10 @@ export function Composer({ init }: { init: ComposerInit }) {
     (document.querySelector(`.plat[data-p="${active}"]`) as HTMLElement | null)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only an arrow-key move asks for this
   }, [navReq]);
-  const focusId = focus ? active : null; // focus always follows the place you are editing
+  const focusId = focus && on ? active : null; // focus always follows the place you are editing (and only exists while the per-platform boxes are showing)
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).isConnected) return; // the button that was clicked is already gone (the one-click fix): not a click "outside"
       if (focus && !(e.target as HTMLElement).closest(".work, .toasts, dialog")) setFocus(null);
       if (pkOpen && !(e.target as HTMLElement).closest(".when")) setPkOpen(false);
     };
@@ -325,33 +326,25 @@ export function Composer({ init }: { init: ComposerInit }) {
     const r = editTab(model, active, ta.value);
     update(r.model);
     if (ta.selectionStart >= ta.value.length - 1) bump([active]);
-    if (r.switchedFromSame) {
-      const id = active;
-      toast(`Only ${platformName(id)} changed: it has its own text now, so this is Fit each.`, "post", {
-        label: "Undo",
-        run: () => {
-          update(undoOwnText(modelRef.current, id));
-          setToasts([]);
-        },
-      });
-    }
   };
 
   // ---- the switch --------------------------------------------------------------------------------------------------
-  const setModeTo = async (to: TextMode) => {
-    if (to === mode || busy) return;
+  // ON is free. OFF asks first when a place has its own text (the question, then the server replaces it); with nothing to replace it just goes OFF.
+  const onToggle = (wantOn: boolean) => {
+    if (busy || wantOn === on) return;
     setFocus(null);
-    if (to === "fit") {
-      update(setMode(model, "fit"));
-      return;
-    }
-    if (ownTextTabs(model).length > 0) {
+    const step = toggleStep(model, wantOn);
+    if (step.kind === "confirm") {
       setConfirm("same");
       return;
     }
-    // nothing to replace: every included place already says the main text
-    const next = setMode(model, "same");
-    update(next);
+    update(step.model);
+  };
+  // The one-click fix on a preview: turn the switch ON (nothing is cut) and put the cursor in that platform's own box.
+  const writeVersion = (p: PlatformId) => {
+    const r = writeOwnVersion(model, p);
+    update(r.model);
+    selectPlatform(r.platform, true);
   };
   const confirmSame = async () => {
     setConfirm(null);
@@ -359,7 +352,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     try {
       const f = await autosave.flush(); // the server replaces text it has SAVED, so save what is on screen first
       if (!f.ok || !f.draft) {
-        refuse(f.ok ? "Write something first." : `Not switched: ${f.message}`);
+        refuse(f.ok ? "Write something first." : `Not changed: ${f.message}`);
         return;
       }
       const r = await switchSameAction({ postId: f.draft.postId, seenRevision: f.draft.revision, confirmReplace: true });
@@ -371,7 +364,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       next.mode = "same";
       setModelState(next);
       autosave.adopt(r.draft, toPayload(next));
-      toast("Same everywhere: every place now says the main text.", "post");
+      toast("Done. Every platform now uses the main text.", "post");
     } finally {
       setBusy(false);
     }
@@ -416,7 +409,10 @@ export function Composer({ init }: { init: ComposerInit }) {
       const bad = blockers(sm, sc);
       if (bad.length > 0) {
         setActive(bad[0]);
-        refuse(`${bad.map((p) => blockerText(p, sc[p])).join(" ")} Nothing is scheduled until ${bad.length > 1 ? "they fit" : "it fits"}.`);
+        refuse(
+          `${bad.map((p) => blockerText(p, sc[p])).join(" ")} Nothing is scheduled until ${bad.length > 1 ? "they fit" : "it fits"}.` +
+            (on ? "" : ` Shorten the main text, or use “Write a shorter ${platformName(bad[0])} version” on its preview.`),
+        );
         return;
       }
       if (kind === "later") {
@@ -466,7 +462,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       }
       const first = "platforms" in r ? r.platforms?.[0] : undefined;
       if (first) setActive(first);
-      refuse(r.message + ("offerFitEach" in r && r.offerFitEach && mode === "same" ? " Switch to Fit each to shorten that place only." : ""));
+      refuse(r.message + ("offerFitEach" in r && r.offerFitEach && !on ? ` Shorten the main text, or turn on “${TEXT_TOGGLE.label}” to shorten that platform only.` : ""));
     } finally {
       setBusy(false);
     }
@@ -559,11 +555,9 @@ export function Composer({ init }: { init: ComposerInit }) {
         : "Typing here changes nothing: every place has its own text";
   const onlyText = !activeDraft
     ? `${platformName(active)} already left, so its text can no longer change here.`
-    : mode === "same"
-      ? `Typing here gives only ${platformName(active)} its own text. The others stay the same.`
-      : tab.linked
-        ? `Typing here changes only ${platformName(active)}, and it stops following the main text.`
-        : `Typing here changes only ${platformName(active)}. The main box no longer touches it.`;
+    : tab.linked
+      ? `Typing here changes only ${platformName(active)}, and it stops following the main text.`
+      : `Typing here changes only ${platformName(active)}. The main box no longer touches it.`;
 
   const mainChars = countGraphemes(model.main);
   const mainLocked = pl.length === 0 && gone.length > 0 && !PLATFORM_IDS.some((p) => isDraftTab(model.tabs[p]));
@@ -671,20 +665,6 @@ export function Composer({ init }: { init: ComposerInit }) {
     if (!activeDraft) {
       return <div className="fit-idle"><span className="eyebrow"><Icon id="fit" />Check</span><span>This place already left, so its text can no longer change.</span></div>;
     }
-    if (mode === "same" && blocks.length > 0 && model.tabs[active].connected) {
-      return (
-        <div className="notice fail">
-          <Face art="unsure" size={44} />
-          <div>
-            <b>{nameList(blocks)} {blocks.length > 1 ? "are" : "is"} over the limit.</b> In Same everywhere nothing is cut for you, so nothing can be scheduled until {blocks.length > 1 ? "they fit" : "it fits"}.
-            <div className="acts">
-              <button type="button" className="btn btn-ghost btn-xs" onClick={() => void setModeTo("fit")}>Switch to Fit each</button>
-              <button type="button" className="btn btn-ghost btn-xs" onClick={() => update(blocks.reduce((m, p) => toggleIncluded(m, p), model))}>Leave {nameList(blocks)} out today</button>
-            </div>
-          </div>
-        </div>
-      );
-    }
     const probs = c.problems;
     if (hasText && probs.length > 0 && tab.body.trim()) {
       const err = probs.some((x) => x.severity === "error");
@@ -702,7 +682,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     return (
       <div className="fit-idle">
         <span className="eyebrow"><Icon id="fit" />Check</span>
-        <span>{!tab.body.trim() ? "Nothing to check yet." : mode === "same" ? "Every place fits. In Same everywhere nothing is cut for you." : "Fits. This goes out as written."}</span>
+        <span>{!tab.body.trim() ? "Nothing to check yet." : "Fits. This goes out as written."}</span>
       </div>
     );
   })();
@@ -775,25 +755,11 @@ export function Composer({ init }: { init: ComposerInit }) {
             </span>
           </div>
 
-          <div>
-            <div className="switch" id="modeSwitch" role="radiogroup" aria-label="How the text goes out" data-mode={mode}>
-              <span className="thumb" aria-hidden="true" />
-              <button type="button" role="radio" aria-checked={mode === "same"} data-mode="same" onClick={() => void setModeTo("same")}>Same everywhere</button>
-              <button type="button" role="radio" aria-checked={mode === "fit"} data-mode="fit" onClick={() => void setModeTo("fit")}>Fit each</button>
-            </div>
-          </div>
-          <div className="mode-explain" data-testid="mode-explain" data-mode={mode}>
-            <p className="me-hook">{MODE_EXPLAINER.hook}</p>
-            <p className="me-line" data-m="same"><b>{MODE_EXPLAINER.same.name}</b> {MODE_EXPLAINER.same.text}</p>
-            <p className="me-line" data-m="fit"><b>{MODE_EXPLAINER.fit.name}</b> {MODE_EXPLAINER.fit.text}</p>
-            <p className="me-soon">{MODE_EXPLAINER.soon}</p>
-          </div>
-
           <div className="banners" id="banners" data-reserve={String(banners.length > 0)}>{banners}</div>
 
           <div className="field">
             <label className="field-label" htmlFor="main">
-              <span className="fl-l"><span>Main text</span><span className="feeds" id="mainFeeds" data-n={String(feeders.length)} title={feedsText}>{feedsText}</span></span>
+              <span className="fl-l"><span>What do you want to say?</span><span className="feeds" id="mainFeeds" data-n={String(feeders.length)} title={feedsText}>{feedsText}</span></span>
               <span className="num" id="mainCount">{mainChars ? `${fmtN(mainChars)} characters` : "\u00A0"}</span>
             </label>
             <textarea
@@ -810,9 +776,33 @@ export function Composer({ init }: { init: ComposerInit }) {
             />
           </div>
 
+          {/* S-106: the ONE switch. A real checkbox with role="switch": Tab reaches it, Space flips it, the screen reader says "on" / "off" and reads the line below. */}
+          <div className="tmode" data-testid="text-toggle" data-on={String(on)}>
+            <label className="ps-send" data-disabled={String(busy)}>
+              <input
+                type="checkbox"
+                role="switch"
+                id="perPlatform"
+                data-testid="per-platform-switch"
+                checked={on}
+                aria-describedby="perPlatformLine"
+                onChange={(e) => onToggle(e.target.checked)}
+              />
+              <span className="ps-track" aria-hidden="true"><i /></span>
+              <span className="ps-text">{TEXT_TOGGLE.label}</span>
+            </label>
+            <p className="tmode-line" id="perPlatformLine">{TEXT_TOGGLE.line}</p>
+          </div>
+
+          {/* the per-platform part: always drawn, closed (and inert: not reachable by Tab) while the switch is OFF, so nothing above it moves when it opens */}
+          <div className="fold" id="fold" data-open={String(on)} inert={!on}>
+            <div>
+              <div className="perplat" data-testid="per-platform">
+                <p className="perplat-hook" data-testid="hook">{TEXT_TOGGLE.hook}</p>
+
           <div className="field">
             <div className="field-label">
-              <span id="platsLabel">{mode === "same" ? "Goes to (same text until you edit one)" : "Goes to (pick one to edit it)"}</span>
+              <span id="platsLabel">{TEXT_TOGGLE.pick}</span>
               <span id="platsHint" />
             </div>
             <div
@@ -870,8 +860,6 @@ export function Composer({ init }: { init: ComposerInit }) {
             </div>
           </div>
 
-          <div className="fold" id="fold" data-open="true">
-            <div>
               <div className="editor" id="editor">
                 <div className="ed-head">
                   <h3 id="edTitle">{platformName(active)} version</h3>
@@ -931,6 +919,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                 </div>
                 <div className="fit-slot" id="fitBox">{fitSlot}</div>
                 <div className="ed-notes" id="edNotes">{editorNotes.map((n) => <p key={n}>{n}</p>)}</div>
+              </div>
               </div>
             </div>
           </div>
@@ -1056,18 +1045,26 @@ export function Composer({ init }: { init: ComposerInit }) {
         ) : null}
       </Modal>
       <Modal open={confirm === "same"} onClose={() => setConfirm(null)} labelledBy="cfTitle">
-        <div className="dlg-head">
-          <Face art="unsure" size={64} />
-          <div>
-            <h3 id="cfTitle">{ownTextTabs(model).length > 1 ? `${ownTextTabs(model).length} places have their` : "1 place has its"} own text</h3>
-            <p>{nameList(ownTextTabs(model))} {ownTextTabs(model).length > 1 ? "were" : "was"} edited. Same everywhere replaces {ownTextTabs(model).length > 1 ? "them" : "it"} with the main text.</p>
-          </div>
-        </div>
-        <div className="dlg-body" />
-        <div className="dlg-foot">
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirm(null)}>Stay in Fit each</button>
-          <button type="button" className="btn btn-primary" onClick={() => void confirmSame()}>Replace and switch</button>
-        </div>
+        {(() => {
+          const q = oneTextQuestion(ownTextTabs(model).map(platformName));
+          return (
+            <>
+              <div className="dlg-head" data-testid="one-text-dialog">
+                <Face art="unsure" size={64} />
+                <div>
+                  <h3 id="cfTitle">{q.title}</h3>
+                  <p>{q.body}</p>
+                </div>
+              </div>
+              <div className="dlg-body" />
+              <div className="dlg-foot">
+                {/* the safe answer holds the cursor: Enter keeps the texts */}
+                <button type="button" className="btn btn-ghost" autoFocus data-autofocus data-testid="keep-separate" onClick={() => setConfirm(null)}>{q.keep}</button>
+                <button type="button" className="btn btn-primary" data-testid="use-one-text" onClick={() => void confirmSame()}>{q.use}</button>
+              </div>
+            </>
+          );
+        })()}
       </Modal>
       <Modal open={confirm === "discard"} onClose={() => setConfirm(null)} labelledBy="dcTitle">
         <div className="dlg-head">
@@ -1117,6 +1114,9 @@ export function Composer({ init }: { init: ComposerInit }) {
         index={PLATFORM_IDS.indexOf(p)}
         enter={!entered}
         status={statuses[p]}
+        editable={on}
+        fix={!on ? fixWords(model, p, counters[p]) : null}
+        onFix={() => writeVersion(p)}
         connectHref={connectHref(draftPath(postId))}
         onConnect={(e) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // new tab / window: let the link work as a link

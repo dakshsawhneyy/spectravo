@@ -88,6 +88,11 @@ export type CardProps = {
   enter: boolean;
   /** What this place says about itself: the chip, the one line under it, and the "Send to this platform" switch (S-093). */
   status: PlatformStatus;
+  /** S-106: false while "Write differently for each platform" is OFF: the card is a read-only preview (nothing to click to edit). */
+  editable: boolean;
+  /** S-106: the plain line + one-click fix when this place cannot take the text as written (only passed while the switch is OFF). */
+  fix: { line: string; button: string } | null;
+  onFix: () => void;
   /** Where "Connect Bluesky" goes (the connect screen, told to come back here). */
   connectHref: string;
   onConnect: (e: React.MouseEvent<HTMLAnchorElement>) => void;
@@ -138,26 +143,29 @@ export function PreviewCard(p: CardProps) {
   else if (blocked) st = <div className="st over"><b>Needs a change</b><span className="sd">{c.problems.find((x) => x.severity === "error")?.message.slice(0, 60) ?? "See the check under the box."}</span></div>;
   else st = <div className="st"><b>{fmtN(c.used)} / {fmtN(c.limit)}</b><span className="sd">{p.connected ? "Fits. Goes out as shown." : "Fits. Not sent."}</span></div>;
 
-  const label = p.compact
-    ? `${p.name}, ${fmtN(c.used)} of ${fmtN(c.limit)}${over ? `, over by ${fmtN(over)}` : ""}. Press Enter to edit this version.`
-    : `${p.name} preview. Press Enter to edit this version.`;
+  const label = !p.editable
+    ? `${p.name} preview${over ? `, ${fmtN(c.used)} of ${fmtN(c.limit)}, over by ${fmtN(over)}` : ""}`
+    : p.compact
+      ? `${p.name}, ${fmtN(c.used)} of ${fmtN(c.limit)}${over ? `, over by ${fmtN(over)}` : ""}. Press Enter to edit this version.`
+      : `${p.name} preview. Press Enter to edit this version.`;
 
   return (
     <article
-      className={`pc ${p.platform}${p.active ? " is-active" : ""}${p.left ? " leftout" : ""}${p.enter ? " enter" : ""}`}
+      className={`pc ${p.platform}${p.active && p.editable ? " is-active" : ""}${p.left ? " leftout" : ""}${p.enter ? " enter" : ""}`}
       data-p={p.platform}
       data-compact={String(p.compact)}
+      data-editable={String(p.editable)}
       style={{ ["--r" as string]: ROT[p.platform], animationDelay: `${p.index * 90}ms` }}
-      tabIndex={0}
+      tabIndex={p.editable ? 0 : undefined}
       role="group"
       aria-label={label}
       title={p.compact && !p.connected ? `${p.name} is not sent` : undefined}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("[data-act]")) return;
+        if (!p.editable || (e.target as HTMLElement).closest("[data-act]")) return;
         p.onSelect();
       }}
       onKeyDown={(e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+        if (p.editable && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
           e.preventDefault();
           p.onSelect();
         }
@@ -183,7 +191,16 @@ export function PreviewCard(p: CardProps) {
             <PreviewText platform={p.platform} text={p.text} followEnd={p.followEnd} />
             <div className="pc-acts" aria-hidden="true">{acts}</div>
           </div>
-          <div className="pc-note"><span className={p.note ? "" : "quiet"} title={p.note}>{p.note || "Nothing to flag for this place."}</span></div>
+          <div className="pc-note">
+            {p.fix ? (
+              <div className="pc-fix" data-testid={`fix-${p.platform}`}>
+                <span className="pc-fix-line">{p.fix.line}</span>
+                <button type="button" className="link-btn pc-fix-btn" data-act="fix" onClick={p.onFix}>{p.fix.button}</button>
+              </div>
+            ) : (
+              <span className={p.note ? "" : "quiet"} title={p.note}>{p.note || "Nothing to flag for this place."}</span>
+            )}
+          </div>
           <PlatformStatusBlock p={p} />
           <div className="pc-foot">
             <Ring c={c} idle={p.left || !!p.departedLabel} />

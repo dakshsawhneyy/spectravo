@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { emptyModel, postable, setMain, toggleIncluded, type ComposerModel } from "@/lib/composer-model";
 import {
-  explainNothingToSend, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, noAccountWords, notSentBits, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
+  explainNothingToSend, HOWTO_STEPS, TEXT_TOGGLE, needsReconnect, noAccountWords, notSentBits, oneTextQuestion, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
 } from "@/lib/platform-status";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 
@@ -151,17 +151,32 @@ describe("words: true and plain (S-093 copy rules)", () => {
     expect(HOWTO_STEPS.map((s) => s.title)).toEqual(["Write it once", "Check each place", "Choose where and when"]);
   });
 
-  it("the Fit each explainer never claims an automatic rewrite, and says suggestions are only coming", () => {
-    const all = [MODE_EXPLAINER.hook, MODE_EXPLAINER.same.text, MODE_EXPLAINER.fit.text, MODE_EXPLAINER.soon].join(" ");
+  it("the switch words never claim an automatic rewrite, and the one line next to it is exactly the true one (S-106)", () => {
+    const all = [TEXT_TOGGLE.label, TEXT_TOGGLE.line, TEXT_TOGGLE.hook, TEXT_TOGGLE.pick].join(" ");
     expect(all).not.toMatch(/automatic|converted|rewrit(?:es|ten) for you|optimi[sz]/i);
-    expect(`${MODE_EXPLAINER.same.name} ${MODE_EXPLAINER.same.text}`).toBe("Same everywhere sends your text as written.");
-    expect(`${MODE_EXPLAINER.fit.name} ${MODE_EXPLAINER.fit.text}`).toBe("Fit each lets you tune the text for each platform and shows how it will look.");
-    expect(MODE_EXPLAINER.soon).toMatch(/^Coming next: suggestions/);
-    expect(MODE_EXPLAINER.soon).toMatch(/never changes your text on its own/);
+    expect(TEXT_TOGGLE.label).toBe("Write differently for each platform");
+    expect(TEXT_TOGGLE.line).toBe("Each platform gets your text as written. Turn this on to change it for one platform.");
+  });
+
+  it("S-106: nothing the user can read still says 'Same everywhere' or 'Fit each'", () => {
+    const q1 = oneTextQuestion(["X"]);
+    const q2 = oneTextQuestion(["X", "LinkedIn"]);
+    const words = [...everything, ...Object.values(TEXT_TOGGLE), ...Object.values(q1), ...Object.values(q2), ...HOWTO_STEPS.map((s) => s.text)];
+    for (const t of words) expect(t, t).not.toMatch(/same everywhere|fit each/i);
+  });
+
+  it("S-106: the question when the switch goes OFF names the place in plain words, and the buttons are Keep separate / Use one text", () => {
+    expect(oneTextQuestion(["X"])).toEqual({ title: "Go back to one text for everyone?", body: "X's own text will be replaced by the main text.", keep: "Keep separate", use: "Use one text" });
+    expect(oneTextQuestion(["X", "LinkedIn"]).body).toBe("X and LinkedIn each have their own text. It will be replaced by the main text.");
+    expect(oneTextQuestion(["Bluesky", "X", "Threads"]).body).toBe("Bluesky, X and Threads each have their own text. It will be replaced by the main text.");
+  });
+
+  it("the how-this-works step 2 points at the new switch, by its name", () => {
+    expect(HOWTO_STEPS[1].text).toContain(`“${TEXT_TOGGLE.label}”`);
   });
 
   it("S-099 N1: the hook says what is true today: Bluesky posts, X and LinkedIn are next (no multi-platform publishing claim)", () => {
-    expect(MODE_EXPLAINER.hook).toBe("One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.");
+    expect(TEXT_TOGGLE.hook).toBe("One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.");
   });
 });
 
