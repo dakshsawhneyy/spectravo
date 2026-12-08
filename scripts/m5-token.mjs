@@ -41,7 +41,10 @@ const word = (v) => (typeof v === "string" && /^[a-z_]{1,40}$/.test(v) ? v : "un
 // A system/network error code (ECONNREFUSED, ENOTDIR, EACCES ...) is safe to show; a message or body is not.
 const netCode = (e) => {
   const c = e?.code ?? e?.cause?.code;
-  return typeof c === "string" && /^E[A-Z0-9_]{2,30}$/.test(c) ? c : e?.name ?? "error";
+  if (typeof c === "string" && /^E[A-Z0-9_]{2,30}$/.test(c)) return c;
+  // Node's fetch throws `TypeError: fetch failed` for a dropped connection, a reset, a DNS failure ...: say that, not "TypeError".
+  if (e?.name === "TypeError" && e?.message === "fetch failed") return "fetch failed";
+  return e?.name ?? "error";
 };
 
 process.on("uncaughtException", (e) => die(`unexpected error (${netCode(e)}); details hidden so no secret can leak`));
@@ -60,6 +63,19 @@ const id = process.env.M5_CLIENT_ID;
 const secret = process.env.M5_CLIENT_SECRET;
 if (!id || !secret) die("set M5_CLIENT_ID and M5_CLIENT_SECRET in the environment first (values are never printed)");
 if (isInside(REPO, DIR)) die("refusing to write a token inside the repo");
+// N8 (S-102): saving locks the token folder down (icacls /reset + /inheritance:r on Windows, chmod 700 elsewhere).
+// On a folder that holds other things that would rewrite THEIR permissions too, so the connect step only
+// accepts a folder that is empty or holds nothing but this tool's own three files. (--cleanup only deletes
+// the two token files and changes no permissions, so it is not restricted.)
+const OWN_FILES = ["x.json", "linkedin.json", "identity.json"];
+if (!cleanup) {
+  let others = [];
+  try { if (fs.statSync(DIR).isDirectory()) others = fs.readdirSync(DIR).filter((n) => !OWN_FILES.includes(n)); } catch { /* not there yet, or not a folder: handled when saving */ }
+  if (others.length) {
+    die(`refusing: ${DIR} already holds ${others.length} other item(s) (${others.slice(0, 5).join(", ")}${others.length > 5 ? ", ..." : ""}). ` +
+      `Saving the token tightens the permissions of this folder and everything in it, so use an empty folder (SPECTRAVO_M5_DIR) or the default ~/.spectravo-m5; nothing was changed`);
+  }
+}
 
 const post = async (url, form) => {
   const res = await fetch(url, {

@@ -253,6 +253,58 @@ describe("scripts/m5-token.mjs (against a fake LinkedIn)", () => {
     expect(fs.existsSync(path.join(REPO, ".spectravo-m5"))).toBe(false);
   });
 
+  // ---- N8 (S-102): saving locks the token folder down, so only a folder holding nothing else may be used ----
+  describe("N8: a token folder that holds other things is refused (its permissions would be rewritten)", () => {
+    const aclOf = (p: string) => (process.platform === "win32"
+      ? execFileSync("icacls", [p], { encoding: "utf8" }).replaceAll(p, "<p>")
+      : (fs.statSync(p).mode & 0o777).toString(8));
+
+    it("a folder with a stray file and a sub-folder is refused before anything happens: no listener, no request, nothing changed", async () => {
+      fs.writeFileSync(path.join(dir, "notes.txt"), "my notes");
+      fs.mkdirSync(path.join(dir, "Projects"));
+      fs.writeFileSync(path.join(dir, "Projects", "photo.txt"), "not a token");
+      const before = [dir, path.join(dir, "notes.txt"), path.join(dir, "Projects"), path.join(dir, "Projects", "photo.txt")].map(aclOf);
+      const r = run([], env);
+      expect(await r.exit).toBe(1);
+      expect(r.err()).toContain("refusing");
+      expect(r.err()).toContain("notes.txt");
+      expect(r.err()).toContain("Projects");
+      expect(r.out()).not.toContain("Waiting for ONE callback"); // refused before it listened or printed the URL
+      expect(fake.seen).toHaveLength(0);
+      expect(fs.existsSync(file)).toBe(false);
+      expect([dir, path.join(dir, "notes.txt"), path.join(dir, "Projects"), path.join(dir, "Projects", "photo.txt")].map(aclOf)).toEqual(before);
+      expect(fs.readFileSync(path.join(dir, "notes.txt"), "utf8")).toBe("my notes");
+      noSecretIn(r);
+    });
+
+    it("a folder holding only this tool's own files (x.json, linkedin.json, identity.json) is accepted", async () => {
+      fs.writeFileSync(path.join(dir, "x.json"), JSON.stringify({ platform: "x" }));
+      fs.writeFileSync(path.join(dir, "identity.json"), JSON.stringify({ id: "1" }));
+      fs.writeFileSync(file, "an older linkedin token file");
+      const { r } = await connect();
+      expect(await r.exit).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, "utf8")).access_token).toBe(TOKEN);
+    });
+
+    it("an empty folder and a folder that does not exist yet are accepted", async () => {
+      const fresh = path.join(dir, "not-yet-here");
+      const { r } = await connect([], undefined, { ...env, SPECTRAVO_M5_DIR: fresh });
+      expect(await r.exit).toBe(0);
+      expect(fs.existsSync(path.join(fresh, "linkedin.json"))).toBe(true);
+    });
+
+    it("--cleanup is not restricted: it deletes the token files and leaves the other things (and their permissions) alone", async () => {
+      await (await connect()).r.exit;
+      fs.writeFileSync(path.join(dir, "notes.txt"), "my notes");
+      const before = aclOf(path.join(dir, "notes.txt"));
+      const r = run(["--cleanup"], env);
+      expect(await r.exit).toBe(0);
+      expect(fs.existsSync(file)).toBe(false);
+      expect(fs.readFileSync(path.join(dir, "notes.txt"), "utf8")).toBe("my notes");
+      expect(aclOf(path.join(dir, "notes.txt"))).toBe(before);
+    });
+  });
+
   it("a state mismatch is refused: no token exchange, no file", async () => {
     const { r } = await connect([], (cb) => cb.searchParams.set("state", "forged-state"));
     expect(await r.exit).toBe(1);
