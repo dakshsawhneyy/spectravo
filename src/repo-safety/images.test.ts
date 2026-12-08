@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { type ImageManifest, checkGif, checkImage, checkJpeg, checkPng, checkSvg, checkWebp, compareWithManifest, isImagePath, sha256Hex } from "./images";
+import { type ImageManifest, checkGif, checkIco, checkImage, checkJpeg, checkPng, checkSvg, checkWebp, compareWithManifest, isImagePath, isRealSignoff, kindOfPath, sha256Hex } from "./images";
 import { fileSize, listRepoFiles, readRepoFile, repoRoot } from "./repo";
 
 // ---- tiny image builders (no image library: the formats are simple enough to build by hand) -----------------------
@@ -105,9 +105,46 @@ describe("62e break-it: each leak is caught", () => {
   it("dispatches by file extension; unknown types have no parser and rely on the manifest", () => {
     expect(checkImage("a.png", png([], Buffer.from("x"))).length).toBeGreaterThan(0);
     expect(checkImage("a.WEBP", webp([], Buffer.from("x"))).length).toBeGreaterThan(0);
-    expect(checkImage("favicon.ico", Buffer.from("anything"))).toEqual([]);
+    expect(checkImage("a.heic", Buffer.from("anything"))).toEqual([]);
     expect(isImagePath("x/y.JPG")).toBe(true);
     expect(isImagePath("x/y.ts")).toBe(false);
+  });
+});
+
+// ---- ICO (S-092 R4: an .ico used to get `[]` for any content) ---------------------------------------------------------
+/** An ICO directory + pictures. Each picture is { data, ... }; entries are laid out one after another, directly after the directory. */
+function ico(pictures: Buffer[], trailing: Buffer = Buffer.alloc(0), gap: Buffer = Buffer.alloc(0)): Buffer {
+  const header = Buffer.from([0, 0, 1, 0, pictures.length & 255, pictures.length >> 8]);
+  let offset = 6 + 16 * pictures.length + gap.length;
+  const dir = pictures.map((p) => {
+    const e = Buffer.concat([Buffer.from([16, 16, 0, 0, 1, 0, 32, 0]), le32(p.length), le32(offset)]);
+    offset += p.length;
+    return e;
+  });
+  return Buffer.concat([header, ...dir, gap, ...pictures, trailing]);
+}
+/** A BMP-style picture inside an icon (what the Next.js favicon uses): a 40-byte DIB header + pixels, no file header. */
+const dib = () => Buffer.concat([le32(40), le32(16), le32(32), Buffer.from([1, 0, 32, 0]), Buffer.alloc(24), Buffer.alloc(16 * 16 * 4 + 16 * 4)]);
+
+describe("62e ICO checks", () => {
+  it("accepts a clean icon with BMP pictures and with a clean PNG picture", () => {
+    expect(checkIco(ico([dib(), dib()]))).toEqual([]);
+    expect(checkIco(ico([png(), dib()]))).toEqual([]);
+    expect(checkImage("favicon.ico", ico([dib()]))).toEqual([]);
+  });
+
+  it("fails on a PNG picture with a text chunk, a PNG picture with trailing bytes, and trailing bytes after the last picture", () => {
+    expect(checkIco(ico([png([pngChunk("tEXt", Buffer.from("Software\0Snip"))])])).join()).toMatch(/picture 1 \(PNG inside the icon\).*tEXt/);
+    expect(checkIco(ico([dib(), png([], Buffer.from("leftover pixels"))])).join()).toMatch(/picture 2 \(PNG inside the icon\).*trailing byte/);
+    expect(checkIco(ico([dib()], Buffer.from("hidden notes"))).join()).toMatch(/12 trailing byte\(s\) after the last picture/);
+    expect(checkImage("favicon.ico", ico([dib()], Buffer.from("hidden notes"))).length).toBeGreaterThan(0);
+  });
+
+  it("fails on bytes between the directory and the first picture, on a picture past the end, and on a bad header", () => {
+    expect(checkIco(ico([dib()], Buffer.alloc(0), Buffer.from("hidden"))).join()).toMatch(/6 unaccounted byte\(s\) before picture 1/);
+    expect(checkIco(ico([dib(), dib()]).subarray(0, 6 + 32 + 200)).join()).toMatch(/runs past the end/);
+    expect(checkIco(Buffer.from("anything")).join()).toMatch(/not an ICO/);
+    expect(checkIco(Buffer.from([0, 0, 1, 0, 0, 0])).join()).toMatch(/no pictures/);
   });
 });
 
@@ -122,6 +159,14 @@ describe("62e manifest comparison (break-it)", () => {
     expect(compareWithManifest({}, manifest).join()).toMatch(/stale/);
     expect(compareWithManifest({ "a.png": "aa" }, { ...manifest, images: { "a.png": { sha256: "aa", signoff: " " } } }).join()).toMatch(/no sign-off/);
   });
+  it("S-092 R4: PENDING (what `node scripts/image-manifest.mjs --write` writes) FAILS, so running the script is not a sign-off", () => {
+    for (const signoff of ["PENDING", "pending", "PENDING - Skeptic to look", "TODO", "ok", "reviewed", "Skeptic", "someone 2026-1-5"]) {
+      const m: ImageManifest = { ...manifest, images: { "a.png": { sha256: "aa", signoff } } };
+      expect(compareWithManifest({ "a.png": "aa" }, m).join(), `signoff "${signoff}"`).toMatch(/not a person and a date/);
+    }
+    expect(isRealSignoff("Skeptic S-092 2026-12-08")).toBe(true);
+    expect(isRealSignoff("Daksh 2026-12-09")).toBe(true);
+  });
 });
 
 describe("62e the images in THIS repository", () => {
@@ -130,8 +175,13 @@ describe("62e the images in THIS repository", () => {
   const found: Record<string, string> = {};
   for (const f of files) found[f] = sha256Hex(readFileSync(path.join(repoRoot, f)));
 
-  it("every image is listed in docs/image-manifest.json with its current sha256 and a sign-off", () => {
+  it("every image is listed in docs/image-manifest.json with its current sha256 and a real sign-off (a person and a date)", () => {
     expect(compareWithManifest(found, manifest)).toEqual([]);
+  });
+
+  it("no image is waiting for a sign-off: PENDING fails the test, always (S-092 R4)", () => {
+    const pending = Object.entries(manifest.images).filter(([, e]) => !isRealSignoff(e.signoff)).map(([f]) => f);
+    expect(pending).toEqual([]);
   });
 
   it("every image is structurally clean (no trailing bytes, no metadata)", () => {
@@ -139,14 +189,16 @@ describe("62e the images in THIS repository", () => {
     expect(problems).toEqual([]);
   });
 
+  it("the favicon is inspected as an icon (not skipped): a real ICO with at least one picture", () => {
+    const f = readFileSync(path.join(repoRoot, "src/app/favicon.ico"));
+    expect(kindOfPath("src/app/favicon.ico")).toBe("ico");
+    expect(f[2]).toBe(1);
+    expect(f[4] | (f[5] << 8)).toBeGreaterThan(0);
+    expect(checkIco(f)).toEqual([]);
+  });
+
   it("files under public/wizard stay under 300 KB", () => {
     const big = files.filter((f) => f.startsWith("public/wizard/") && fileSize(f) > 300 * 1024);
     expect(big).toEqual([]);
-  });
-
-  it("lists which sign-offs are still pending (information, not a failure)", () => {
-    const pending = Object.entries(manifest.images).filter(([, e]) => /^PENDING/i.test(e.signoff)).map(([f]) => f);
-    if (pending.length > 0) console.warn(`image manifest: ${pending.length} image(s) still await a sign-off: ${pending.join(", ")}`);
-    expect(Array.isArray(pending)).toBe(true);
   });
 });

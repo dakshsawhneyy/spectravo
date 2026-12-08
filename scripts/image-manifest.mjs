@@ -25,7 +25,7 @@ const manifest = existsSync(manifestPath)
   : { version: 1, note: "", images: {} };
 manifest.note =
   "sha256 of every image in the repository, with who looked at it. A new or changed image fails CI (test 62e) until it is listed here. " +
-  "Sign-off must be a person and a date after they LOOKED at the picture; PENDING means nobody has yet. Update with: node scripts/image-manifest.mjs --write";
+  "Sign-off must be a person and a date after they LOOKED at the picture; PENDING means nobody has yet, and `npm test` fails until it is replaced. Update with: node scripts/image-manifest.mjs --write";
 
 let changed = 0;
 const next = {};

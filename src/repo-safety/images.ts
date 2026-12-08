@@ -12,7 +12,7 @@
 
 import { createHash } from "node:crypto";
 
-export type ImageKind = "png" | "jpeg" | "webp" | "gif" | "svg" | "other";
+export type ImageKind = "png" | "jpeg" | "webp" | "gif" | "svg" | "ico" | "other";
 
 export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "avif", "bmp", "tif", "tiff", "heic"] as const;
 
@@ -28,6 +28,7 @@ export function kindOfPath(file: string): ImageKind {
   if (ext === "webp") return "webp";
   if (ext === "gif") return "gif";
   if (ext === "svg") return "svg";
+  if (ext === "ico") return "ico";
   return "other";
 }
 
@@ -196,6 +197,42 @@ export function checkSvg(b: Uint8Array): string[] {
   return problems;
 }
 
+// ---- ICO ----------------------------------------------------------------------------------------------------------
+// An ICO is a small directory (6-byte header + 16 bytes per entry) followed by the pictures. Each picture is either a BMP-style DIB or
+// a whole PNG file, so a PNG inside an icon can carry text chunks or trailing bytes like any PNG (S-092 R4: this used to be unchecked).
+export function checkIco(b: Uint8Array): string[] {
+  if (b.length < 6 || b[0] !== 0 || b[1] !== 0 || (b[2] !== 1 && b[2] !== 2) || b[3] !== 0) return ["not an ICO/CUR (bad header)"];
+  const count = b[4] | (b[5] << 8);
+  if (count === 0) return ["an ICO with no pictures"];
+  if (6 + 16 * count > b.length) return ["the ICO directory runs past the end of the file (cut off or damaged)"];
+  const problems: string[] = [];
+  const entries: { index: number; size: number; offset: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const e = 6 + 16 * i;
+    entries.push({ index: i + 1, size: u32le(b, e + 8), offset: u32le(b, e + 12) });
+  }
+  for (const { index, size, offset } of entries) {
+    if (offset + size > b.length || size === 0) {
+      problems.push(`picture ${index} runs past the end of the file (cut off or damaged)`);
+      continue;
+    }
+    const data = b.subarray(offset, offset + size);
+    if (data.length >= 8 && PNG_SIGNATURE.every((v, i) => data[i] === v)) {
+      for (const p of checkPng(data)) problems.push(`picture ${index} (PNG inside the icon): ${p}`);
+    }
+  }
+  // Bytes that no directory entry accounts for (before, between or after the pictures) can hold anything.
+  const sorted = [...entries].sort((x, y) => x.offset - y.offset);
+  let expected = 6 + 16 * count;
+  for (const { index, size, offset } of sorted) {
+    if (offset > expected) problems.push(`${offset - expected} unaccounted byte(s) before picture ${index}`);
+    if (offset < expected) problems.push(`picture ${index} overlaps another part of the file`);
+    expected = Math.max(expected, offset + size);
+  }
+  if (expected < b.length) problems.push(`${b.length - expected} trailing byte(s) after the last picture (possible hidden data)`);
+  return problems;
+}
+
 /** Structural check by file type. Types without a parser here return no problems and are covered by the manifest sign-off only. */
 export function checkImage(file: string, bytes: Uint8Array): string[] {
   switch (kindOfPath(file)) {
@@ -209,6 +246,8 @@ export function checkImage(file: string, bytes: Uint8Array): string[] {
       return checkGif(bytes);
     case "svg":
       return checkSvg(bytes);
+    case "ico":
+      return checkIco(bytes);
     default:
       return [];
   }
@@ -226,6 +265,13 @@ export interface ImageManifest {
   images: Record<string, ManifestEntry>;
 }
 
+/** A real sign-off is a person and a date. "PENDING" (what `image-manifest.mjs --write` puts in) and other placeholders are not one. */
+export function isRealSignoff(signoff: string): boolean {
+  const s = signoff.trim();
+  if (s === "" || /^(pending|todo|tbd|none|n\/a|ok)\b/i.test(s)) return false;
+  return /\b\d{4}-\d{2}-\d{2}\b/.test(s);
+}
+
 /** Compare the images found in the repo with the manifest. Returns plain-words problems. */
 export function compareWithManifest(found: Record<string, string>, manifest: ImageManifest): string[] {
   const problems: string[] = [];
@@ -234,6 +280,7 @@ export function compareWithManifest(found: Record<string, string>, manifest: Ima
     if (!entry) problems.push(`${file}: not in docs/image-manifest.json (new image: add it with its sha256 after someone has looked at it)`);
     else if (entry.sha256 !== sha) problems.push(`${file}: content changed (sha256 differs from the manifest): look at it again, then update the manifest`);
     else if (!entry.signoff || entry.signoff.trim() === "") problems.push(`${file}: no sign-off text in the manifest`);
+    else if (!isRealSignoff(entry.signoff)) problems.push(`${file}: sign-off is "${entry.signoff.trim().slice(0, 40)}", not a person and a date (YYYY-MM-DD): nobody has looked at this picture yet`);
   }
   for (const file of Object.keys(manifest.images)) {
     if (!(file in found)) problems.push(`${file}: listed in the manifest but not in the repository (remove the stale entry)`);
