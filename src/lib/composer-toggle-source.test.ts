@@ -84,3 +84,52 @@ describe("S-108 N3: no 'place' on any screen string", () => {
     });
   }
 });
+
+// S-108 F2 (Skeptic S-107): the screen's "ask first" and "Keep separate keeps" are the brief's main safety rule ("lose nothing silently").
+// The model's toggleStep is tested; these pin the few lines that turn its answer into the dialog, and the dialog's buttons into actions.
+// No jsdom in this repo, so they read the drawn source (whitespace collapsed). Each one was written to fail for one of the Skeptic's
+// mutations C1-C5 (work/builder/s108-report.md has the runs).
+describe("S-108 F2: the switch's wiring on the screen", () => {
+  const flat = composer.replace(/\s+/g, " ");
+
+  it("C1: switching OFF when platforms have their own text OPENS THE QUESTION and stops; only a step with nothing to replace changes the model", () => {
+    expect(flat).toMatch(/const step = toggleStep\(model, wantOn\); if \(step\.kind === "confirm"\) \{ setConfirm\("same"\); return; \} update\(step\.model\);/);
+    expect(flat).toMatch(/const onToggle = \(wantOn: boolean\) => \{ if \(busy \|\| wantOn === on\) return;/);
+    expect(flat).toMatch(/onChange=\{\(e\) => onToggle\(e\.target\.checked\)\}/);
+  });
+
+  it("C1 + C5: the ONLY thing that replaces the texts is the 'Use one text' button: exactly one call of confirmSame, and it is that button's onClick", () => {
+    expect(composer.match(/confirmSame\(/g)).toHaveLength(1); // the one call (the definition has no brackets)
+    expect(composer.match(/\bconfirmSame\b/g)).toHaveLength(2);
+    expect(flat).toMatch(/const confirmSame = async \(\) => \{/);
+    expect(flat).toMatch(/<button type="button" className="btn btn-primary" data-testid="use-one-text" onClick=\{\(\) => void confirmSame\(\)\}>\{q\.use\}<\/button>/);
+  });
+
+  it("C5: 'Keep separate' and closing the question (Esc / click outside) only close it: nothing is replaced, nothing is saved", () => {
+    expect(flat).toMatch(/autoFocus data-autofocus data-testid="keep-separate" onClick=\{\(\) => setConfirm\(null\)\}>\{q\.keep\}<\/button>/);
+    expect(flat).toMatch(/<Modal open=\{confirm === "same"\} onClose=\{\(\) => setConfirm\(null\)\} labelledBy="cfTitle">/);
+    // the question names the platforms that would lose their text, from the model (not a fixed sentence)
+    expect(flat).toMatch(/oneTextQuestion\(ownTextTabs\(model\)\.map\(platformName\)\)/);
+  });
+
+  it("'Use one text' saves what is on screen first, then asks the SERVER to replace with confirmReplace: true (the server stays the one that changes data)", () => {
+    expect(flat).toMatch(/const confirmSame = async \(\) => \{ setConfirm\(null\); setBusy\(true\); try \{ const f = await autosave\.flush\(\);/);
+    expect(flat).toMatch(/switchSameAction\(\{ postId: f\.draft\.postId, seenRevision: f\.draft\.revision, confirmReplace: true \}\)/);
+  });
+
+  it("C2 + C3: while the switch is OFF each preview is read-only and shows the over-limit line + fix; while ON it is editable and shows no fix", () => {
+    expect(flat).toMatch(/editable=\{on\}/);
+    expect(flat).toMatch(/fix=\{!on \? fixWords\(model, p, counters\[p\]\) : null\}/);
+    expect(flat).toMatch(/onFix=\{\(\) => writeVersion\(p\)\}/);
+  });
+
+  it("C4: the one-click fix applies the model's answer and moves the cursor into that platform's own box", () => {
+    expect(flat).toMatch(/const writeVersion = \(p: PlatformId\) => \{ const r = writeOwnVersion\(model, p\); update\(r\.model\); selectPlatform\(r\.platform, true\); \};/);
+    expect(flat).toMatch(/const selectPlatform = \(id: PlatformId, intoText: boolean\) => \{ setActive\(id\); if \(intoText\) \{ setFocus\(id\); setFocusReq\(/);
+  });
+
+  it("C6: the switch follows the data, never a flag of its own", () => {
+    expect(flat).toMatch(/const on = perPlatformOn\(model\);/);
+    expect(flat).toMatch(/checked=\{on\}/);
+  });
+});
