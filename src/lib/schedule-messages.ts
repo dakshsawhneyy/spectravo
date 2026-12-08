@@ -14,7 +14,7 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
   // refusal is about travel as a second short code list (?pl=bluesky,x) and are named by `withPlatforms`.
   empty: "That tab is empty. Write something first. Nothing was scheduled.",
   over_limit: "The text is longer than the platform allows, so nothing was scheduled. Shorten it.",
-  nothing_to_schedule: "Nothing to schedule: connect a platform or include a tab. Tabs that are copy-only or left out are never sent.",
+  nothing_to_schedule: "Nothing to schedule: Bluesky is not connected or is switched off, and Spectravo cannot post to X, LinkedIn or Threads yet. Connect Bluesky or switch it on, then try again.",
   already_scheduled: "Already scheduled. Nothing was changed.",
   already_scheduled_different_text: "This post is already scheduled with different text. Nothing was changed. Open it to see what will go out.",
   state_changed: "Nothing was scheduled because the post changed meanwhile. Reload it and look at each tab.",

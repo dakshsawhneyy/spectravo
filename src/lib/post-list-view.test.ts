@@ -11,15 +11,20 @@ const item = (tabs: PostListTab[], main = "Hello there\nsecond line", allDraft =
 const sched = { status: "scheduled", connected: true, scheduledAt: new Date("2026-12-07T03:30:00Z"), scheduledTimezone: "Asia/Kolkata" };
 
 describe("one row per post, one chip per tab", () => {
-  it("a post with four tabs is ONE summary with FOUR chips, copy-only and left-out tabs named plainly", () => {
+  it("a post with four tabs is ONE summary with FOUR chips, in plain words: Coming soon / Not connected / Switched off, never 'copy only'", () => {
     const s = summarizePost(item([tab("bluesky", sched), tab("x"), tab("linkedin", { connected: true, included: false }), tab("threads")]), opts);
     expect(s.chips.map((c) => c.text)).toEqual([
-      "Bluesky · Scheduled Mon, 7 Dec 2026, 09:00", "X · Copy only", "LinkedIn · Left out", "Threads · Copy only",
+      "Bluesky · Scheduled Mon, 7 Dec 2026, 09:00", "X · Coming soon", "LinkedIn · Switched off", "Threads · Coming soon",
     ]);
     expect(s.state).toBe("scheduled");
     expect(s.title).toBe("Hello there");
     expect(s.href).toBe("/posts/p1");
     expect(s.when).toBe("Next: Mon, 7 Dec 2026, 09:00");
+  });
+
+  it("S-099 F1: Bluesky not connected says 'Not connected' (connecting helps); X/LinkedIn/Threads say 'Coming soon' (it would not help)", () => {
+    const s = summarizePost(item([tab("bluesky"), tab("x"), tab("linkedin"), tab("threads")]), opts);
+    expect(s.chips.map((c) => c.text)).toEqual(["Bluesky · Not connected", "X · Coming soon", "LinkedIn · Coming soon", "Threads · Coming soon"]);
   });
 
   it("copy-only and left-out tabs are NEVER called 'draft' next to scheduled ones", () => {
@@ -33,10 +38,26 @@ describe("one row per post, one chip per tab", () => {
     expect(s.chips[0].text).toBe("Bluesky · Draft");
   });
 
-  it("a post with nothing connected says so instead of 'scheduled'", () => {
+  it("a post with nothing connected says why, in plain words (the connect screen shows this line)", () => {
     const s = summarizePost(item([tab("bluesky"), tab("x")]), opts);
     expect(s.state).toBe("draft");
-    expect(s.when).toMatch(/copy only/i);
+    expect(s.when).toBe("Nothing is sent: Bluesky is not connected");
+  });
+
+  it("S-099 F1: nothing on the calendar because every place is switched off, or because no place can be posted to yet", () => {
+    expect(summarizePost(item([tab("bluesky", { connected: true, included: false }), tab("x")]), opts).when).toBe("Nothing is sent: every place is switched off");
+    expect(summarizePost(item([tab("x"), tab("linkedin")]), opts).when).toBe("Nothing is sent: Spectravo cannot post to these places yet");
+  });
+
+  it("S-099 F1: no text a first-time user sees on the list uses the old jargon", () => {
+    const rows = [
+      summarizePost(item([tab("bluesky"), tab("x"), tab("linkedin"), tab("threads")]), opts),
+      summarizePost(item([tab("bluesky", { connected: true, included: false }), tab("x")]), opts),
+      summarizePost(item([tab("x"), tab("linkedin")]), opts),
+      summarizePost(item([tab("bluesky", sched), tab("x"), tab("linkedin", { connected: true, included: false })]), opts),
+    ];
+    const all = rows.flatMap((r) => [r.when ?? "", ...r.chips.map((c) => c.text)]).join(" | ");
+    expect(all).not.toMatch(/copy.only|left out|\btab\b|frozen/i);
   });
 
   it("a failure is never hidden behind a success", () => {

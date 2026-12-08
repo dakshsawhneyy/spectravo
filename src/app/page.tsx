@@ -154,7 +154,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
               <div><button type="submit" className="btn btn-primary">Connect Bluesky</button></div>
             </form>
           ) : (
-            <p className="note-line">X, LinkedIn and Threads are not connected yet. You can still write for them in the composer and copy the text.</p>
+            <p className="note-line">Spectravo cannot post to X, LinkedIn or Threads yet. You can still write for them in the composer and copy the text.</p>
           )}
         </section>
 
@@ -179,7 +179,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       <section aria-labelledby="recentH">
         <div className="stack-gap" style={{ marginBottom: 18 }}>
           <h2 className="sec" id="recentH">Recent posts</h2>
-          <p className="sec-sub">One row per post. Each place has its own chip, so a post that went to one place and is copy-only for the others says so.</p>
+          <p className="sec-sub">One row per post. Each place has its own chip, so you can see where a post went and where it did not.</p>
         </div>
         {rows.length === 0 ? (
           <p className="empty">Nothing written yet. <Link className="link-btn" href="/compose">Write your first post</Link>.</p>

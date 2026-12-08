@@ -9,6 +9,8 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
+import { noAccountWords } from "@/lib/platform-status";
+import { connectHref } from "@/lib/return-path";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
@@ -21,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 // The page for one post (M4 S3b-safety, N4 + F6): ONE card per tab, each with its OWN text, its own state and its own buttons.
 // A post written in the composer has up to four tabs: the ones on the calendar (connected AND included) say what is happening to
-// them; the others say plainly that they were NOT sent ("copy only", "left out"), so a mixed post never looks like it went everywhere.
+// them; the others say plainly that they were NOT sent ("not connected", "coming soon", "switched off"), so a mixed post never looks like it went everywhere.
 // It re-draws itself every 2 seconds while a tab is about to go out or in flight (AutoRefresh).
 export default async function PostStatusPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ m?: string; pl?: string }> }) {
   const user = await getCurrentUser();
@@ -120,6 +122,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
 function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: PostTab; main: string; revision: number; postId: string; shown: ReturnType<typeof describeVariant> | null; defaultTimeZone: string }) {
   const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
   const onCalendar = t.connected && t.included;
+  const noAccount = noAccountWords(t.platform);
   const state = onCalendar ? (t.status === "draft" ? "draft" : (shown?.state ?? "draft")) : "muted";
   const canCancel = onCalendar && t.status === "scheduled";
   const canReschedule = onCalendar && ["scheduled", "cancelled", "missed", "failed"].includes(t.status);
@@ -164,7 +167,7 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
         <span className="ptile">{t.platform ? <PIcon id={t.platform} /> : null}</span>
         <div>
           <h3>{name}</h3>
-          <small>{t.connected ? (t.accountLabel ? `@${t.accountLabel.replace(/^@/, "")}` : "connected") : "not connected"}</small>
+          <small>{t.connected ? (t.accountLabel ? `@${t.accountLabel.replace(/^@/, "")}` : "connected") : noAccount.chip.toLowerCase()}</small>
         </div>
         <span className="sp" />
         {onCalendar ? <Face art={artFor(state)} size={44} className="face" /> : null}
@@ -174,7 +177,7 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
         {onCalendar ? (
           <li className="tchip" data-state={state}>{t.status === "draft" ? "Draft" : (shown?.label ?? t.status)}</li>
         ) : (
-          <li className="tchip" data-state="muted">{t.connected ? `${name}: left out` : `${name}: not sent (copy only)`}</li>
+          <li className="tchip" data-state="muted">{t.connected ? `${name}: switched off` : `${name}: ${noAccount.chip.toLowerCase()}, not sent`}</li>
         )}
         <li className="tchip" data-state="muted">{t.linked ? "Follows main text" : "Own text"}</li>
       </ul>
@@ -191,8 +194,11 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
       {onCalendar && t.status === "draft" ? <div className="tc-status"><b>Draft</b><p>Not scheduled yet. Open it in the composer to schedule it.</p></div> : null}
       {!onCalendar ? (
         <div className="tc-status">
-          <b>{t.connected ? "Left out" : "Copy only"}</b>
-          <p>{t.connected ? `${name} was left out, so nothing is sent there.` : `${name} is not connected, so Spectravo does not send this one. Copy it and post it yourself.`}</p>
+          <b>{t.connected ? "Switched off" : noAccount.chip}</b>
+          <p>
+            {t.connected ? `${name} is switched off for this post, so nothing is sent there.` : noAccount.line}
+            {!t.connected && noAccount.kind === "connect" ? <> <Link className="link-btn" href={connectHref(null)}>Connect {name}</Link></> : null}
+          </p>
         </div>
       ) : null}
 

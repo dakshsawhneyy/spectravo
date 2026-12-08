@@ -6,6 +6,7 @@
 // part S3a needs so a pending tab breaks nothing and a mixed post says what it did NOT send.
 import { getPool } from "@/lib/db";
 import { FROZEN_SQL } from "@/lib/move-to-scheduled";
+import { noAccountWords } from "@/lib/platform-status";
 import { PLATFORM_IDS, PLATFORM_RULES, isPlatformId, type PlatformId } from "@/platforms/rules";
 
 export type PostTab = {
@@ -84,14 +85,14 @@ export const scheduleSetOf = (tabs: PostTab[]): PostTab[] => tabs.filter((t) => 
 
 /**
  * A short chip for every tab that is NOT part of the schedule set, so a mixed post never looks like it went
- * everywhere: "X: not sent (copy only)", "LinkedIn: left out".
+ * everywhere: "X: coming soon, not sent", "LinkedIn: switched off". Same words as the composer (S-099); never "copy only".
  */
 export function leftoverChips(tabs: PostTab[]): string[] {
   const chips: string[] = [];
   for (const t of tabs) {
     if (t.connected && t.included) continue;
     const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
-    chips.push(!t.included ? `${name}: left out` : `${name}: not sent (copy only)`);
+    chips.push(!t.included ? `${name}: switched off` : `${name}: ${noAccountWords(t.platform).chip.toLowerCase()}, not sent`);
   }
   return chips;
 }

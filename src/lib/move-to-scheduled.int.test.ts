@@ -450,12 +450,13 @@ describe.skipIf(!url)("moveToScheduled and the tab rules (Postgres + fake Bluesk
 
   // ---- N2 ----------------------------------------------------------------------------------------
   describe("N2: zero or too few rows", () => {
-    it("only copy-only / left-out tabs: Post now is refused with 'Nothing to schedule', 0 jobs, every tab still a draft", async () => {
+    it("only tabs that cannot be sent or are switched off: Post now is refused with 'Nothing to schedule', 0 jobs, every tab still a draft", async () => {
       const d = await save(main, "nothing connected here", [{ platform: "bluesky", linked: true, included: false }]);
       const jobs0 = await jobsTotal();
       const r = failure(await move(main, d.postId, NOW));
       expect(r.code).toBe("nothing_to_schedule");
       expect(r.message).toMatch(/Nothing to schedule/);
+      expect(r.message).not.toMatch(/copy.only|left out/i); // S-099: plain words, same as the screens
       expect(r.message).not.toMatch(/already scheduled/i);
       expect(await jobsTotal()).toBe(jobs0);
       expect(Object.values(await statuses(main, d.postId))).toEqual(["draft", "draft", "draft", "draft"]);
@@ -603,7 +604,7 @@ describe.skipIf(!url)("moveToScheduled and the tab rules (Postgres + fake Bluesk
 
   // ---- mixed posts, joins, connect X -----------------------------------------------------------------
   describe("mixed posts and tabs without an account", () => {
-    it("a mixed post shows 'X: not sent (copy only)' and 'LinkedIn: left out'; its state comes from the schedule set only", async () => {
+    it("a mixed post shows 'X: coming soon, not sent' and 'LinkedIn: switched off'; its state comes from the schedule set only", async () => {
       const d = await save(main, "mixed", [{ platform: "linkedin", linked: true, included: false }]);
       const r = await move(main, d.postId, NOW);
       expect(r).toMatchObject({ ok: true });
@@ -611,7 +612,7 @@ describe.skipIf(!url)("moveToScheduled and the tab rules (Postgres + fake Bluesk
       expect(view.tabs.map((t) => t.platform)).toEqual(["bluesky", "x", "linkedin", "threads"]); // LEFT JOIN: pending tabs are kept
       expect(scheduleSetOf(view.tabs).map((t) => t.platform)).toEqual(["bluesky"]);
       expect(scheduleSetOf(view.tabs)[0].status).toBe("scheduled");
-      expect(leftoverChips(view.tabs)).toEqual(["X: not sent (copy only)", "LinkedIn: left out", "Threads: not sent (copy only)"]);
+      expect(leftoverChips(view.tabs)).toEqual(["X: coming soon, not sent", "LinkedIn: switched off", "Threads: coming soon, not sent"]);
       expect(view.tabs.find((t) => t.platform === "x")).toMatchObject({ connected: false, status: "draft" });
       expect(await loadPostView(main.workspaceId, randomUUID())).toBeNull();
       expect(await loadPostView(randomUUID(), d.postId)).toBeNull();

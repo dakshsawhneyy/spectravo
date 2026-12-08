@@ -271,7 +271,7 @@ async function moveInTransaction(client: PoolClient, boss: Awaited<ReturnType<ty
   // ---- 4. nothing to move ----
   if (set.length === 0) {
     if (candidates.length === 0) {
-      return fail("nothing_to_schedule", "Nothing to schedule: connect a platform or include a tab. Tabs that are copy-only or left out are never sent.");
+      return fail("nothing_to_schedule", "Nothing to schedule: Bluesky is not connected or is switched off, and Spectravo cannot post to X, LinkedIn or Threads yet. Connect Bluesky or switch it on, then try again.");
     }
     return describeStates(candidates);
   }

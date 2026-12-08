@@ -59,7 +59,20 @@ export function platformStatus(p: PlatformId, conn: ConnInfo, tab: { connected: 
       sendOn: false,
     };
   }
-  return { kind: "soon", chip: "Coming soon - copy text", line: `Spectravo cannot post to ${name} yet. Copy the text and paste it yourself.`, connectLabel: null, canToggle: false, sendOn: false };
+  return { kind: "soon", chip: "Coming soon - copy text", line: noAccountWords(p).line, connectLabel: null, canToggle: false, sendOn: false };
+}
+
+/**
+ * The words for a place that has no connected account, on the screens AFTER the composer (the Posts list and the post page), so they say the
+ * same thing as the composer's chip (S-099, Skeptic S-094 F1). Two honest cases: Bluesky "is not connected" (connecting fixes it) and
+ * X, LinkedIn, Threads "coming soon" (Spectravo cannot post there yet, so a "connect" hint would be a lie). Never "copy only".
+ */
+export function noAccountWords(p: PlatformId | null): { kind: "connect" | "soon"; chip: string; line: string } {
+  const name = p ? platformName(p) : "This place";
+  if (p && CONNECTABLE_NOW[p]) {
+    return { kind: "connect", chip: "Not connected", line: `${name} is not connected, so nothing is sent there. Connect it to send, or copy the text and paste it yourself.` };
+  }
+  return { kind: "soon", chip: "Coming soon", line: `Spectravo cannot post to ${name} yet. Copy the text and paste it yourself.` };
 }
 
 // ---- the dead end ("Nothing to schedule") --------------------------------------------------------------------------------
@@ -84,16 +97,16 @@ export function explainNothingToSend(m: ComposerModel): Blocked | null {
       platform: "bluesky",
       title: "Nothing is switched on to send",
       body: others.length
-        ? `${nameList(others)} can't be scheduled yet. Copy the text, or include Bluesky.`
+        ? `${nameList(others)} can't be sent yet. Copy the text, or switch on Bluesky.`
         : "Bluesky is switched off for this post. Switch it on to send it.",
-      action: "Include Bluesky",
+      action: "Switch on Bluesky",
     };
   }
   if (!bs.connected) {
     return {
       kind: "connect",
       title: "Connect Bluesky to schedule",
-      body: `Bluesky is the only place Spectravo can send to today, and it is not connected yet.${others.length ? ` ${nameList(others)} can't be scheduled yet: copy the text for ${others.length > 1 ? "those" : "that one"}.` : ""} Your text is saved. After you connect, you come straight back to this draft.`,
+      body: `Bluesky is the only place Spectravo can send to today, and it is not connected yet.${others.length ? ` ${nameList(others)} can't be sent yet: copy the text for ${others.length > 1 ? "those" : "that one"}.` : ""} Your text is saved. After you connect, you come straight back to this draft.`,
       action: "Connect Bluesky",
     };
   }
@@ -143,7 +156,7 @@ export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
  * so the last line says "Coming next" and nothing here may claim an automatic conversion. A test guards the wording.
  */
 export const MODE_EXPLAINER = {
-  hook: "One idea, every platform, tuned for each.",
+  hook: "One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.",
   same: { name: "Same everywhere", text: "sends your text as written." },
   fit: { name: "Fit each", text: "lets you tune the text for each platform and shows how it will look." },
   soon: "Coming next: suggestions you can accept or ignore. Spectravo never changes your text on its own.",

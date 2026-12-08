@@ -1,10 +1,11 @@
 // What one row of the post list says (M4 S3b-safety, N4). Pure: no database, no clock of its own.
 //
 // One row = one POST. Its chips = one per tab, so a post with four tabs is ONE row with four chips:
-//   "Bluesky · Scheduled Mon, 7 Dec 2026, 09:00"   "X · Copy only"   "LinkedIn · Left out"   "Threads · Copy only"
-// Only tabs on the calendar (connected AND included) decide the row's state. A copy-only or left-out tab is never
-// called a "draft" next to scheduled ones (design 1c).
+//   "Bluesky · Scheduled Mon, 7 Dec 2026, 09:00"   "X · Coming soon"   "LinkedIn · Switched off"   "Threads · Coming soon"
+// Only tabs on the calendar (connected AND included) decide the row's state. A tab with no account or switched off is never
+// called a "draft" next to scheduled ones (design 1c). The words for "no account" come from platform-status (S-099), the same as the composer.
 import type { PostListItem, PostListTab } from "@/lib/post-view";
+import { noAccountWords } from "@/lib/platform-status";
 import { describeVariant, type ShownState } from "@/lib/status";
 import { formatInZone } from "@/lib/schedule-time";
 import { PLATFORM_RULES } from "@/platforms/rules";
@@ -47,11 +48,11 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
   for (const t of item.tabs) {
     const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
     if (!t.connected) {
-      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Copy only`, state: "muted" });
+      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · ${noAccountWords(t.platform).chip}`, state: "muted" });
       continue;
     }
     if (!t.included) {
-      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Left out`, state: "muted" });
+      chips.push({ key: t.variantId, platform: t.platform, text: `${name} · Switched off`, state: "muted" });
       continue;
     }
     if (t.status === "draft") {
@@ -82,9 +83,15 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
   }
   const state = states.length === 0 ? "draft" : (PRIORITY.find((p) => states.includes(p)) ?? "draft");
   const onCalendar = states.length;
+  // Nothing on the calendar: say WHY in plain words (the same words as the composer), never "copy only".
+  const whyNothing = item.tabs.some((t) => !t.connected && noAccountWords(t.platform).kind === "connect")
+    ? "Nothing is sent: Bluesky is not connected"
+    : item.tabs.some((t) => t.connected)
+      ? "Nothing is sent: every place is switched off"
+      : "Nothing is sent: Spectravo cannot post to these places yet";
   const when =
     onCalendar === 0
-      ? "Not connected to anything yet: copy only"
+      ? whyNothing
       : next
         ? `Next: ${formatInZone(next, nextZone)}`
         : state === "draft"

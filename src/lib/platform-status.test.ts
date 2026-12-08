@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { emptyModel, postable, setMain, toggleIncluded, type ComposerModel } from "@/lib/composer-model";
 import {
-  explainNothingToSend, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
+  explainNothingToSend, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, noAccountWords, notSentBits, platformStatus, reconnectBlocked, type ConnInfo, type Conns,
 } from "@/lib/platform-status";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
 
@@ -65,20 +67,20 @@ describe("explainNothingToSend: the dead end now says what is wrong and offers t
     expect(postable(m)).toEqual([]);
     const b = explainNothingToSend(m);
     expect(b).toMatchObject({ kind: "connect", title: "Connect Bluesky to schedule", action: "Connect Bluesky" });
-    expect(b!.body).toContain("X, LinkedIn and Threads can't be scheduled yet");
+    expect(b!.body).toContain("X, LinkedIn and Threads can't be sent yet");
     expect(b!.body).toContain("Your text is saved");
     expect(b!.body).toContain("you come straight back to this draft");
   });
 
-  it("Bluesky connected but switched off, the rest cannot be sent -> 'X, LinkedIn and Threads can't be scheduled yet. Copy the text, or include Bluesky.'", () => {
+  it("Bluesky connected but switched off, the rest cannot be sent -> 'X, LinkedIn and Threads can't be sent yet. Copy the text, or switch on Bluesky.'", () => {
     const c = conns(live);
     const m = toggleIncluded(modelFor(c), "bluesky");
     expect(explainNothingToSend(m)).toMatchObject({
       kind: "switch_on",
       platform: "bluesky",
       title: "Nothing is switched on to send",
-      body: "X, LinkedIn and Threads can't be scheduled yet. Copy the text, or include Bluesky.",
-      action: "Include Bluesky",
+      body: "X, LinkedIn and Threads can't be sent yet. Copy the text, or switch on Bluesky.",
+      action: "Switch on Bluesky",
     });
   });
 
@@ -156,5 +158,34 @@ describe("words: true and plain (S-093 copy rules)", () => {
     expect(`${MODE_EXPLAINER.fit.name} ${MODE_EXPLAINER.fit.text}`).toBe("Fit each lets you tune the text for each platform and shows how it will look.");
     expect(MODE_EXPLAINER.soon).toMatch(/^Coming next: suggestions/);
     expect(MODE_EXPLAINER.soon).toMatch(/never changes your text on its own/);
+  });
+
+  it("S-099 N1: the hook says what is true today: Bluesky posts, X and LinkedIn are next (no multi-platform publishing claim)", () => {
+    expect(MODE_EXPLAINER.hook).toBe("One idea, tuned for each platform. Bluesky posts today; X and LinkedIn are next.");
+  });
+});
+
+describe("noAccountWords: the same plain words on the Posts list and the post page (S-099, Skeptic S-094 F1)", () => {
+  it("Bluesky: 'Not connected', and the line says connecting fixes it", () => {
+    expect(noAccountWords("bluesky")).toMatchObject({ kind: "connect", chip: "Not connected" });
+    expect(noAccountWords("bluesky").line).toBe("Bluesky is not connected, so nothing is sent there. Connect it to send, or copy the text and paste it yourself.");
+  });
+  it.each(["x", "linkedin", "threads"] as const)("%s: 'Coming soon' and the SAME sentence as the composer card; it never suggests connecting", (p) => {
+    const w = noAccountWords(p);
+    expect(w).toMatchObject({ kind: "soon", chip: "Coming soon" });
+    expect(w.line).toMatch(/^Spectravo cannot post to .+ yet\. Copy the text and paste it yourself\.$/);
+    expect(w.line).not.toMatch(/connect/i);
+    const c = conns(live);
+    expect(st(modelFor(c), c, p).line).toBe(w.line); // the composer card and the later screens cannot drift apart
+  });
+  it("an unknown platform gets the safe wording, never a connect hint", () => {
+    expect(noAccountWords(null)).toMatchObject({ kind: "soon", chip: "Coming soon" });
+  });
+  it("the screens after the composer no longer use 'copy only' or 'left out' in what they show", () => {
+    const root = join(__dirname, "..", "app");
+    for (const f of ["page.tsx", join("posts", "[id]", "page.tsx")]) {
+      const shown = readFileSync(join(root, f), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+      expect(shown, f).not.toMatch(/copy.only|left out/i);
+    }
   });
 });

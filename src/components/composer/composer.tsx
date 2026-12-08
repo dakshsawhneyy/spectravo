@@ -12,7 +12,7 @@ import {
   ownTextTabs, platformName, postable, relink, setMain, setMode, toPayload, toggleIncluded, undoOwnText, type ComposerModel, type TextMode,
 } from "@/lib/composer-model";
 import {
-  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, type Blocked, type PlatformStatus,
+  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, MODE_EXPLAINER, needsReconnect, notSentBits, platformStatus, reconnectBlocked, CONNECTABLE_NOW, type Blocked, type PlatformStatus,
 } from "@/lib/platform-status";
 import { connectHref, draftPath } from "@/lib/return-path";
 import { checkScheduleWindow, isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
@@ -525,7 +525,8 @@ export function Composer({ init }: { init: ComposerInit }) {
     return p === "linkedin" ? c.label : `@${c.label.replace(/^@/, "")}`;
   };
   const noteFor = (p: PlatformId, text: string): string => {
-    if (p === "x") return xCostLines(xCost(text)).short;
+    // S-099 (N5): while X cannot be posted to, a price under "Spectravo cannot post to X yet" reads like a charge. Show it once X is connectable.
+    if (p === "x") return CONNECTABLE_NOW.x ? xCostLines(xCost(text)).short : "";
     const hasLink = linksIn(text).length > 0;
     if (p === "bluesky") return hasLink ? "Links are plain text on Bluesky for now." : "";
     if (p === "linkedin") return "No link card on LinkedIn for API posts.";
@@ -536,7 +537,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const editorNotes = (() => {
     const text = slow.tabs[active].body;
     const out: string[] = [];
-    if (active === "x") {
+    if (active === "x" && CONNECTABLE_NOW.x) {
       const l = xCostLines(xCost(text));
       out.push(l.price, l.source);
     }
