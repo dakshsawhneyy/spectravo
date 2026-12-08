@@ -1,7 +1,8 @@
 // Checks that need the REAL built app (tests 62f, 77b and the live half of 63):
 //
 //   62f  Build with canary values for ENCRYPTION_KEY, DATABASE_URL and a fake client secret in the environment, then look for
-//        them inside .next/static (the files a browser can download): 0 hits. A self-test first proves the search works.
+//        them inside .next/static (the files a browser downloads) AND .next/server (prerendered pages the server serves, plus
+//        the standalone copy): 0 hits. A self-test per directory first proves the search works there.
 //   77b  Start `npm start`, then prove it listens on 127.0.0.1 only: a connection to 127.0.0.1 works, a connection to this
 //        machine's other address is refused (the startup line is read as well).
 //   63   The running server sends the baseline security headers on pages, 404s and API routes, and Cache-Control: no-store on
@@ -19,6 +20,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { listensOnLoopbackOnly, localListenAddresses } from "./lib/ss-bind.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -65,19 +67,32 @@ if (!skipBuild) {
     process.exit(1);
   }
 }
-const staticDir = path.join(root, ".next", "static");
-check("62f: .next/static exists and is not empty", walkFiles(staticDir).length > 0, `${walkFiles(staticDir).length} files`);
+// The rule is "no server secret is reachable from the browser" (S-092 R6). Two places can hand a value to a browser:
+//   .next/static                the client bundle (files a browser downloads);
+//   .next/server (+ standalone) the prerendered pages: a server component that renders process.env.X while `next build` runs
+//                               gets the value baked into .next/server/app/*.html and *.rsc, and the server then SERVES those files.
+const scanDirs = [
+  { label: ".next/static", dir: path.join(root, ".next", "static"), plant: path.join(root, ".next", "static", "chunks", "__canary-selftest.js") },
+  { label: ".next/server", dir: path.join(root, ".next", "server"), plant: path.join(root, ".next", "server", "app", "__canary-selftest.html") },
+  // `output: "standalone"` copies .next/server again; only look there if it was built (node_modules is skipped: it is not ours).
+  ...(existsSync(path.join(root, ".next", "standalone", ".next", "server"))
+    ? [{ label: ".next/standalone/.next/server", dir: path.join(root, ".next", "standalone", ".next", "server"), plant: path.join(root, ".next", "standalone", ".next", "server", "app", "__canary-selftest.html") }]
+    : []),
+];
 
-// self-test: the search must find a canary that IS there
-const selfTestFile = path.join(staticDir, "chunks", "__canary-selftest.js");
-mkdirSync(path.dirname(selfTestFile), { recursive: true });
-writeFileSync(selfTestFile, `var leaked = "${canary.ENCRYPTION_KEY}";\n`);
-const planted = countHits(staticDir);
-rmSync(selfTestFile, { force: true });
-check("62f self-test: the search finds a planted canary", planted.hits >= 1, `${planted.hits} hit(s)`);
+check("62f: .next/static exists and is not empty", walkFiles(scanDirs[0].dir).length > 0, `${walkFiles(scanDirs[0].dir).length} files`);
 
-const real = countHits(staticDir);
-check("62f: no canary value in the client bundle (.next/static)", real.hits === 0, `${real.hits} hit(s) in ${real.files} files`);
+for (const { label, dir, plant } of scanDirs) {
+  // self-test: the search must find a canary that IS there, in this very directory
+  mkdirSync(path.dirname(plant), { recursive: true });
+  writeFileSync(plant, `var leaked = "${canary.ENCRYPTION_KEY}";\n`);
+  const planted = countHits(dir);
+  rmSync(plant, { force: true });
+  check(`62f self-test: the search finds a planted canary in ${label}`, planted.hits >= 1, `${planted.hits} hit(s)`);
+
+  const real = countHits(dir);
+  check(`62f: no canary value in ${label}${label === ".next/static" ? " (the client bundle)" : " (prerendered pages and server files)"}`, real.hits === 0, `${real.hits} hit(s) in ${real.files} files`);
+}
 const publicVars = Object.keys(process.env).filter((k) => k.startsWith("NEXT_PUBLIC_"));
 check("62f: no NEXT_PUBLIC_ variable is set in this environment", publicVars.length === 0, publicVars.join(",") || "none");
 
@@ -165,8 +180,12 @@ try {
   if (process.platform === "linux") {
     const ss = spawnSync("ss", ["-ltn", `sport = :${port}`], { encoding: "utf8" });
     if (ss.status === 0) {
-      const lines = ss.stdout.split("\n").filter((l) => l.includes(`:${port}`));
-      check("77b: `ss -ltn` shows 127.0.0.1 only", lines.length > 0 && lines.every((l) => /127\.0\.0\.1:/.test(l) && !/(0\.0\.0\.0|\*|\[::\]):/.test(l)), lines.map((l) => l.trim().split(/\s+/).slice(3, 4).join()).join(" "));
+      // Only the LOCAL address column counts: the peer column of a listening socket is always 0.0.0.0:* on Linux (S-092 R1).
+      const locals = localListenAddresses(ss.stdout).filter((a) => a.endsWith(`:${port}`));
+      check("77b: `ss -ltn` shows 127.0.0.1 only", locals.length > 0 && listensOnLoopbackOnly(ss.stdout), locals.join(" ") || "no LISTEN line for this port");
+    } else {
+      // A missing `ss` must not pass silently on Linux (the CI runner has it).
+      check("77b: `ss -ltn` could be run", false, `exit ${ss.status}${ss.error ? `: ${ss.error.message}` : ""}`);
     }
   }
 } finally {
