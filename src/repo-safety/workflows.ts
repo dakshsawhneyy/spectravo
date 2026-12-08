@@ -78,7 +78,12 @@ export function lintWorkflow(name: string, text: string): string[] {
   for (const [jobName, job] of Object.entries(asObject(wf.jobs))) {
     const steps = Array.isArray(asObject(job).steps) ? (asObject(job).steps as unknown[]) : [];
     for (const step of steps) {
-      const run = asObject(step).run;
+      const s = asObject(step);
+      // S-092 N1: the checkout token must not stay in .git/config where project code (npm run build, tests) can read it.
+      if (typeof s.uses === "string" && s.uses.startsWith("actions/checkout@") && asObject(s.with)["persist-credentials"] !== false) {
+        add(`job "${jobName}" checks out without \`persist-credentials: false\` (the token would stay in .git/config for the rest of the job)`);
+      }
+      const run = s.run;
       if (typeof run === "string" && UNTRUSTED_CONTEXT.test(run)) {
         add(`job "${jobName}" puts untrusted text (branch name, title, message) straight into a shell command`);
       }

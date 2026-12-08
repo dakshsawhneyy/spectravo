@@ -86,6 +86,14 @@ describe("62h compose lint (break-it): each bad compose file is caught", () => {
   });
 });
 
+// S-092 N3: on a developer machine without docker the 62h2 tests below skip; on CI (GitHub's runner has docker) they must RUN.
+describe("62h2 a docker runner exists when CI is set", () => {
+  it("fails instead of silently skipping the real compose parser tests", () => {
+    if (process.env.CI) expect(runner, "CI is set but neither `docker compose` nor `wsl docker compose` works: the 62h2 tests would be skipped").not.toBeNull();
+    else expect(true).toBe(true);
+  });
+});
+
 describe.skipIf(runner === null)("62h2 `docker compose config` with a test .env (the real compose parser)", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "compose-lint-"));
   copyFileSync(path.join(repoRoot, "docker-compose.yml"), path.join(dir, "docker-compose.yml"));

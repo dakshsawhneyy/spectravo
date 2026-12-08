@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@${SHA} # v4.4.0
+        with:
+          persist-credentials: false
       - run: echo hello
 `;
 
@@ -35,6 +37,16 @@ describe("62g workflow lint: the rules themselves (break-it)", () => {
   it("rejects secrets.* in a pull-request workflow", () => {
     const bad = goodWorkflow + "      - run: echo ${{ secrets.SOMETHING }}\n";
     expect(lintWorkflow("bad.yml", bad).join("\n")).toMatch(/secrets\.\*/);
+  });
+
+  it("rejects a checkout that keeps the token (S-092 N1: persist-credentials must be false)", () => {
+    const keep = goodWorkflow.replace("        with:\n          persist-credentials: false\n", "");
+    expect(lintWorkflow("k.yml", keep).join("\n")).toMatch(/persist-credentials: false/);
+    expect(lintWorkflow("k.yml", goodWorkflow.replace("persist-credentials: false", "persist-credentials: true")).join("\n")).toMatch(/persist-credentials: false/);
+    for (const f of ["ci.yml", "secret-scan.yml"]) {
+      const text = readRepoFile(`.github/workflows/${f}`);
+      expect(lintWorkflow(f, text.replaceAll("persist-credentials: false", "persist-credentials: true")).join("\n"), f).toMatch(/persist-credentials/);
+    }
   });
 
   it("rejects a movable tag, a branch name and a short SHA", () => {
