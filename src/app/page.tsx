@@ -179,7 +179,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       <section aria-labelledby="recentH">
         <div className="stack-gap" style={{ marginBottom: 18 }}>
           <h2 className="sec" id="recentH">Recent posts</h2>
-          <p className="sec-sub">One row per post. Each place has its own chip, so you can see where a post went and where it did not.</p>
+          <p className="sec-sub">One row per post. Each platform has its own chip, so you can see where a post went and where it did not.</p>
         </div>
         {rows.length === 0 ? (
           <p className="empty">Nothing written yet. <Link className="link-btn" href="/compose">Write your first post</Link>.</p>
@@ -193,7 +193,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
                     <Link href={r.href} className="prow-title">{r.title}</Link>
                     {r.when ? <span className="prow-when">{r.when}</span> : null}
                   </div>
-                  <ul className="chips" aria-label="Places">
+                  <ul className="chips" aria-label="Platforms">
                     {r.chips.map((c) => (
                       <li key={c.key} className="tchip" data-state={c.state}>
                         {c.platform ? <PIcon id={c.platform} /> : null}

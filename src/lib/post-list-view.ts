@@ -87,8 +87,8 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
   const whyNothing = item.tabs.some((t) => !t.connected && noAccountWords(t.platform).kind === "connect")
     ? "Nothing is sent: Bluesky is not connected"
     : item.tabs.some((t) => t.connected)
-      ? "Nothing is sent: every place is switched off"
-      : "Nothing is sent: Spectravo cannot post to these places yet";
+      ? "Nothing is sent: every platform is switched off"
+      : "Nothing is sent: Spectravo cannot post to these platforms yet";
   const when =
     onCalendar === 0
       ? whyNothing

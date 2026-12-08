@@ -84,7 +84,7 @@ describe("tab isolation (the 'typing leaks into other places' fix)", () => {
     expect(followers(m1)).toEqual(["x", "linkedin", "threads"]);
   });
 
-  it("the main box says who it feeds: nobody when every place has its own text", () => {
+  it("the main box says who it feeds: nobody when every platform has its own text", () => {
     let m = start();
     for (const p of ["bluesky", "x", "linkedin", "threads"] as const) m = editTab(m, p, `own ${p}`).model;
     expect(followers(m)).toEqual([]);
@@ -195,7 +195,7 @@ describe("S-106 the switch: OFF, ON, OFF with edits, the over-limit fix, reload"
     })),
   });
 
-  it("a new draft starts with the switch OFF, and typing in the main box reaches every place", () => {
+  it("a new draft starts with the switch OFF, and typing in the main box reaches every platform", () => {
     const m = setMain(emptyModel(CONNECTED), "hello");
     expect(perPlatformOn(m)).toBe(false);
     expect(followers(m)).toEqual(["bluesky", "x", "linkedin", "threads"]);

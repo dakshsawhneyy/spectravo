@@ -68,7 +68,7 @@ export function platformStatus(p: PlatformId, conn: ConnInfo, tab: { connected: 
  * X, LinkedIn, Threads "coming soon" (Spectravo cannot post there yet, so a "connect" hint would be a lie). Never "copy only".
  */
 export function noAccountWords(p: PlatformId | null): { kind: "connect" | "soon"; chip: string; line: string } {
-  const name = p ? platformName(p) : "This place";
+  const name = p ? platformName(p) : "This platform";
   if (p && CONNECTABLE_NOW[p]) {
     return { kind: "connect", chip: "Not connected", line: `${name} is not connected, so nothing is sent there. Connect it to send, or copy the text and paste it yourself.` };
   }
@@ -106,7 +106,7 @@ export function explainNothingToSend(m: ComposerModel): Blocked | null {
     return {
       kind: "connect",
       title: "Connect Bluesky to schedule",
-      body: `Bluesky is the only place Spectravo can send to today, and it is not connected yet.${others.length ? ` ${nameList(others)} can't be sent yet: copy the text for ${others.length > 1 ? "those" : "that one"}.` : ""} Your text is saved. After you connect, you come straight back to this draft.`,
+      body: `Bluesky is the only platform Spectravo can send to today, and it is not connected yet.${others.length ? ` ${nameList(others)} can't be sent yet: copy the text for ${others.length > 1 ? "those" : "that one"}.` : ""} Your text is saved. After you connect, you come straight back to this draft.`,
       action: "Connect Bluesky",
     };
   }
@@ -143,9 +143,9 @@ export function notSentBits(m: ComposerModel): string[] {
 /** The strip is dismissed for good with a cookie, so the SERVER knows and draws the page right the first time (no jump). */
 export const HOWTO_COOKIE = "sv_howto_done";
 export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
-  { title: "Write it once", text: "Type your idea in the big box. Every place starts with this same text." },
-  { title: "Check each place", text: "The cards show how it will look. Need other words for one platform? Turn on “Write differently for each platform”." },
-  { title: "Choose where and when", text: "Switch off any place you do not want, then press Schedule or Post now." },
+  { title: "Write it once", text: "Type your idea in the big box. Every platform starts with this same text." },
+  { title: "Check each platform", text: "The cards show how it will look. Need other words for one platform? Turn on “Write differently for each platform”." },
+  { title: "Choose where and when", text: "Switch off any platform you do not want, then press Schedule or Post now." },
 ];
 
 // ---- the one switch: "Write differently for each platform" (S-106) --------------------------------------------------------
@@ -164,12 +164,12 @@ export const TEXT_TOGGLE = {
   pick: "Pick a platform to write its own text",
 } as const;
 
-/** The question when the switch goes OFF and places have their own text. One place: "X's own text will be replaced by the main text." */
+/** The question when the switch goes OFF and platforms have their own text. One platform: "X's own text will be replaced by the main text." */
 export function oneTextQuestion(names: string[]): { title: string; body: string; keep: string; use: string } {
   const list = names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return {
     title: "Go back to one text for everyone?",
-    body: names.length === 1 ? `${names[0]}'s own text will be replaced by the main text.` : `${list} each have their own text. It will be replaced by the main text.`,
+    body: names.length === 1 ? `${names[0]}'s own text will be replaced by the main text.` : `${list} each have their own text. They will be replaced by the main text.`,
     keep: "Keep separate",
     use: "Use one text",
   };

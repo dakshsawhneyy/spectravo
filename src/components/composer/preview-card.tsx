@@ -198,7 +198,7 @@ export function PreviewCard(p: CardProps) {
                 <button type="button" className="link-btn pc-fix-btn" data-act="fix" onClick={p.onFix}>{p.fix.button}</button>
               </div>
             ) : (
-              <span className={p.note ? "" : "quiet"} title={p.note}>{p.note || "Nothing to flag for this place."}</span>
+              <span className={p.note ? "" : "quiet"} title={p.note}>{p.note || "Nothing to flag for this platform."}</span>
             )}
           </div>
           <PlatformStatusBlock p={p} />

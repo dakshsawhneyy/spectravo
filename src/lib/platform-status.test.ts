@@ -147,8 +147,8 @@ describe("words: true and plain (S-093 copy rules)", () => {
     }
   });
 
-  it("the how-this-works strip has exactly the three steps: write once, check each place, choose where and when", () => {
-    expect(HOWTO_STEPS.map((s) => s.title)).toEqual(["Write it once", "Check each place", "Choose where and when"]);
+  it("the how-this-works strip has exactly the three steps: write once, check each platform, choose where and when", () => {
+    expect(HOWTO_STEPS.map((s) => s.title)).toEqual(["Write it once", "Check each platform", "Choose where and when"]);
   });
 
   it("the switch words never claim an automatic rewrite, and the one line next to it is exactly the true one (S-106)", () => {
@@ -165,10 +165,24 @@ describe("words: true and plain (S-093 copy rules)", () => {
     for (const t of words) expect(t, t).not.toMatch(/same everywhere|fit each/i);
   });
 
-  it("S-106: the question when the switch goes OFF names the place in plain words, and the buttons are Keep separate / Use one text", () => {
+  it("N3 (S-108): every word the user can read says 'platform', never 'place' (chips, lines, dialogs, strip titles and steps, the switch, the question)", () => {
+    const words = [
+      ...everything, ...Object.values(TEXT_TOGGLE), ...Object.values(oneTextQuestion(["X"])), ...Object.values(oneTextQuestion(["X", "LinkedIn"])),
+      ...HOWTO_STEPS.flatMap((s) => [s.title, s.text]), noAccountWords(null).line, noAccountWords(null).chip,
+    ];
+    expect(words.length).toBeGreaterThan(20);
+    for (const t of words) expect(t, t).not.toMatch(/\bplaces?\b/i);
+  });
+
+  it("N2 (S-108): with 2 or more platforms it says 'They will be replaced', with one 'X's own text will be replaced' (never 'It')", () => {
+    expect(oneTextQuestion(["X", "LinkedIn"]).body).not.toMatch(/\bIt will\b/);
+    expect(oneTextQuestion(["X"]).body).not.toMatch(/\bThey\b/);
+  });
+
+  it("S-106: the question when the switch goes OFF names the platform in plain words, and the buttons are Keep separate / Use one text", () => {
     expect(oneTextQuestion(["X"])).toEqual({ title: "Go back to one text for everyone?", body: "X's own text will be replaced by the main text.", keep: "Keep separate", use: "Use one text" });
-    expect(oneTextQuestion(["X", "LinkedIn"]).body).toBe("X and LinkedIn each have their own text. It will be replaced by the main text.");
-    expect(oneTextQuestion(["Bluesky", "X", "Threads"]).body).toBe("Bluesky, X and Threads each have their own text. It will be replaced by the main text.");
+    expect(oneTextQuestion(["X", "LinkedIn"]).body).toBe("X and LinkedIn each have their own text. They will be replaced by the main text.");
+    expect(oneTextQuestion(["Bluesky", "X", "Threads"]).body).toBe("Bluesky, X and Threads each have their own text. They will be replaced by the main text.");
   });
 
   it("the how-this-works step 2 points at the new switch, by its name", () => {

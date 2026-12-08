@@ -143,7 +143,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const [focus, setFocus] = useState<PlatformId | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [review, setReview] = useState<Review | null>(null);
-  const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and places have their own text
+  const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and platforms have their own text
   const [dockNote, setDockNote] = useState("");
   const [shaking, setShaking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -263,7 +263,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     setActive(id);
     if (intoText) {
       setFocus(id);
-      setFocusReq((n) => n + 1); // the effect below puts the cursor in that place's own box once it has re-drawn
+      setFocusReq((n) => n + 1); // the effect below puts the cursor in that platform's own box once it has re-drawn
     }
   };
   useEffect(() => {
@@ -307,7 +307,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     (document.querySelector(`.plat[data-p="${active}"]`) as HTMLElement | null)?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only an arrow-key move asks for this
   }, [navReq]);
-  const focusId = focus && on ? active : null; // focus always follows the place you are editing (and only exists while the per-platform boxes are showing)
+  const focusId = focus && on ? active : null; // focus always follows the platform you are editing (and only exists while the per-platform boxes are showing)
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (!(e.target as HTMLElement).isConnected) return; // the button that was clicked is already gone (the one-click fix): not a click "outside"
@@ -578,10 +578,10 @@ export function Composer({ init }: { init: ComposerInit }) {
 
   const feedsText =
     feeders.length === PLATFORM_IDS.length && gone.length === 0
-      ? "Typing here changes all four places"
+      ? "Typing here changes all four platforms"
       : feeders.length
         ? `Typing here changes ${nameList(feeders)}`
-        : "Typing here changes nothing: every place has its own text";
+        : "Typing here changes nothing: every platform has its own text";
   const onlyText = !activeDraft
     ? `${platformName(active)} already left, so its text can no longer change here.`
     : tab.linked
@@ -664,7 +664,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       <div key="departed" className="notice info" role="status" data-testid="departed-banner">
         <div>
           <b>{nameList(gone)} {gone.length > 1 ? "are" : "is"} already {sent ? "out or being sent" : "scheduled"}.</b> What you type here does not change {gone.length > 1 ? "them" : "it"}: {gone.length > 1 ? "they go" : "it goes"} out as it was when you {sent ? "sent" : "scheduled"} {gone.length > 1 ? "them" : "it"}.
-          {PLATFORM_IDS.some((p) => isDraftTab(model.tabs[p])) ? " The other places are still drafts." : ""}
+          {PLATFORM_IDS.some((p) => isDraftTab(model.tabs[p])) ? " The other platforms are still drafts." : ""}
           <div className="acts">
             {postId ? <Link className="btn btn-primary btn-xs" href={`/posts/${postId}`}>See the post</Link> : null}
             {postId ? (
@@ -692,7 +692,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- the check slot (reserved; S5b's suggestions will use it) --------------------------------------------------
   const fitSlot = (() => {
     if (!activeDraft) {
-      return <div className="fit-idle"><span className="eyebrow"><Icon id="fit" />Check</span><span>This place already left, so its text can no longer change.</span></div>;
+      return <div className="fit-idle"><span className="eyebrow"><Icon id="fit" />Check</span><span>This platform already left, so its text can no longer change.</span></div>;
     }
     const probs = c.problems;
     if (hasText && probs.length > 0 && tab.body.trim()) {
@@ -703,7 +703,7 @@ export function Composer({ init }: { init: ComposerInit }) {
           <div>
             <b>{err ? `${platformName(active)} needs a change.` : `Worth knowing for ${platformName(active)}.`}</b>
             {probs.map((p) => <div key={p.code}>{p.message}</div>)}
-            {err && !tab.connected ? <div>This place is not sent, so it does not stop the others from going out.</div> : null}
+            {err && !tab.connected ? <div>This platform is not sent, so it does not stop the others from going out.</div> : null}
           </div>
         </div>
       );
@@ -735,7 +735,7 @@ export function Composer({ init }: { init: ComposerInit }) {
     <>
       <section className="hero" aria-labelledby="h1">
         <h1 className="big" id="h1">Say it <em>once.</em></h1>
-        <p className="lede">Write the idea once. You check how it looks in each place, then it goes out.</p>
+        <p className="lede">Write the idea once. You check how it looks in each platform, then it goes out.</p>
       </section>
 
       {howTo ? (
@@ -776,7 +776,7 @@ export function Composer({ init }: { init: ComposerInit }) {
 
           <div className="card-head">
             <span className="tile"><Icon id="pencil" /></span>
-            <div><h2>Your idea</h2><p>Write it once. Every place starts from this text.</p></div>
+            <div><h2>Your idea</h2><p>Write it once. Every platform starts from this text.</p></div>
             <span className="sp" />
             <span className="saved" id="saved" role="status" data-status={snap.status}>
               <i style={badge.dot ? { background: badge.dot, boxShadow: "none" } : undefined} />
@@ -944,7 +944,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                       </button>
                     ) : null}
                   </span>
-                  <span style={{ display: "contents" }}>{focus ? <button type="button" className="link-btn" onClick={() => setFocus(null)}>Show all places</button> : null}</span>
+                  <span style={{ display: "contents" }}>{focus ? <button type="button" className="link-btn" onClick={() => setFocus(null)}>Show all platforms</button> : null}</span>
                 </div>
                 <div className="fit-slot" id="fitBox">{fitSlot}</div>
                 <div className="ed-notes" id="edNotes">{editorNotes.map((n) => <p key={n}>{n}</p>)}</div>
@@ -968,7 +968,7 @@ export function Composer({ init }: { init: ComposerInit }) {
         {/* ============ stage ============ */}
         <section className="stage" id="stage" ref={stageRef} data-focus={String(!!focusId)} aria-labelledby="stageH">
           <div className="stage-head">
-            <div><h2 id="stageH">How it lands</h2><p>The text exactly as it will go, in each place.</p></div>
+            <div><h2 id="stageH">How it lands</h2><p>The text exactly as it will go, in each platform.</p></div>
             <span className="stage-tags">
               {focusId ? <button type="button" className="stage-tag showall" id="showAll" onClick={() => setFocus(null)}>Show all <kbd>Esc</kbd></button> : null}
               <span className="stage-tag">Approximate preview</span>
@@ -981,7 +981,7 @@ export function Composer({ init }: { init: ComposerInit }) {
                 <Buddy art="post" width={150} />
                 <div className="sb-note">
                   <b>{pl.length ? `${pl.length} will post, ${co.length + lo.length} will not` : "Nothing will post yet"}</b>
-                  <span>{co.length ? `Not sent: ${nameList(co)}. Copy the text and paste it yourself.` : "Every connected place gets what you see here."}</span>
+                  <span>{co.length ? `Not sent: ${nameList(co)}. Copy the text and paste it yourself.` : "Every connected platform gets what you see here."}</span>
                 </div>
               </div>
             </div>

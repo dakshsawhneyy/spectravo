@@ -196,7 +196,7 @@
 .sv .ring b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: -.04em; }
 .sv .ring.over b { color: var(--fail); }
 
-/* per-platform editor (Fit each) */
+/* per-platform editor (the part that opens under the "Write differently for each platform" switch) */
 .sv .fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .4s var(--ease-out), opacity .3s ease; }
 .sv .fold > div { overflow: hidden; min-height: 0; }
 .sv .fold[data-open="false"] { grid-template-rows: 0fr; opacity: 0; }
@@ -506,7 +506,7 @@
    Round 2.1 (S-055). Same look. Three fixes:
    1. where typing goes is always said out loud (.feeds, .ed-only)
    2. nothing reflows while you type: every box has a fixed height and scrolls inside, every message has a reserved slot
-   3. focus mode: while one place is edited, the others fold into compact rows (.pc[data-compact="true"])
+   3. focus mode: while one platform is edited, the others fold into compact rows (.pc[data-compact="true"])
    ===================================================================================================================== */
 
 /* ---- 1. typing cue on the main box ---- */
@@ -594,8 +594,7 @@
 /* =====================================================================================================================
    S-093 (user #1 feedback): first-use clarity.
    1. "How this works" strip (dismissed for good with a cookie, so the server draws the page right the first time)
-   2. Fit each / Same everywhere explainer (every line always drawn: switching the mode moves nothing)
-   3. status chip + "Send to this platform" switch on every card (fixed height: toggling or connecting moves nothing)
+   2. status chip + "Send to this platform" switch on every card (fixed height: toggling or connecting moves nothing)
    ===================================================================================================================== */
 .sv .howto { margin: 0 0 8px; padding: 16px 20px 18px; border-radius: var(--r-inner); background: var(--surface); box-shadow: var(--sh-1); display: grid; gap: 12px; }
 .sv .howto-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

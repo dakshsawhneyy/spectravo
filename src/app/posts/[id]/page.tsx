@@ -75,7 +75,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
       <Link href="/" className="back"><Icon id="left" />Posts</Link>
       <section className="page-hero">
         <h1 className="mid">{allDraft ? <>A <em>draft.</em></> : <>Your <em>post.</em></>}</h1>
-        <p className="lede">{allDraft ? "Nothing here was scheduled or sent." : "Every place has its own card: its own text, its own state, its own buttons."}</p>
+        <p className="lede">{allDraft ? "Nothing here was scheduled or sent." : "Every platform has its own card: its own text, its own state, its own buttons."}</p>
       </section>
 
       {m && messageFor(SCHEDULE_MESSAGES, m) && bannerStillTrue ? (
@@ -96,7 +96,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
         <div className="tc-head">
           <div>
             <h2 className="sec" id="mainH">Main text</h2>
-            <p className="sec-sub">{allDraft ? "What the draft says. Each place below follows it until you give that place its own words." : "The text the post was written from. Each place below shows the text it really has."}</p>
+            <p className="sec-sub">{allDraft ? "What the draft says. Each platform below follows it until you give that platform its own words." : "The text the post was written from. Each platform below shows the text it really has."}</p>
           </div>
           <span className="sp" />
           <div className="tc-acts">

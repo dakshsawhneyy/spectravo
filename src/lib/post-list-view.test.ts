@@ -44,9 +44,9 @@ describe("one row per post, one chip per tab", () => {
     expect(s.when).toBe("Nothing is sent: Bluesky is not connected");
   });
 
-  it("S-099 F1: nothing on the calendar because every place is switched off, or because no place can be posted to yet", () => {
-    expect(summarizePost(item([tab("bluesky", { connected: true, included: false }), tab("x")]), opts).when).toBe("Nothing is sent: every place is switched off");
-    expect(summarizePost(item([tab("x"), tab("linkedin")]), opts).when).toBe("Nothing is sent: Spectravo cannot post to these places yet");
+  it("S-099 F1: nothing on the calendar because every platform is switched off, or because no platform can be posted to yet", () => {
+    expect(summarizePost(item([tab("bluesky", { connected: true, included: false }), tab("x")]), opts).when).toBe("Nothing is sent: every platform is switched off");
+    expect(summarizePost(item([tab("x"), tab("linkedin")]), opts).when).toBe("Nothing is sent: Spectravo cannot post to these platforms yet");
   });
 
   it("S-099 F1: no text a first-time user sees on the list uses the old jargon", () => {

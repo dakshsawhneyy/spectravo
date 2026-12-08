@@ -63,3 +63,24 @@ describe("S-106 the composer screen", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce\)\s*\{[^}]*transition-duration: \.001ms !important/);
   });
 });
+
+// S-108 N3: one noun on every screen. The words say "platform" (Daksh's word, and the switch's), never "place". Comments may use the
+// internal word; what is DRAWN (strings, JSX text, aria-labels) may not. (`place-items` is a CSS property, not a word.)
+describe("S-108 N3: no 'place' on any screen string", () => {
+  const drawn = [
+    "components/composer/composer.tsx",
+    "components/composer/preview-card.tsx",
+    "app/page.tsx",
+    "app/posts/[id]/page.tsx",
+    "lib/post-list-view.ts",
+    "lib/platform-status.ts",
+  ];
+  for (const f of drawn) {
+    it(`${f}: no code or string line says place / places`, () => {
+      const bad = code(f)
+        .split("\n")
+        .filter((l) => /\bplaces?\b(?!-)/i.test(l));
+      expect(bad).toEqual([]);
+    });
+  }
+});
