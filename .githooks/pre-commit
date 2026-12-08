@@ -1,0 +1,41 @@
+#!/bin/sh
+# Spectravo pre-commit hook: scan the staged changes for secrets before the commit exists.
+#
+# Turn it on once per clone:   git config core.hooksPath .githooks     (or: npm run hooks:install)
+#
+# This is a CONVENIENCE. `git commit --no-verify` skips it, so the real gate is the CI secret scan
+# (.github/workflows/secret-scan.yml) and GitHub push protection (docs/security-settings-checklist.md).
+#
+# If gitleaks is not installed this hook FAILS and says so. It never passes silently.
+# Install gitleaks: https://github.com/gitleaks/gitleaks#installing  (brew install gitleaks, or a release binary)
+# CI uses version 8.30.1; any 8.2x+ works here.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+bin="${GITLEAKS_BIN:-gitleaks}"
+
+if ! command -v "$bin" >/dev/null 2>&1; then
+  {
+    echo ""
+    echo "  !! pre-commit: gitleaks is NOT installed, so your staged changes were NOT scanned for secrets."
+    echo "  !! The commit was stopped on purpose (a hook that quietly passes is worse than none)."
+    echo ""
+    echo "  Fix: install gitleaks   https://github.com/gitleaks/gitleaks#installing"
+    echo "  Or, knowing CI and GitHub push protection still check: git commit --no-verify"
+    echo ""
+  } >&2
+  exit 1
+fi
+
+# --ignore-gitleaks-allow: an inline "gitleaks:allow" comment must not switch the scan off.
+if ! "$bin" git --pre-commit --staged --redact --no-banner --ignore-gitleaks-allow \
+  --config "$root/.gitleaks.toml" "$root"; then
+  {
+    echo ""
+    echo "  !! pre-commit: gitleaks found something that looks like a secret in your staged changes."
+    echo "  !! Nothing was committed. Remove the secret from the file, then stage and commit again."
+    echo "  !! If it was ever pushed or pasted anywhere public: ROTATE IT FIRST (revoke and re-create it)."
+    echo ""
+  } >&2
+  exit 1
+fi

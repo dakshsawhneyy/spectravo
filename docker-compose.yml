@@ -23,11 +23,14 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: spectravo
-      # A default so a fresh clone works with no setup. Postgres is NOT published
-      # to your machine (no "ports:" below), only the other containers can reach it.
-      # Set POSTGRES_PASSWORD in .env if you change that. Use letters and digits only
+      # NO default password: it must come from .env, where `sh install.sh` writes a random one (32 letters
+      # and digits) for a new install and keeps the existing one for an existing install. Without it Docker
+      # stops and tells you to run `sh install.sh`. Do NOT type a new password for an existing install:
+      # Postgres only reads this variable when it creates the database, so a new value would lock web and
+      # worker out of the data you already have. Postgres is NOT published to your machine (no "ports:"
+      # below), only the other containers can reach it. If you set it by hand, use letters and digits only
       # (it is placed inside a URL below).
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run sh install.sh - an existing install must NOT type a new password}
       POSTGRES_DB: spectravo
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -44,7 +47,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}:local
     command: ["node", "dist/migrate.mjs"]
     environment:
-      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:?run sh install.sh - an existing install must NOT type a new password}@postgres:5432/spectravo
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,7 +69,7 @@ services:
     # How long Docker waits after SIGTERM before SIGKILL (default 10 s).
     stop_grace_period: 30s
     environment:
-      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:?run sh install.sh - an existing install must NOT type a new password}@postgres:5432/spectravo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
     ports:
@@ -101,7 +104,7 @@ services:
     # before Docker kills the container.
     stop_grace_period: 30s
     environment:
-      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:-change-me}@postgres:5432/spectravo
+      DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:?run sh install.sh - an existing install must NOT type a new password}@postgres:5432/spectravo
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
     depends_on:

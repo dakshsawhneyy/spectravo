@@ -1,0 +1,38 @@
+# Dependabot (design 17.4): weekly pull requests that bump what we depend on. It is also how the 40-character SHAs of the pinned
+# GitHub Actions stay current (Dependabot rewrites the SHA and the version comment together).
+# Dependabot only OPENS pull requests. Nothing is merged without a human, and CI (including the secret scan) runs on each one.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+
+  # Dockerfile base image (node:22-alpine)
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "docker"
+
+  # docker-compose.yml image (postgres:17-alpine)
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "docker"
