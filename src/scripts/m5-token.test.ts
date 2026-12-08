@@ -36,6 +36,10 @@ type Fake = {
   /** Is the issued token accepted by /v2/userinfo right now? */
   tokenLive: boolean;
   tokenDelayMs: number;
+  /** What the check AFTER the revoke does: "normal" = honest answer, "500" = server error, "drop" = connection cut. */
+  afterRevoke: "normal" | "500" | "drop";
+  /** The token dies at the revoke whatever status the revoke answers (the token expired in that second, say). */
+  diesAnyway: boolean;
   /** Endpoints that answer 307 to `redirectTo` instead of their normal answer. */
   redirect: Set<"token" | "revoke" | "userinfo">;
   redirectTo: string;
@@ -60,7 +64,7 @@ async function startAttacker() {
 
 async function startFake(): Promise<Fake> {
   const fake = {
-    seen: [] as Seen[], revokeStatus: 200, revokeBody: "json", revokeWorks: true, tokenLive: false, tokenDelayMs: 0,
+    seen: [] as Seen[], revokeStatus: 200, revokeBody: "json", revokeWorks: true, tokenLive: false, tokenDelayMs: 0, afterRevoke: "normal", diesAnyway: false,
     redirect: new Set(), redirectTo: "",
   } as Fake;
   const server = http.createServer((req, res) => {
@@ -100,6 +104,7 @@ async function startFake(): Promise<Fake> {
       }
       if (req.method === "POST" && url.pathname === "/oauth/v2/revoke") {
         if (bounce("revoke")) return;
+        if (fake.diesAnyway) fake.tokenLive = false;
         if (fake.revokeWorks && fake.revokeStatus >= 200 && fake.revokeStatus < 300 && form.get("token") === TOKEN) fake.tokenLive = false;
         if (fake.revokeBody === "html") { // a login wall / catch-all page: 200 and not a revoke at all
           res.writeHead(fake.revokeStatus, { "content-type": "text/html" });
@@ -110,6 +115,11 @@ async function startFake(): Promise<Fake> {
       }
       if (req.method === "GET" && url.pathname === "/v2/userinfo") { // what the cleanup uses to PROVE the revoke
         if (bounce("userinfo")) return;
+        if (fake.afterRevoke !== "normal" && fake.seen.some((s) => s.url === "/oauth/v2/revoke")) {
+          if (fake.afterRevoke === "drop") return void req.socket.destroy(); // connection cut, no answer at all
+          res.writeHead(500, { "content-type": "application/json" });
+          return res.end(JSON.stringify({ error: "server_error" }));
+        }
         const live = fake.tokenLive && req.headers.authorization === `Bearer ${TOKEN}`;
         res.writeHead(live ? 200 : 401, { "content-type": "application/json" });
         return res.end(JSON.stringify(live ? { sub: "fake" } : { error: "invalid_token" }));
@@ -424,6 +434,38 @@ describe("scripts/m5-token.mjs (against a fake LinkedIn)", () => {
     expect(r.out()).toContain("revoke NOT CONFIRMED, revoke by hand: the revoke answered 500");
     expect(r.out()).toContain("Permitted services");
     noSecretIn(r);
+  });
+
+  // S-102 R3-test: "revoked" needs the check afterwards to be EXACTLY 401. The revoke really worked in these two
+  // (fake.tokenLive goes false), so only the unreadable check afterwards stands between us and a wrong "revoked".
+  it.each([
+    ["500", "the check afterwards answered 500"],
+    ["drop", "the check afterwards answered fetch failed"],
+  ] as const)("--cleanup R3: revoke 200, then the check afterwards fails (%s) -> NOT CONFIRMED, hand route, exit 2, file deleted", async (mode, said) => {
+    await (await connect()).r.exit;
+    fake.afterRevoke = mode;
+    const r = run(["--cleanup"], env);
+    expect(await r.exit).toBe(2);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(r.out()).toContain("revoke NOT CONFIRMED, revoke by hand: the revoke answered 200 and " + said);
+    expect(r.out()).not.toMatch(/revoked at LinkedIn/);
+    expect(r.out()).not.toContain("TypeError"); // a dropped connection reads "fetch failed" (S-102 N8)
+    expect(r.out()).toContain("Permitted services"); // the by-hand route
+    expect(fake.seen.filter((s) => s.url === "/v2/userinfo" || s.url === "/oauth/v2/revoke").map((s) => s.url))
+      .toEqual(["/v2/userinfo", "/oauth/v2/revoke", "/v2/userinfo"]);
+    noSecretIn(r);
+  });
+
+  it("--cleanup R3: revoke answers 400 but the token is refused afterwards (401) -> still NOT CONFIRMED (a non-2xx revoke is never 'revoked')", async () => {
+    await (await connect()).r.exit;
+    fake.revokeStatus = 400;
+    fake.diesAnyway = true;
+    const r = run(["--cleanup"], env);
+    expect(await r.exit).toBe(2);
+    expect(r.out()).toContain("revoke NOT CONFIRMED, revoke by hand: the revoke answered 400 and the check afterwards answered 401");
+    expect(r.out()).not.toMatch(/revoked at LinkedIn/);
+    expect(r.out()).toContain("Permitted services");
+    expect(fs.existsSync(file)).toBe(false);
   });
 
   it("--cleanup with a file it cannot read says so (not 'no token'), deletes it, exits 2, prints the hand route", async () => {
