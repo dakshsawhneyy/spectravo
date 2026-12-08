@@ -20,3 +20,22 @@
 
 # spectravo-database-url-password in .env.example: the old public default database password (change-me) in the example file; removed from the file in S2b, the history entry stays and is not a secret
 3cc5701fe9fb908c82d648e599a92a17f66c2528:.env.example:spectravo-database-url-password:10
+
+# The next 5 lines are the same reviewed fakes as above, seen a second time on the merge commit 26d9052 ("Merge M3").
+# Since the CI scan reads merge commits too (--log-opts "-m", S-092 R2), a merge shows the files it brings in as added.
+# I looked at each one at 26d9052: src/lib/alerts.test.ts is identical to the file reviewed at 06d108e (git diff is empty), and the README
+# line is the same text as the one reviewed at 2152ffb (only its line number moved, 55 -> 62).
+# spectravo-ntfy-topic in README.md (merge 26d9052): documentation placeholder topic ("my-hard-to-guess-..."), not a real topic
+26d9052acca6eb7bf089240911ba0d58f7485e5e:README.md:spectravo-ntfy-topic:62
+
+# generic-api-key in src/lib/alerts.test.ts (merge 26d9052): unit-test fixture: a made-up alert config / a truncated fake JWT / an invented secret string, used to prove alerts never print them
+26d9052acca6eb7bf089240911ba0d58f7485e5e:src/lib/alerts.test.ts:generic-api-key:117
+
+# spectravo-ntfy-topic in src/lib/alerts.test.ts (merge 26d9052): unit-test fixture: a made-up alert config, used to prove alerts never print it
+26d9052acca6eb7bf089240911ba0d58f7485e5e:src/lib/alerts.test.ts:spectravo-ntfy-topic:47
+
+# spectravo-jwt in src/lib/alerts.test.ts (merge 26d9052): unit-test fixture: a truncated fake JWT ("eyJhbG...dXJl", not a real token)
+26d9052acca6eb7bf089240911ba0d58f7485e5e:src/lib/alerts.test.ts:spectravo-jwt:114
+
+# jwt in src/lib/alerts.test.ts (merge 26d9052): unit-test fixture: a truncated fake JWT ("eyJhbG...dXJl", not a real token)
+26d9052acca6eb7bf089240911ba0d58f7485e5e:src/lib/alerts.test.ts:jwt:114

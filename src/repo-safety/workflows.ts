@@ -114,6 +114,13 @@ export function lintSecretScanWorkflow(name: string, text: string): string[] {
   if (!codeLines.some((l) => /GITLEAKS_BIN"? +git /.test(l) && l.includes("--ignore-gitleaks-allow"))) {
     add("the scan command does not pass --ignore-gitleaks-allow (an inline comment could switch the scan off)");
   }
+  // S-092 R2: git log shows no diff for merge commits unless asked, so the scan must pass -m (and keep --all --full-history).
+  const scanLine = codeLines.find((l) => /GITLEAKS_BIN"? +git /.test(l)) ?? "";
+  const logOpts = /--log-opts[= ]"([^"]*)"/.exec(scanLine)?.[1] ?? "";
+  for (const opt of ["--all", "--full-history", "-m"]) {
+    if (!logOpts.split(/\s+/).includes(opt)) add(`the scan command has no ${opt} in --log-opts (merge commits would not be scanned, or not every branch)`);
+  }
+  if (!runs.some((r) => r.includes("scan-lockfile.mjs"))) add("has no lockfile scan step (gitleaks skips package-lock.json by name, scripts/scan-lockfile.mjs does not)");
   if (!runs.some((r) => /GITLEAKS_SHA256/.test(r) && /sha256sum -c/.test(r))) add("the scanner download is not checksum-verified");
   return problems;
 }

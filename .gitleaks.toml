@@ -22,9 +22,11 @@ useDefault = true
 
 [[rules]]
 id = "spectravo-encryption-key"
-description = "ENCRYPTION_KEY (or a retired ENCRYPTION_KEY_V<n>) with a real-looking 32-byte base64 value"
-# openssl rand -base64 32 and `npm run gen-key` both give 43 characters + one "=".
-regex = '''(?i)\bENCRYPTION_KEY(?:_V\d+)?["']?[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/]{43}=)'''
+description = "ENCRYPTION_KEY (or a retired ENCRYPTION_KEY_V<n>) with a real-looking 32-byte value (base64 or base64url, padded or not)"
+# openssl rand -base64 32 and `npm run gen-key` give 43 characters + one "=". The app also accepts the value without the "=" and
+# in the URL-safe alphabet (- and _ instead of + and /): Buffer.from(value, "base64") in src/lib/crypto.ts reads all of them.
+# So the rule must too (S-092 R5): 43 characters of either alphabet, "=" optional.
+regex = '''(?i)\bENCRYPTION_KEY(?:_V\d+)?["']?[ \t]*[:=][ \t]*["']?([A-Za-z0-9+/_-]{43}=?)'''
 secretGroup = 1
 keywords = ["encryption_key"]
 
@@ -72,6 +74,31 @@ secretGroup = 1
 keywords = ["ntfy_topic"]
 
 [[rules]]
+id = "spectravo-ntfy-url"
+description = "A ntfy topic inside a URL (https://ntfy.sh/<topic>, a self-hosted ntfy, NTFY_URL=...): the topic is the only secret"
+# NTFY_TOPIC= is covered above; the topic also lives in URLs. 12+ characters, so "docs", "v1" and "your-topic" are not topics.
+regex = '''(?i)\bntfy\.[A-Za-z0-9.-]+/([A-Za-z0-9_-]{12,})'''
+secretGroup = 1
+keywords = ["ntfy."]
+
+[[rules]]
+id = "spectravo-bluesky-app-password"
+description = "A Bluesky app password (xxxx-xxxx-xxxx-xxxx, base32 letters and digits 2-7) next to the word password (M2 stores it)"
+# The credential M2 stores today. gitleaks' own generic rule only fires on it by chance (it needs enough entropy: 22 to 25 of 30
+# random values in the S-092 trials), so there is a rule for the exact shape (S-092 R5).
+regex = '''(?i)\b[a-z_]*password["']?[ \t]*[:=][ \t]*["']?([a-z2-7]{4}(?:-[a-z2-7]{4}){3})\b'''
+secretGroup = 1
+keywords = ["password"]
+
+  [[rules.allowlists]]
+  description = "Obvious placeholders that appear in docs and in the fake Bluesky server of the tests (not a real app password)"
+  regexTarget = "secret"
+  regexes = [
+    '''^x{4}(-x{4}){3}$''',          # xxxx-xxxx-xxxx-xxxx
+    '''^aaaa-bbbb-cccc-dddd$''',     # the fake server in src/test-support/fake-bluesky.ts
+  ]
+
+[[rules]]
 id = "spectravo-client-secret-assignment"
 description = "A platform app Client Secret assigned in code or config (X, LinkedIn): section 17.1 T17"
 regex = '''(?i)\bclient[_-]?secret["']?[ \t]*[:=][ \t]*["']([A-Za-z0-9_\-./+=]{20,})["']'''
@@ -79,12 +106,18 @@ secretGroup = 1
 keywords = ["client_secret", "client-secret", "clientsecret"]
 
 # ---------------------------------------------------------------------------------------------------------
-# Global allowlist: only what a human has reasoned about. (Empty on purpose when nothing is needed.)
+# Global allowlist: NONE, on purpose.
 # ---------------------------------------------------------------------------------------------------------
-
-[[allowlists]]
-description = "Package-lock integrity hashes and the committed image manifest are hashes, not secrets"
-paths = [
-  '''^package-lock\.json$''',
-  '''^docs/image-manifest\.json$''',
-]
+#
+# This used to allow two whole files (package-lock.json and docs/image-manifest.json) because they are full of hashes. A whole-file
+# allowlist hides EVERYTHING in the file, and both files take text from people: a registry token can end up in a lockfile's
+# `resolved` URL, and the manifest has a free-text sign-off field (S-092 R3; the canary self-test plants a secret in each file).
+# Both files scan clean without any allowlist (the canary checks the real files, the history scan covers every earlier version), so
+# no entry is needed. If a lockfile or the manifest ever gets a false positive: allow the SHAPE, never the file, e.g.
+#
+#   [[allowlists]]
+#   description = "npm integrity hashes are hashes, not secrets"
+#   regexTarget = "secret"
+#   regexes = ['''^sha512-[A-Za-z0-9+/]{86}==$''']
+#
+# (or `condition = "AND"` of a path and a regex), and add a canary for it in scripts/secret-scan-canary.mjs.

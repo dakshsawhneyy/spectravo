@@ -23,6 +23,15 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const gitleaks = process.env.GITLEAKS_BIN || "gitleaks";
 const config = path.join(repoRoot, ".gitleaks.toml");
 
+// The history scan in CI reads its log options from .github/workflows/secret-scan.yml, and so does this self-test: the canaries are scanned
+// exactly the way CI scans (including "-m", which makes gitleaks read the content of merge commits: S-092 R2).
+const workflowText = readFileSync(path.join(repoRoot, ".github", "workflows", "secret-scan.yml"), "utf8");
+const LOG_OPTS = /^\s*"\$GITLEAKS_BIN" git .*--log-opts="([^"]*)"/m.exec(workflowText)?.[1] ?? "";
+if (!LOG_OPTS.split(/\s+/).includes("-m")) {
+  console.error("FAIL  secret-scan.yml has no --log-opts with -m on the scan command (merge commits would not be scanned)");
+  process.exit(1);
+}
+
 // ---- fake secrets, one per rule -------------------------------------------------------------------------
 const alnum = (n) => {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -35,20 +44,48 @@ const alnum = (n) => {
 };
 const digits = (n) => Array.from(randomBytes(n), (b) => b % 10).join("");
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
+/** n random characters from [a-z2-7], the alphabet of a Bluesky app password. */
+const base32 = (n) => Array.from(randomBytes(n), (b) => "abcdefghijklmnopqrstuvwxyz234567"[b % 32]).join("");
+const blueskyPassword = () => [base32(4), base32(4), base32(4), base32(4)].join("-");
+/** 32 random bytes as the app accepts them (Buffer.from(v, "base64")): padded, unpadded, or URL-safe with - and _ forced in. */
+const keyPadded = () => randomBytes(32).toString("base64");
+const keyUnpadded = () => keyPadded().replace(/=+$/, "");
+const keyUrlSafe = () => {
+  const c = alnum(43).split("");
+  c[7] = "-";
+  c[20] = "_";
+  return c.join("");
+};
+const githubPat = () => `${"ghp"}_${alnum(36)}`;
 
 /** rule id -> a line of text that a human would recognise as that kind of secret. */
 function canaries() {
   return {
-    "spectravo-encryption-key": `ENCRYPTION_KEY=${randomBytes(32).toString("base64")}`,
+    "spectravo-encryption-key": `ENCRYPTION_KEY=${keyPadded()}`,
     "spectravo-bearer-token": `Authorization: Bearer ${b64url(randomBytes(30))}`,
     "spectravo-jwt": `token = ${b64url('{"alg":"none"}')}.${b64url(`{"sub":"${alnum(12)}"}`)}.${b64url(randomBytes(24))}`,
     "spectravo-database-url-password": `DATABASE_URL=postgres://${"app"}:${alnum(20)}@db.example.com:5432/app`,
     "spectravo-discord-webhook": `url = https://discord.com/api/${"webhooks"}/${digits(18)}/${alnum(68)}`,
     "spectravo-ntfy-topic": `NTFY_TOPIC=${alnum(20)}`,
+    "spectravo-ntfy-url": `NTFY_URL=https://ntfy.sh/${alnum(16)}`,
+    "spectravo-bluesky-app-password": `BLUESKY_APP_PASSWORD=${blueskyPassword()}`,
     "spectravo-client-secret-assignment": `client_secret: "${alnum(36)}"`,
     // A default gitleaks rule: proves `useDefault = true` still works.
-    "github-pat": `GH_TOKEN=${"ghp"}_${alnum(36)}`,
+    "github-pat": `GH_TOKEN=${githubPat()}`,
   };
+}
+
+/** More shapes of the same rules (S-092 R5): { name, rule, file, line }. Each must be caught by the NAMED custom rule, not by luck. */
+function shapeCanaries() {
+  return [
+    { name: "encryption key without the = padding", rule: "spectravo-encryption-key", file: "notes.txt", line: `ENCRYPTION_KEY=${keyUnpadded()}` },
+    { name: "encryption key in base64url (- and _)", rule: "spectravo-encryption-key", file: "notes.txt", line: `ENCRYPTION_KEY=${keyUrlSafe()}` },
+    { name: "retired encryption key ENCRYPTION_KEY_V2, quoted", rule: "spectravo-encryption-key", file: "notes.txt", line: `ENCRYPTION_KEY_V2: "${keyUnpadded()}"` },
+    { name: "bluesky app password in a fixture object", rule: "spectravo-bluesky-app-password", file: "notes.txt", line: `const account = { password: "${blueskyPassword()}" };` },
+    // R3: the old config allowed docs/image-manifest.json by PATH, so anything inside it was invisible. (package-lock.json is a
+    // different story, see below: gitleaks itself skips that file name.)
+    { name: "github token inside docs/image-manifest.json signoff (no path allowlist)", rule: "github-pat", file: "docs/image-manifest.json", line: `{ "images": { "a.png": { "sha256": "${randomBytes(32).toString("hex")}", "signoff": "${githubPat()}" } } }` },
+  ];
 }
 
 // ---- helpers --------------------------------------------------------------------------------------------
@@ -79,7 +116,7 @@ function tempRepo() {
 /** Scan a repo's whole history the way CI does. Returns { status, ruleIds } (never the secrets). */
 function scanHistory(dir) {
   const report = path.join(dir, "..", `${path.basename(dir)}-report.json`);
-  const r = run(gitleaks, ["git", dir, "--config", config, "--redact", "--no-banner", "--ignore-gitleaks-allow", "-f", "json", "-r", report]);
+  const r = run(gitleaks, ["git", dir, "--config", config, "--redact", "--no-banner", "--ignore-gitleaks-allow", `--log-opts=${LOG_OPTS}`, "-f", "json", "-r", report]);
   let ruleIds = [];
   try {
     ruleIds = JSON.parse(readFileSync(report, "utf8")).map((f) => f.RuleID);
@@ -101,14 +138,89 @@ console.log(`scanner: gitleaks ${version.stdout.trim()}   config: .gitleaks.toml
 const cleanups = [];
 try {
   // ---- 1. each rule fires on its canary ----------------------------------------------------------------
-  for (const [ruleId, line] of Object.entries(canaries())) {
+  const oneFile = (file, line, name, rule) => {
     const dir = tempRepo();
     cleanups.push(dir);
-    writeFileSync(path.join(dir, "notes.txt"), `${line}\n`);
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), `${line}\n`);
     git(dir, "add", ".");
     git(dir, "commit", "-q", "-m", "add file");
     const { status, ruleIds } = scanHistory(dir);
-    check(`canary fires: ${ruleId}`, status === 1 && ruleIds.includes(ruleId), `exit ${status}, rules hit: ${[...new Set(ruleIds)].join(",") || "none"}`);
+    check(name, status === 1 && ruleIds.includes(rule), `exit ${status}, rules hit: ${[...new Set(ruleIds)].join(",") || "none"}`);
+  };
+  for (const [ruleId, line] of Object.entries(canaries())) oneFile("notes.txt", line, `canary fires: ${ruleId}`, ruleId);
+  for (const c of shapeCanaries()) oneFile(c.file, c.line, `canary fires: ${c.name} (${c.rule})`, c.rule);
+
+  // ---- 1b. a secret that exists ONLY in a merge commit (S-092 R2) ----------------------------------------
+  // `git log` shows no diff for a merge unless asked, so without "-m" in --log-opts both of these get through.
+  for (const kind of ["conflict-resolution", "file-added-during-merge"]) {
+    const dir = tempRepo();
+    cleanups.push(dir);
+    const secret = keyPadded();
+    const write = (f, text) => writeFileSync(path.join(dir, f), text);
+    write("a.txt", "base\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "base");
+    git(dir, "checkout", "-q", "-b", "side");
+    write(kind === "conflict-resolution" ? "a.txt" : "b.txt", "side\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "side");
+    git(dir, "checkout", "-q", "main");
+    write(kind === "conflict-resolution" ? "a.txt" : "c.txt", "main\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "main");
+    // a conflict makes `git merge` exit 1 on purpose (we resolve it by hand next), so this call must not throw
+    run("git", ["-c", "user.name=canary", "-c", "user.email=canary@example.com", "-c", "commit.gpgsign=false", "merge", "-q", "--no-commit", "--no-ff", "side"], { cwd: dir });
+    write(kind === "conflict-resolution" ? "a.txt" : "d.txt", `resolved\nENCRYPTION_KEY=${secret}\n`);
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "merge");
+    const heads = git(dir, "rev-list", "--merges", "--count", "HEAD").trim();
+    const outside = git(dir, "log", "--all", "--no-merges", "-p").includes(secret);
+    check(`evil merge (${kind}): the secret is in the merge commit and in no other commit`, heads === "1" && !outside, `merge commits: ${heads}, secret in a non-merge commit: ${outside}`);
+    const { status, ruleIds } = scanHistory(dir);
+    check(`evil merge (${kind}): the CI scan finds it`, status === 1 && ruleIds.includes("spectravo-encryption-key"), `exit ${status}, rules hit: ${[...new Set(ruleIds)].join(",") || "none"}, log-opts: ${LOG_OPTS}`);
+  }
+
+  // ---- 1c. package-lock.json (S-092 R3) --------------------------------------------------------------------
+  // gitleaks' built-in config skips the file NAME package-lock.json, so `gitleaks git` cannot see inside it (the Skeptic's finding
+  // blamed our own allowlist; removing it was not enough). scripts/scan-lockfile.mjs, which CI runs next to the history scan, scans
+  // every committed version of the file under another name. Prove that it finds a secret in an old version, and that the real one is clean.
+  {
+    const lockScan = (dir) => run(process.execPath, [path.join(repoRoot, "scripts", "scan-lockfile.mjs")], { cwd: dir, env: { ...process.env, GITLEAKS_BIN: gitleaks } });
+    const lockKey = keyPadded();
+    const secretLine = `{ "note": "x", "ENCRYPTION_KEY": "${lockKey}" }`;
+
+    const dir = tempRepo();
+    cleanups.push(dir);
+    writeFileSync(path.join(dir, "package-lock.json"), `${secretLine}\n`);
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "lockfile with a secret");
+    writeFileSync(path.join(dir, "package-lock.json"), "{}\n");
+    git(dir, "commit", "-q", "-am", "lockfile cleaned again");
+    // Information only: this is gitleaks' behaviour, not ours, so a change on their side must not turn CI red by itself.
+    console.log(`NOTE  the history scan alone ${scanHistory(dir).status === 0 ? "does NOT see" : "now DOES see"} a secret inside package-lock.json (gitleaks skips that file name by default)`);
+    const viaScript = lockScan(dir);
+    check("package-lock.json: scan-lockfile.mjs finds a secret in an OLD version of it, without printing it", viaScript.status === 1 && !(viaScript.stdout + viaScript.stderr).includes(lockKey), `exit ${viaScript.status}`);
+
+    const clean = tempRepo();
+    cleanups.push(clean);
+    copyFileSync(path.join(repoRoot, "package-lock.json"), path.join(clean, "package-lock.json"));
+    git(clean, "add", ".");
+    git(clean, "commit", "-q", "-m", "the real lockfile");
+    const real = lockScan(clean);
+    check("package-lock.json: the real lockfile is clean", real.status === 0, `exit ${real.status} ${real.stdout.trim().split("\n").pop()}`);
+  }
+
+  // ---- 1d. the real image manifest scans clean WITHOUT any path allowlist (S-092 R3) --------------------------
+  {
+    const dir = tempRepo();
+    cleanups.push(dir);
+    mkdirSync(path.join(dir, "docs"));
+    copyFileSync(path.join(repoRoot, "docs", "image-manifest.json"), path.join(dir, "docs", "image-manifest.json"));
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "the real manifest");
+    const { status, ruleIds } = scanHistory(dir);
+    check("the real docs/image-manifest.json is clean (no allowlist needed)", status === 0 && ruleIds.length === 0, `exit ${status}, rules hit: ${ruleIds.join(",") || "none"}`);
   }
 
   // ---- 2. added in one commit, removed in the next: the history still shows it ---------------------------
@@ -145,6 +257,10 @@ try {
       "DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:?run sh install.sh}@postgres:5432/spectravo",
       "ENCRYPTION_KEY=",
       "NTFY_TOPIC=",
+      "NTFY_URL=https://ntfy.sh/your-topic",
+      "BLUESKY_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx",
+      "const appPassword = \"aaaa-bbbb-cccc-dddd\";",
+      "Advisory GHSA-xxxx-xxxx-xxxx is not a password.",
       "Authorization: Bearer ${token}",
     ];
     writeFileSync(path.join(dir, "notes.txt"), `${placeholders.join("\n")}\n`);

@@ -86,8 +86,16 @@ describe("62a the secret-scan workflow rules (break-it)", () => {
     expect(lintSecretScanWorkflow("x.yml", scan.replace("fetch-depth: 0\n", "fetch-depth: 1\n")).join("\n")).toMatch(/fetch-depth: 0/);
     expect(lintSecretScanWorkflow("x.yml", scan.replace("node scripts/secret-scan-canary.mjs", "echo skipped")).join("\n")).toMatch(/canary/);
     expect(lintSecretScanWorkflow("x.yml", scan.replace(/ {2}schedule:\n.*\n/, "")).join("\n")).toMatch(/weekly schedule/);
-    expect(lintSecretScanWorkflow("x.yml", scan.replace("--ignore-gitleaks-allow -v", "-v")).join("\n")).toMatch(/ignore-gitleaks-allow/);
+    expect(lintSecretScanWorkflow("x.yml", scan.replace(" --ignore-gitleaks-allow --log-opts", " --log-opts")).join("\n")).toMatch(/ignore-gitleaks-allow/);
     expect(lintSecretScanWorkflow("x.yml", scan.replace("sha256sum -c -", "true")).join("\n")).toMatch(/checksum/);
+    expect(lintSecretScanWorkflow("x.yml", scan.replace("node scripts/scan-lockfile.mjs", "echo skipped")).join("\n")).toMatch(/lockfile scan/);
+  });
+
+  it("fails if the scan stops reading merge commits (S-092 R2: no -m) or stops reading every branch", () => {
+    expect(scan).toContain('--log-opts="--all --full-history -m"');
+    expect(lintSecretScanWorkflow("x.yml", scan.replace(' --log-opts="--all --full-history -m"', "")).join("\n")).toMatch(/no -m in --log-opts/);
+    expect(lintSecretScanWorkflow("x.yml", scan.replace('--log-opts="--all --full-history -m"', '--log-opts="--all --full-history --cc"')).join("\n")).toMatch(/no -m in --log-opts/);
+    expect(lintSecretScanWorkflow("x.yml", scan.replace('--log-opts="--all --full-history -m"', '--log-opts="--full-history -m"')).join("\n")).toMatch(/no --all in --log-opts/);
   });
 });
 
