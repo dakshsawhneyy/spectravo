@@ -25,6 +25,9 @@
 .sv .c3-hero h1 { font-size: 32px; line-height: 1.1; }
 /* the post buddy hangs over the bottom of the hero at the right end of the writing card: the line under the title stops 12 px short of it,
    whatever the width (the left card is 1.05 / 2.05 of the row; 168 = buddy 104 + its 18 right margin + 16 air + 30 hero padding) */
+.sv .c3-lede { display: grid; }
+.sv .c3-lede > span { grid-area: 1 / 1; }
+.sv .c3-lede > .c3-ghost { visibility: hidden; }
 .sv .c3-hero p { margin-top: 4px; max-width: min(340px, calc((100% + 42px) * .5122 - 168px)); color: #e3f2e9; }
 
 /* ---------- how this works (first use; the strip is the app's, kept) ---------- */
@@ -55,6 +58,9 @@
 .sv .c3-cnt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--muted); font-size: 13px; }
 .sv .c3-cnt > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sv .c3-cnt > span:first-child { flex: none; white-space: nowrap; }
+/* S-116 N1: under 500 px the hint under the box wraps to 2 lines in one state (ON: "Your main text. Each platform starts from it.") and 1 in the other:
+   the row always has room for 2 lines there, so the switch never moves under the thumb when it is flipped */
+@media (max-width: 499px) { .sv .c3-main .c3-cnt { min-height: calc(2 * 1.5 * 13px); align-items: flex-start; } }
 .sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .sv .c3-saved i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
 
@@ -144,7 +150,7 @@
 .sv .c3-ed textarea { min-height: 110px; }
 .sv .c3-mock { margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .sv .c3-mock .who { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 6px; }
-.sv .c3-av { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 12px; }
+.sv .c3-av { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 800; font-size: 12px; }
 .sv .c3-mock p { margin: 0; white-space: pre-wrap; word-break: break-word; }
 .sv .c3-mock .cut { border-radius: 3px; background: var(--c3-bad-soft); }
 .sv .c3-notes { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }

@@ -264,3 +264,33 @@ describe("S-116 F1: keyboard focus rings are solid and at least 3:1", () => {
     });
   }
 });
+
+// S-116 nits N1 + N3 (Skeptic S-115). N1 was also MEASURED in a real browser, 63 widths 320-1440, both states: work/builder/s116/n1-sweep-after.json
+describe("S-116 N1: flipping the switch never moves the page under the thumb", () => {
+  it("the line under the title is drawn with BOTH states' words in one grid cell (the other one invisible and aria-hidden), so its box is the taller of the two", () => {
+    expect(flat).toMatch(/<p id="heroSub" className="c3-lede"><span>\{view\.words\.lede\}<\/span><span className="c3-ghost" aria-hidden="true">\{TOGGLE_WORDS\[on \? "off" : "on"\]\.lede\}<\/span><\/p>/);
+    expect(css).toMatch(/\.sv \.c3-lede \{ display: grid; \}/);
+    expect(css).toMatch(/\.sv \.c3-lede > span \{ grid-area: 1 \/ 1; \}/);
+    expect(css).toMatch(/\.sv \.c3-lede > \.c3-ghost \{ visibility: hidden; \}/);
+  });
+  it("under 500 px the counter row under the main box always has room for two lines (the ON hint wraps there)", () => {
+    expect(css).toMatch(/@media \(max-width: 499px\) \{ \.sv \.c3-main \.c3-cnt \{ min-height: calc\(2 \* 1\.5 \* 13px\); align-items: flex-start; \} \}/);
+  });
+});
+
+describe("S-116 N3: the avatar initials are readable in both themes", () => {
+  it("the initials use --accent-text (not --accent) on the soft green, and both themes measure at least 4.5:1", () => {
+    expect(css).toMatch(/\.sv \.c3-av \{[^}]*background: var\(--accent-soft\); color: var\(--accent-text\);/);
+    const block = (sel: string) => { const i = svCss.indexOf(sel); return svCss.slice(svCss.indexOf("{", i) + 1, svCss.indexOf("}", i)); };
+    const tok = (b: string, n: string) => new RegExp("--" + n + ":\\s*(#[0-9a-fA-F]{6})").exec(b)![1];
+    const L = (hex: string) => { const f = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; const n = (i: number) => parseInt(hex.slice(1 + i, 3 + i), 16); return 0.2126 * f(n(0)) + 0.7152 * f(n(2)) + 0.0722 * f(n(4)); };
+    const ratio = (a: string, b: string) => (Math.max(L(a), L(b)) + 0.05) / (Math.min(L(a), L(b)) + 0.05);
+    for (const sel of [".sv {", '.sv[data-theme="dark"] {']) {
+      const b = block(sel);
+      expect(ratio(tok(b, "accent-text"), tok(b, "accent-soft")), sel).toBeGreaterThanOrEqual(4.5);
+    }
+    // and the old colour really was the problem in the dark theme (the Skeptic's 3.09)
+    const d = block('.sv[data-theme="dark"] {');
+    expect(ratio(tok(d, "accent"), tok(d, "accent-soft"))).toBeLessThan(4.5);
+  });
+});

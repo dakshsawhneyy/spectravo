@@ -628,7 +628,9 @@ export function Composer({ init }: { init: ComposerInit }) {
     <div className="c3" id="composer">
       <section className="c3-hero" aria-labelledby="h1">
         <h1 id="h1">Write once. Say it everywhere.</h1>
-        <p id="heroSub">{view.words.lede}</p>
+        {/* S-116 N1: the line is drawn twice in one grid cell, the other state's words invisible and hidden from readers: the box is always as
+            tall as the longer of the two, so flipping the switch never makes the page below it jump (the two lines wrap differently) */}
+        <p id="heroSub" className="c3-lede"><span>{view.words.lede}</span><span className="c3-ghost" aria-hidden="true">{TOGGLE_WORDS[on ? "off" : "on"].lede}</span></p>
       </section>
 
       {howTo ? (

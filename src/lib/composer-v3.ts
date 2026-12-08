@@ -36,7 +36,10 @@ export function goesTo(m: ComposerModel, conns: Conns, on: boolean): GoesTo {
   const draft = PLATFORM_IDS.filter((p) => isDraftTab(m.tabs[p]));
   const go = draft.filter((p) => m.tabs[p].included && isLive(m, conns, p));
   const stale = draft.filter((p) => m.tabs[p].included && m.tabs[p].connected && !isLive(m, conns, p));
-  const copy = draft.filter((p) => m.tabs[p].included && !m.tabs[p].connected);
+  // copy-only = cannot be posted to yet (nobody can connect it). A platform that CAN be connected but is not (Bluesky) is not "copy-only":
+  // it is sendable once connected (S-116 N2).
+  const copy = draft.filter((p) => m.tabs[p].included && !m.tabs[p].connected && !CONNECTABLE_NOW[p]);
+  const toConnect = draft.filter((p) => !m.tabs[p].connected && CONNECTABLE_NOW[p]);
   const skipped = draft.filter((p) => !m.tabs[p].included);
   const out = departed(m);
 
@@ -46,7 +49,13 @@ export function goesTo(m: ComposerModel, conns: Conns, on: boolean): GoesTo {
       ? "Already scheduled"
       : "Nothing will be sent";
   const bits: string[] = [];
-  if (!go.length && !stale.length && !out.length) bits.push("Switch on a connected platform or connect one.");
+  if (!go.length && !stale.length && !out.length) {
+    const wants = toConnect.filter((p) => m.tabs[p].included);
+    const connectedButOff = draft.some((p) => m.tabs[p].connected && !m.tabs[p].included);
+    if (wants.length) bits.push(`Connect ${nameList(wants)} to send.`);
+    else if (toConnect.length && !connectedButOff) bits.push(`Connect ${nameList(toConnect)} and switch ${toConnect.length > 1 ? "them" : "it"} on to send.`);
+    else bits.push("Switch on a connected platform or connect one.");
+  }
   if (stale.length) bits.push(`Reconnect ${nameList(stale)} first: the saved login stopped working.`);
   if (copy.length) bits.push(`${copy.map(platformName).join(", ")} ${copy.length > 1 ? "are" : "is"} copy-only for now.`);
   if (skipped.length) bits.push(`Not sending: ${skipped.map(platformName).join(", ")}.`);

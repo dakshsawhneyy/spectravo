@@ -27,8 +27,17 @@ describe("the bottom bar says exactly what will happen, from the real data", () 
   it("nothing connected: nothing will be sent, and it says what to do; every platform is copy-only", () => {
     expect(goesTo(fresh(NONE), NONE, false)).toEqual({
       title: "Nothing will be sent",
-      sub: "Switch on a connected platform or connect one. Bluesky, X, LinkedIn, Threads are copy-only for now.",
+      sub: "Connect Bluesky to send. X, LinkedIn, Threads are copy-only for now.",
     });
+  });
+
+  it("S-116 N2: with nothing connected the bar never says 'switch on a connected platform' (impossible) and never calls Bluesky copy-only (it is sendable once connected)", () => {
+    const sub = goesTo(fresh(NONE), NONE, false).sub;
+    expect(sub).not.toMatch(/connected platform/);
+    expect(sub).not.toMatch(/Bluesky[^.]*copy-only/);
+    expect(sub).toMatch(/^Connect Bluesky to send\./);
+    // Bluesky not connected AND switched off: connect it, and switch it on
+    expect(bar(toggleIncluded(fresh(NONE), "bluesky"), NONE)).toBe("Nothing will be sent. Connect Bluesky and switch it on to send. X, LinkedIn, Threads are copy-only for now. Not sending: Bluesky.");
   });
 
   it("Bluesky connected: 'Goes to: Bluesky.' and the other three are copy-only (the mockup's sentence)", () => {
