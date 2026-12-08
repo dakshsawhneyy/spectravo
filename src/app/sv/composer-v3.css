@@ -50,7 +50,7 @@
 .sv .c3-main { position: relative; padding-top: 6px; }
 .sv .c3 textarea { display: block; width: 100%; min-height: 150px; padding: 13px 14px; border: 0; border-radius: 14px; background: var(--surface); color: var(--fg);
   box-shadow: inset 0 0 0 1px var(--line-strong); font: inherit; line-height: 1.5; resize: vertical; }
-.sv .c3 textarea:focus-visible { outline: 3px solid color-mix(in oklab, var(--accent) 40%, transparent); outline-offset: 2px; }
+.sv .c3 textarea:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .sv .c3 textarea[readonly] { color: var(--muted); }
 .sv .c3-cnt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--muted); font-size: 13px; }
 .sv .c3-cnt > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -66,7 +66,7 @@
 .sv .c3-track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: .25s; }
 .sv .c3-sw input:checked + .c3-track, .sv .c3-mini input:checked + .c3-track { background: var(--accent); }
 .sv .c3-sw input:checked + .c3-track::after { left: 25px; }
-.sv .c3-sw input:focus-visible + .c3-track, .sv .c3-mini input:focus-visible + .c3-track { outline: 3px solid color-mix(in oklab, var(--accent) 40%, transparent); outline-offset: 3px; }
+.sv .c3-sw input:focus-visible + .c3-track, .sv .c3-mini input:focus-visible + .c3-track { outline: 2px solid var(--accent-text); outline-offset: 3px; }
 .sv .c3-sw b { display: block; font-size: 15.5px; }
 .sv .c3-sw small { display: block; color: var(--muted); font-size: 12.5px; }
 .sv .c3-sw[data-busy="true"] { cursor: progress; }
@@ -108,6 +108,7 @@
 .sv .c3-tile { min-width: 0; padding: 12px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .sv .c3-tile.over { background: linear-gradient(var(--surface), color-mix(in oklab, var(--c3-bad-soft) 45%, var(--surface))); box-shadow: 0 0 0 1px color-mix(in oklab, var(--c3-bad) 53%, transparent); }
 .sv .c3-tile.off { background: var(--inset); }
+.sv .c3-tile:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 16px; } /* a tile takes the cursor after "Send to <platform>" (the button it was on is gone) */
 .sv .c3-tile.off .c3-ex { color: var(--muted); }
 .sv .c3-th { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
 .sv .c3-th h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
@@ -129,7 +130,7 @@
 .sv .c3-pick b { white-space: nowrap; }
 .sv .c3-pick::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
 .sv .c3-pick:focus-visible { outline: none; }
-.sv .c3-pick:focus-visible::after { outline: 3px solid color-mix(in oklab, var(--accent) 40%, transparent); outline-offset: 2px; }
+.sv .c3-pick:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .sv .c3-chips { position: relative; display: flex; flex: 1 1 0; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; pointer-events: none; }
 .sv .c3-chips a { pointer-events: auto; position: relative; z-index: 1; }
 .sv .c3-mini { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; }

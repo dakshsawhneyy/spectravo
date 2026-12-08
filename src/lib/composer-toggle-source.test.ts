@@ -117,7 +117,25 @@ describe("Trim it", () => {
 
   it("'Use the main text again' and the send switches go through the model", () => {
     expect(flat).toMatch(/onUseMain=\{\(p\) => update\(relink\(model, p\)\)\}/);
-    expect(flat).toMatch(/onSend=\{\(p\) => update\(toggleIncluded\(model, p\)\)\}/);
+  });
+
+  // S-116 F3 (Skeptic S-115 O3: the ON-list send switch wired to `() => undefined` survived all 213 tests). The views' own callbacks are
+  // proven by calling them in composer-v3-views.test.ts; these pin what composer.tsx hands to each view.
+  it("O3: ONE send function turns a platform on/off through the model, and BOTH views are handed a function that really calls it", () => {
+    expect(flat).toMatch(/const send = \(p: PlatformId\) => update\(toggleIncluded\(model, p\)\);/);
+    expect(composer.match(/\bonSend=/g)).toHaveLength(2); // the list and the tiles: no third, none missing
+    expect(flat).toMatch(/<EachView[^>]*\bonSend=\{send\}/); // the ON list: the plain send
+    expect(flat).toMatch(/<AllView[^>]*\bonSend=\{sendFromTile\}/); // the OFF tiles: send, then the cursor to the tile
+    expect(flat).not.toMatch(/onSend=\{\(\) =>/); // never a function that ignores which platform
+    expect(flat).not.toMatch(/onSend=\{(undefined|null|noop)\}/);
+  });
+
+  it("F2: pressing 'Send to <platform>' on a tile sends, THEN puts the cursor on that tile (the button it was on is gone: never the page body)", () => {
+    expect(flat).toMatch(/const sendFromTile = \(p: PlatformId\) => \{ send\(p\); setTileReq\(\(r\) => \(\{ p, n: \(r\?\.n \?\? 0\) \+ 1 \}\)\); \};/);
+    expect(flat).toMatch(/useEffect\(\(\) => \{ if \(!tileReq\) return; document\.getElementById\(`tile-\$\{tileReq\.p\}`\)\?\.focus\(\{ preventScroll: true \}\); \}, \[tileReq\]\);/);
+    // and the tile is something that can take the cursor: a stable id, tabIndex -1 (not a Tab stop), named by its heading
+    expect(views).toMatch(/id=\{`tile-\$\{t\.p\}`\} tabIndex=\{-1\} aria-labelledby=\{`tile-\$\{t\.p\}-h`\}/);
+    expect(views).toMatch(/<h3 id=\{`tile-\$\{t\.p\}-h`\}>/);
   });
 });
 
@@ -171,6 +189,78 @@ describe("S-108 N3: no 'place' on any screen string", () => {
         .split("\n")
         .filter((l) => /\bplaces?\b(?!-)/i.test(l));
       expect(bad).toEqual([]);
+    });
+  }
+});
+
+// S-116 F1 (Skeptic S-115: the keyboard ring was 'accent at 40% opacity' = 1.79:1 on white; WCAG 1.4.11 needs 3:1). Every focus ring on the
+// composer is now the app's solid ring colour (--accent-text), 2 px, and the colour itself is measured here against every background a
+// ring is drawn on, in both themes.
+describe("S-116 F1: keyboard focus rings are solid and at least 3:1", () => {
+  const rules = [...css.matchAll(/([^{}]*:focus-visible[^{}]*)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  it("there are focus-visible rules for the box, the switches, the platform rows and the tiles", () => {
+    const sels = rules.map((r) => r.sel).join(" | ");
+    expect(sels).toMatch(/textarea:focus-visible/);
+    expect(sels).toMatch(/\.c3-sw input:focus-visible \+ \.c3-track/);
+    expect(sels).toMatch(/\.c3-mini input:focus-visible \+ \.c3-track/);
+    expect(sels).toMatch(/\.c3-pick:focus-visible::after/);
+    expect(sels).toMatch(/\.c3-tile:focus-visible/);
+  });
+  it("every ring on the composer is a SOLID outline of 2 px or more in --accent-text (no colour-mix, no alpha, no transparent), unless it hands the ring to ::after", () => {
+    for (const r of rules) {
+      if (/outline:\s*none/.test(r.body)) {
+        // .c3-pick hands its ring to its ::after (which covers the whole row); that rule is checked in its own entry
+        expect(r.sel, r.sel).toMatch(/\.c3-pick:focus-visible$/);
+        continue;
+      }
+      expect(r.body, r.sel).toMatch(/outline:\s*(\d+)px solid var\(--accent-text\);/);
+      const px = Number(/outline:\s*(\d+)px/.exec(r.body)![1]);
+      expect(px, r.sel).toBeGreaterThanOrEqual(2);
+      expect(r.body, r.sel).not.toMatch(/color-mix|transparent|rgba|#[0-9a-f]{4}\b|#[0-9a-f]{8}\b|opacity/i);
+    }
+    expect(css).not.toMatch(/outline:[^;]*color-mix/);
+  });
+  it("nothing else on the screen removes a ring (outline none / 0 only on the one rule above)", () => {
+    const stripped = css.replace(/\.sv \.c3-pick:focus-visible \{ outline: none; \}/, "");
+    expect(stripped).not.toMatch(/outline:\s*(none|0)\b/);
+  });
+  it("the app-wide ring (links, buttons, chips, dialogs: everything not listed above) is the same solid colour", () => {
+    expect(svCss).toMatch(/\.sv :focus-visible \{ outline: 2px solid var\(--accent-text\);/);
+  });
+
+  // measured: WCAG 2 contrast of the ring colour against every background it is drawn on
+  const theme = (sel: string): Record<string, string> => {
+    const start = svCss.indexOf(sel);
+    const body = svCss.slice(svCss.indexOf("{", start) + 1, svCss.indexOf("}", start));
+    return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{3,8})\b/g)].map((m) => [m[1], m[2]]));
+  };
+  const lin = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const rgb = (hex: string): [number, number, number] => { const h = hex.replace("#", ""); const f = h.length === 3 ? h.split("").map((x) => x + x).join("") : h; return [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16)) as [number, number, number]; };
+  const L = (hex: string) => { const [r, g, b] = rgb(hex); return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b); };
+  const ratio = (a: string, b: string) => { const x = L(a), y = L(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (a: string, b: string, pa: number) => { const A = rgb(a), B = rgb(b); return "#" + A.map((v, i) => Math.round(v * pa + B[i] * (1 - pa)).toString(16).padStart(2, "0")).join(""); };
+
+  const light = theme(".sv {");
+  const dark = { ...light, ...theme('.sv[data-theme="dark"] {') };
+  it("the colour tokens were read (so the measurement below is not vacuous)", () => {
+    expect(light["accent-text"]).toBe("#1a6e49");
+    expect(dark["accent-text"]).toBe("#5fd39a");
+    expect(dark.surface).toBe("#141816");
+  });
+  for (const [name, t] of [["light", light], ["dark", dark]] as const) {
+    // what a ring is drawn next to: the card (surface), the tinted switch bar (subtle), a tile that is switched off (inset), the page (bg),
+    // the selected row (accent-soft over surface, 40 %), the dock (surface)
+    const grounds: Array<[string, string]> = [
+      ["card / dock (surface)", t.surface], ["switch bar (subtle)", t.subtle], ["tile switched off (inset)", t.inset], ["page (bg)", t.bg],
+      ["selected row", mix(t["accent-soft"], t.surface, 0.4)],
+    ];
+    for (const [label, bg] of grounds) {
+      it(`${name}: ring colour on ${label} is at least 3:1 (WCAG 1.4.11)`, () => {
+        expect(ratio(t["accent-text"], bg)).toBeGreaterThanOrEqual(3);
+      });
+    }
+    it(`${name}: the OLD ring (accent at 40 %) was below 3:1 on the card, which is what the Skeptic measured`, () => {
+      expect(ratio(mix(t.accent, t.surface, 0.4), t.surface)).toBeLessThan(3);
     });
   }
 });

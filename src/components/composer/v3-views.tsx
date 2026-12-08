@@ -72,9 +72,9 @@ function TileView({ t, conn, onTrim, onSend, onCopy }: { t: Tile; conn: Conn; on
   else if (t.needs) line = <>{t.needs}{copy}</>;
   else line = <>Fits ({fmtN(t.used)} / {fmtN(t.limit)}){copy}</>;
   return (
-    <article className={`c3-tile${t.over > 0 && t.state === "main" ? " over" : ""}${t.state === "off" ? " off" : ""}`} data-testid={`tile-${t.p}`} data-p={t.p} data-state={t.state}>
+    <article className={`c3-tile${t.over > 0 && t.state === "main" ? " over" : ""}${t.state === "off" ? " off" : ""}`} id={`tile-${t.p}`} tabIndex={-1} aria-labelledby={`tile-${t.p}-h`} data-testid={`tile-${t.p}`} data-p={t.p} data-state={t.state}>
       <div className="c3-th">
-        <h3><Mark p={t.p} />{t.name}</h3>
+        <h3 id={`tile-${t.p}-h`}><Mark p={t.p} />{t.name}</h3>
         <span className="c3-sp" />
         <ChipView chip={t.chip} {...conn} />
       </div>

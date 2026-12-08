@@ -263,3 +263,104 @@ describe("no pose twice, in any state of the right card", () => {
     }
   });
 });
+
+// ---- S-116 F3 / F2: what the controls DO when used ----------------------------------------------------------------------------------
+// No jsdom in this repo. The views are plain functions of their props (no hooks), so a test can call them, walk the element tree they
+// return and call the handlers they put on the buttons and switches: that proves "this control calls its callback with the right
+// platform" (Skeptic S-115 O3: the ON-list send switch could be wired to nothing and every test still passed).
+type El = { type: unknown; props: Record<string, unknown> };
+function find(node: unknown, pred: (e: El) => boolean): El[] {
+  const out: El[] = [];
+  const go = (n: unknown): void => {
+    if (Array.isArray(n)) return n.forEach(go);
+    if (!n || typeof n !== "object" || !("props" in n)) return;
+    const e = n as El;
+    if (pred(e)) out.push(e);
+    if (typeof e.type === "function") go((e.type as (p: unknown) => unknown)(e.props));
+    else go(e.props.children);
+  };
+  go(node);
+  return out;
+}
+const byTestId = (id: string) => (e: El) => e.props["data-testid"] === id;
+const textOf = (n: unknown): string => (Array.isArray(n) ? n.map(textOf).join("") : typeof n === "string" || typeof n === "number" ? String(n) : n && typeof n === "object" && "props" in n ? textOf((n as El).props.children) : "");
+
+describe("S-116 F3: the controls call their callbacks with the platform they belong to", () => {
+  const calls = () => ({ send: vi.fn(), pick: vi.fn(), trim: vi.fn(), copy: vi.fn(), useMain: vi.fn() });
+
+  it("O3: ON list: each platform's send switch calls onSend(that platform) when changed, and shows whether it is sending", () => {
+    const c = calls();
+    const m = toggleIncluded(asOn(fresh(BSKY)), "bluesky"); // Bluesky switched off, the rest on
+    const tree = h(EachView, { view: viewOf(m, BSKY, null), conn, who, editorValue: "", taRef: ref, onPick: c.pick, onSend: c.send, onEdit: noop, onUseMain: c.useMain, onCopy: c.copy });
+    for (const p of PLATFORM_IDS) {
+      const sw = find(tree, byTestId(`send-${p}`));
+      expect(sw, p).toHaveLength(1);
+      expect(sw[0].props.checked, p).toBe(p !== "bluesky");
+      expect(sw[0].props["aria-label"]).toMatch(/^Send to /);
+      (sw[0].props.onChange as (e: unknown) => void)({ target: { checked: false } });
+      expect(c.send).toHaveBeenLastCalledWith(p);
+    }
+    expect(c.send).toHaveBeenCalledTimes(4);
+    expect(c.pick).not.toHaveBeenCalled();
+  });
+
+  it("ON list: picking a row calls onPick(that platform), and nothing else", () => {
+    const c = calls();
+    const tree = h(EachView, { view: viewOf(asOn(fresh(BSKY)), BSKY, null), conn, who, editorValue: "", taRef: ref, onPick: c.pick, onSend: c.send, onEdit: noop, onUseMain: c.useMain, onCopy: c.copy });
+    for (const p of PLATFORM_IDS) {
+      const row = find(tree, byTestId(`row-${p}`))[0];
+      const btn = find(row, (e) => e.type === "button" && typeof e.props.onClick === "function")[0];
+      (btn.props.onClick as () => void)();
+      expect(c.pick).toHaveBeenLastCalledWith(p);
+    }
+    expect(c.send).not.toHaveBeenCalled();
+  });
+
+  it("F2/O3: OFF tile of a switched-off platform: its 'Send to <platform>' button calls onSend(that platform); the other tiles have no such button", () => {
+    const c = calls();
+    const m = toggleIncluded(fresh(BSKY, "hi"), "bluesky");
+    const tree = h(AllView, { view: viewOf(m, BSKY, null), conn, onTrim: c.trim, onSend: c.send, onCopy: c.copy });
+    const tile = find(tree, byTestId("tile-bluesky"))[0];
+    const btns = find(tile, (e) => e.type === "button");
+    const sendBtn = btns.find((b) => textOf(b.props.children) === "Send to Bluesky");
+    expect(sendBtn).toBeDefined();
+    (sendBtn!.props.onClick as () => void)();
+    expect(c.send).toHaveBeenCalledTimes(1);
+    expect(c.send).toHaveBeenCalledWith("bluesky");
+    for (const p of ["x", "linkedin", "threads"] as const) {
+      expect(find(find(tree, byTestId(`tile-${p}`))[0], (e) => e.type === "button").some((b) => /^Send to/.test(textOf(b.props.children))), p).toBe(false);
+    }
+  });
+
+  it("F2: every tile can take the cursor: stable id, tabIndex -1 (not an extra Tab stop), named by its own heading that exists once", () => {
+    const html = draw(fresh(BSKY, "hi"), BSKY);
+    const tree = h(AllView, { view: viewOf(fresh(BSKY, "hi"), BSKY, null), conn, onTrim: noop, onSend: noop, onCopy: noop });
+    for (const p of PLATFORM_IDS) {
+      const tile = find(tree, byTestId(`tile-${p}`))[0];
+      expect(tile.props.id, p).toBe(`tile-${p}`);
+      expect(tile.props.tabIndex, p).toBe(-1);
+      expect(tile.props["aria-labelledby"], p).toBe(`tile-${p}-h`);
+      expect(html.match(new RegExp(` id="tile-${p}-h"`, "g")), p).toHaveLength(1);
+      expect(html.match(new RegExp(` id="tile-${p}"`, "g")), p).toHaveLength(1);
+    }
+  });
+
+  it("OFF tile: 'Trim it' calls onTrim(that platform); the helper's button does too", () => {
+    const c = calls();
+    const v = viewOf(fresh(BSKY), BSKY, null);
+    const tile = find(h(AllView, { view: v, conn, onTrim: c.trim, onSend: c.send, onCopy: c.copy }), byTestId("trim-bluesky"))[0];
+    (tile.props.onClick as () => void)();
+    expect(c.trim).toHaveBeenLastCalledWith("bluesky");
+    const helper = find(h(TrimHelper, { view: v, onTrim: c.trim }), byTestId("trim-it"))[0];
+    (helper.props.onClick as () => void)();
+    expect(c.trim).toHaveBeenCalledTimes(2);
+  });
+
+  it("the one switch passes the NEW state to onChange (checked on -> true, off -> false)", () => {
+    const onChange = vi.fn();
+    const input = find(h(ToggleSwitch, { view: viewOf(fresh(BSKY), BSKY, null), busy: false, onChange }), byTestId("per-platform-switch"))[0];
+    (input.props.onChange as (e: unknown) => void)({ target: { checked: true } });
+    (input.props.onChange as (e: unknown) => void)({ target: { checked: false } });
+    expect(onChange.mock.calls).toEqual([[true], [false]]);
+  });
+});

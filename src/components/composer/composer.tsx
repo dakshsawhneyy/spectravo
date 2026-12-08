@@ -142,6 +142,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const [pkOpen, setPkOpen] = useState(false);
   const [pickReq, setPickReq] = useState(0);
   const [trimReq, setTrimReq] = useState(0);
+  const [tileReq, setTileReq] = useState<{ p: PlatformId; n: number } | null>(null);
   const [when, setWhen] = useState<When | null>(null);
   const [howTo, setHowTo] = useState(init.showHowTo);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
@@ -254,6 +255,19 @@ export function Composer({ init }: { init: ComposerInit }) {
     if (pickReq === 0) return;
     tabRef.current?.focus({ preventScroll: true });
   }, [pickReq]);
+
+  // The send switches. In the ON list the switch is the same control before and after, so it keeps the cursor by itself. In an OFF tile the
+  // "Send to <platform>" button is REPLACED by the tile's normal line when it is pressed (S-116 F2): the browser would drop the cursor on the
+  // page body, so the cursor goes to the platform's tile (tabIndex -1, named by its heading) and the next Tab continues from there.
+  const send = (p: PlatformId) => update(toggleIncluded(model, p));
+  const sendFromTile = (p: PlatformId) => {
+    send(p);
+    setTileReq((r) => ({ p, n: (r?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!tileReq) return;
+    document.getElementById(`tile-${tileReq.p}`)?.focus({ preventScroll: true });
+  }, [tileReq]);
 
   // S-108 F1 (still true in v3): after "Trim it" the platform's own box is FULLY on screen and clear of the bottom bar. The cursor goes in
   // WITHOUT the browser's own scroll (the view was just redrawn), then, once the new layout is in place, we scroll so the whole box shows.
@@ -699,13 +713,13 @@ export function Composer({ init }: { init: ComposerInit }) {
               editorValue={tab?.body ?? ""}
               taRef={tabRef}
               onPick={pick}
-              onSend={(p) => update(toggleIncluded(model, p))}
+              onSend={send}
               onEdit={onOwnInput}
               onUseMain={(p) => update(relink(model, p))}
               onCopy={copyText}
             />
           ) : (
-            <AllView view={view} conn={connectLink} onTrim={trim} onSend={(p) => update(toggleIncluded(model, p))} onCopy={copyText} />
+            <AllView view={view} conn={connectLink} onTrim={trim} onSend={sendFromTile} onCopy={copyText} />
           )}
         </section>
       </div>

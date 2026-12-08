@@ -82,8 +82,26 @@ describe("F1 wiring in composer.tsx (the 'Trim it' effect)", () => {
     expect(effect).toMatch(/ta\.setSelectionRange\(ta\.value\.length, ta\.value\.length\)/);
     expect(effect).toMatch(/ta\.scrollTop = ta\.scrollHeight/);
   });
-  it("instant scroll under reduced motion", () => {
+  it("the instant scroll under reduced motion", () => {
     expect(effect).toMatch(/behavior: rm \? "auto" : "smooth"/);
+  });
+  // S-116 F3 (Skeptic S-115 T3 + T4): the two ways the S-107 F1 bug (box left under the bottom bar / not scrolled at all) could come back
+  const frame = effect.slice(effect.indexOf("requestAnimationFrame(() =>"), effect.indexOf("window.scrollBy("));
+  it("T3: revealDelta is given the REAL top of the floating bar (never null / a constant), and the bar counts only when it floats (fixed or sticky)", () => {
+    expect(effect).toMatch(
+      /const dock = document\.getElementById\("dockWrap"\);\s*const floats = !!dock && \/\^\(sticky\|fixed\)\$\/\.test\(getComputedStyle\(dock\)\.position\);\s*const r = ta\.getBoundingClientRect\(\);\s*const dy = revealDelta\(\{ top: r\.top, bottom: r\.bottom \}, window\.innerHeight, floats && dock \? dock\.getBoundingClientRect\(\)\.top : null\);/,
+    );
+    // the third argument is the only place the bar enters the maths: it must be computed from the bar, not typed in
+    expect(effect.match(/revealDelta\(/g)).toHaveLength(1);
+    expect(effect).not.toMatch(/revealDelta\([^;]*,\s*(null|undefined|0)\s*\)/);
+  });
+  it("T4: between the frame and the scroll the ONLY early exit is the 'screen went away' guard (nothing can skip the scroll)", () => {
+    expect(frame).not.toBe("");
+    expect(frame.match(/\breturn\b/g) ?? []).toHaveLength(1);
+    expect(frame).toMatch(/if \(cancelled \|\| !ta\.isConnected\) return;/);
+    // the scroll is guarded only by "is there anything to scroll" and is not behind another condition
+    expect(effect).toMatch(/if \(dy !== 0\) window\.scrollBy\(\{ top: dy, behavior: rm \? "auto" : "smooth" \}\);/);
+    expect(frame).not.toMatch(/\bthrow\b|\bbreak\b|\bcontinue\b/);
   });
   it("the bottom bar is the element it measures: id dockWrap, fixed over the page", () => {
     expect(src).toMatch(/id="dockWrap"/);
