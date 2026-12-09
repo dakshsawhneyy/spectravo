@@ -41,10 +41,23 @@ function DiffView({ diff }: { diff: DiffPiece[] }) {
   );
 }
 
-/** How tall a part's box is: from the text it STARTED with, so it does not grow or shrink while the person types in it (no jumping). */
+/**
+ * What Escape does inside the panel. In a text box (a part of the thread) it must NOT close the panel: that threw away the edits (S-128 F10).
+ * It takes the cursor out of the box, onto the panel; Escape again (or Close) closes it, and the edited parts are kept anyway while the text
+ * above does not change (fit-actions.ts, rememberEdits).
+ */
+export function escapeAction(target: EventTarget | null): "dismiss" | "leave-field" {
+  return (target as { tagName?: string } | null)?.tagName === "TEXTAREA" ? "leave-field" : "dismiss";
+}
+
+/**
+ * How tall a part's box starts: from the text it STARTED with. In a browser that sizes a box to its text (CSS field-sizing: content, Chrome
+ * and Edge) the box then follows what the person types, in height only; the width never changes (composer-v3.css pins it to the column).
+ * Elsewhere this number of rows is what you get, and the box scrolls inside.
+ */
 const partRows = (len: number) => Math.min(8, Math.max(3, Math.ceil(len / 50) + 1));
 
-function ThreadParts({ result, parts, onEditPart, onCopyPart, onCopyAll }: { result: ThreadSplit; parts: string[]; onEditPart: (i: number, text: string) => void; onCopyPart: (text: string, label: string) => void; onCopyAll: (texts: string[]) => void }) {
+function ThreadParts({ result, parts, onEditPart, onCopyPart, onCopyAll }: { result: ThreadSplit; parts: string[]; onEditPart: (i: number, text: string) => void; onCopyPart: (i: number, text: string) => void; onCopyAll: (texts: string[]) => void }) {
   const n = parts.length;
   return (
     <>
@@ -62,7 +75,7 @@ function ThreadParts({ result, parts, onEditPart, onCopyPart, onCopyAll }: { res
                   {fmtN(used)} / {fmtN(result.limit)} {over > 0 ? <span className="c3-chip bad">over by {fmtN(over)}</span> : <span className="c3-chip ok">fits</span>}
                   {result.parts[i]?.midSentence ? <span className="c3-chip off">starts or ends inside a long sentence</span> : null}
                 </span>
-                <button type="button" className="c3-lnk" data-testid={`copy-part-${i + 1}`} onClick={() => onCopyPart(t, `part ${i + 1}`)}>Copy part {i + 1}</button>
+                <button type="button" className="c3-lnk" data-testid={`copy-part-${i + 1}`} onClick={() => onCopyPart(i, t)}>Copy part {i + 1}</button>
               </div>
             </li>
           );
@@ -81,8 +94,10 @@ export type FitAreaProps = {
   text: string;
   /** the platform's box is read-only (it already left): nothing to suggest */
   readOnly: boolean;
-  /** the text is over the limit AND this platform has threads (Threads only when connected): the thread button exists */
+  /** this platform has threads (Threads only once connected): the thread button is DRAWN, whatever the length (no jump while typing) */
   canSplit: boolean;
+  /** ... and it can be PRESSED: the text has a length problem here (characters, or Bluesky bytes) and the box can still change */
+  splitEnabled: boolean;
   open: FitOpen | null;
   panelRef: RefObject<HTMLElement | null>;
   onSuggest: () => void;
@@ -91,19 +106,19 @@ export type FitAreaProps = {
   onDismiss: () => void;
   onAgain: () => void;
   onEditPart: (i: number, text: string) => void;
-  onCopyPart: (text: string, label: string) => void;
+  onCopyPart: (i: number, text: string) => void;
   onCopyAll: (texts: string[]) => void;
 };
 
-export function FitArea({ platform, text, readOnly, canSplit, open: o, panelRef, onSuggest, onSplit, onAccept, onDismiss, onAgain, onEditPart, onCopyPart, onCopyAll }: FitAreaProps) {
+export function FitArea({ platform, text, readOnly, canSplit, splitEnabled, open: o, panelRef, onSuggest, onSplit, onAccept, onDismiss, onAgain, onEditPart, onCopyPart, onCopyAll }: FitAreaProps) {
   const name = platformName(platform);
   const stale = o !== null && text !== o.base;
   const empty = text.trim() === "";
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      onDismiss();
-    }
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    if (escapeAction(e.target) === "leave-field") (e.currentTarget as HTMLElement).focus({ preventScroll: true });
+    else onDismiss();
   };
   return (
     <div className="c3-fit-wrap" data-testid="fit-area">
@@ -112,7 +127,7 @@ export function FitArea({ platform, text, readOnly, canSplit, open: o, panelRef,
           Suggest a fit
         </button>
         {canSplit ? (
-          <button type="button" className="btn btn-ghost btn-xs" id="fit-split" data-testid="fit-split" onClick={onSplit} disabled={readOnly} aria-expanded={o?.kind === "thread"} aria-controls={o?.kind === "thread" ? "fit-panel" : undefined}>
+          <button type="button" className="btn btn-ghost btn-xs" id="fit-split" data-testid="fit-split" onClick={onSplit} disabled={!splitEnabled} title={splitEnabled ? undefined : readOnly ? `${name} already left, so its text cannot change.` : `Nothing is over the ${name} limit, so there is nothing to split.`} aria-expanded={o?.kind === "thread"} aria-controls={o?.kind === "thread" ? "fit-panel" : undefined}>
             Split into a thread
           </button>
         ) : null}
@@ -130,7 +145,7 @@ export function FitArea({ platform, text, readOnly, canSplit, open: o, panelRef,
               </div>
             </>
           ) : o.kind === "fit" ? (
-            <FitBody open={o} name={name} canSplit={canSplit} onAccept={onAccept} onDismiss={onDismiss} onSplit={onSplit} />
+            <FitBody open={o} name={name} canSplit={canSplit && splitEnabled} onAccept={onAccept} onDismiss={onDismiss} onSplit={onSplit} />
           ) : (
             <ThreadBody key={o.n} result={o.result} parts={o.parts} name={name} onDismiss={onDismiss} onEditPart={onEditPart} onCopyPart={onCopyPart} onCopyAll={onCopyAll} />
           )}
@@ -169,7 +184,7 @@ function FitBody({ open, name, canSplit, onAccept, onDismiss, onSplit }: { open:
   );
 }
 
-function ThreadBody({ result, parts, name, onDismiss, onEditPart, onCopyPart, onCopyAll }: { result: ThreadResult; parts: string[]; name: string; onDismiss: () => void; onEditPart: (i: number, text: string) => void; onCopyPart: (text: string, label: string) => void; onCopyAll: (texts: string[]) => void }) {
+function ThreadBody({ result, parts, name, onDismiss, onEditPart, onCopyPart, onCopyAll }: { result: ThreadResult; parts: string[]; name: string; onDismiss: () => void; onEditPart: (i: number, text: string) => void; onCopyPart: (i: number, text: string) => void; onCopyAll: (texts: string[]) => void }) {
   if (result.kind !== "thread") {
     const message = result.kind === "cannot" ? result.reason : result.message;
     return (

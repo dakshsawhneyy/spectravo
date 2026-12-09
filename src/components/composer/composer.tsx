@@ -10,7 +10,8 @@ import {
   ownTextTabs, perPlatformOn, platformName, postable, relink, setAllIncluded, setMain, setMode, toPayload, toggleIncluded, toggleStep, trimForPlatform, type ComposerModel,
 } from "@/lib/composer-model";
 import { screenView } from "@/lib/composer-v3";
-import { canThread } from "@/platforms/rules/fit";
+import { fitAreaState } from "@/lib/fit-model";
+import { copyAndSay } from "@/lib/clipboard";
 import {
   explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
 } from "@/lib/platform-status";
@@ -116,7 +117,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- screen state ------------------------------------------------------------------------------------------------
   /** The platform picked in the list (switch ON). null = none: after a reload, and after the switch goes OFF, nothing is picked. */
   const [picked, setPicked] = useState<PlatformId | null>(null);
-  const { toasts, toast, closeToast } = useToasts();
+  const { toasts, toast, closeToast, hold: holdToast, release: releaseToast } = useToasts();
   const [review, setReview] = useState<Review | null>(null);
   const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and platforms have their own text
   const [dockNote, setDockNote] = useState("");
@@ -329,9 +330,18 @@ export function Composer({ init }: { init: ComposerInit }) {
       setBusy(false);
     }
   };
+  // "Copied" is said only after the browser says the text was written. If it refused (or there is no clipboard on this page, e.g. a
+  // self-hosted install opened over plain http), the text is selected where it is on screen and the message says nothing was copied.
   const copyText = (p: PlatformId) => {
-    void navigator.clipboard?.writeText(model.tabs[p].body).catch(() => {});
-    toast(`Copied, not posted. Paste it into ${platformName(p)} yourself.`);
+    const select = () => {
+      const own = picked === p ? tabRef.current : null; // the platform's own box, when it is the one on screen
+      const box = own ?? (modelRef.current.tabs[p].body === modelRef.current.main ? mainRef.current : null); // else the main box, when it holds the same text
+      if (!box) return false;
+      box.focus({ preventScroll: true });
+      box.select();
+      return true;
+    };
+    void copyAndSay(model.tabs[p].body, `Copied, not posted. Paste it into ${platformName(p)} yourself.`, select).then((msg) => toast(msg));
   };
 
   // ---- Schedule / Post now ---------------------------------------------------------------------------------------
@@ -506,10 +516,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const fitSlot =
     picked && view.editor ? (
       <FitArea
-        platform={picked}
-        text={tab?.body ?? ""}
-        readOnly={view.editor.readOnly}
-        canSplit={canThread(picked) && (picked !== "threads" || !!tab?.connected) && view.editor.over > 0}
+        {...fitAreaState(picked, { body: tab?.body ?? "", connected: !!tab?.connected }, view.editor.readOnly)}
         open={fitUi.open}
         panelRef={fitUi.panelRef}
         onSuggest={() => fitUi.openFit(picked, "fit")}
@@ -665,7 +672,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       <Modal open={confirm === "discard"} onClose={() => setConfirm(null)} labelledBy="dcTitle">
         <DiscardBody onKeep={() => setConfirm(null)} onDiscard={() => void doDiscard()} />
       </Modal>
-      <Toasts toasts={toasts} />
+      <Toasts toasts={toasts} onHold={holdToast} onRelease={releaseToast} />
     </div>
   );
 }

@@ -96,3 +96,44 @@ describe("Undo", () => {
     expect(relink(a.model, "linkedin").tabs.linkedin.body).toBe("main"); // "Use the main text again" is still the other way back
   });
 });
+
+// ---- S-128 F5 + F6: which buttons are drawn under a platform's box, and which can be pressed ----------------------------------------------
+import { fitAreaState, threadOffer } from "./fit-model";
+import { overLength } from "@/platforms/rules/fit";
+
+describe("threadOffer / fitAreaState", () => {
+  const OVER_X = "word ".repeat(70) + "end"; // 353 characters: over X (280) and Bluesky (300), under Threads (500)
+  const FAMILIES = "👨‍👩‍👧‍👦".repeat(150) + ". Second sentence."; // 168 characters, 3,768 bytes
+  it("drawn on every platform with threads, whatever the length: it never appears or disappears while typing (no layout jump)", () => {
+    for (const p of ["x", "bluesky"] as const) for (const text of ["", "short", OVER_X]) expect(threadOffer(p, true, text, false).shown, `${p} ${text.length}`).toBe(true);
+    // the length is the ONLY thing that changes between these two, and `shown` does not
+    expect(threadOffer("x", true, "short", false).shown).toBe(threadOffer("x", true, OVER_X, false).shown);
+  });
+  it("pressable only when the text has a length problem on that platform", () => {
+    expect(threadOffer("x", true, "short", false).enabled).toBe(false);
+    expect(threadOffer("x", true, "", false).enabled).toBe(false);
+    expect(threadOffer("x", true, OVER_X, false).enabled).toBe(true);
+    expect(threadOffer("bluesky", true, OVER_X, false).enabled).toBe(true);
+    expect(threadOffer("x", true, "w".repeat(280), false).enabled).toBe(false); // exactly at the limit is fine
+    expect(threadOffer("x", true, "w".repeat(281), false).enabled).toBe(true);
+  });
+  it("Bluesky bytes: 168 characters is under 300, but 3,768 bytes is over 3,000: the thread button is pressable (it was missing)", () => {
+    const o = threadOffer("bluesky", true, FAMILIES, false);
+    expect(o).toEqual({ shown: true, enabled: true });
+    expect(overLength("bluesky", FAMILIES)).toEqual({ chars: 0, bytes: 768 }); // the reason it is pressable: bytes only
+  });
+  it("Threads (the platform) only once it is connected; LinkedIn never (no threads)", () => {
+    expect(threadOffer("threads", false, OVER_X + OVER_X, false)).toEqual({ shown: false, enabled: false });
+    expect(threadOffer("threads", true, OVER_X + OVER_X, false)).toEqual({ shown: true, enabled: true });
+    expect(threadOffer("linkedin", true, "w".repeat(5000), false)).toEqual({ shown: false, enabled: false });
+  });
+  it("a platform that already left (read-only): drawn, never pressable", () => {
+    expect(threadOffer("x", true, OVER_X, true)).toEqual({ shown: true, enabled: false });
+  });
+  it("fitAreaState gives the panel exactly these five values, from the box's own text", () => {
+    const tab = { body: OVER_X, connected: true };
+    expect(fitAreaState("bluesky", tab, false)).toEqual({ platform: "bluesky", text: OVER_X, readOnly: false, canSplit: true, splitEnabled: true });
+    expect(fitAreaState("linkedin", { body: OVER_X, connected: false }, false)).toEqual({ platform: "linkedin", text: OVER_X, readOnly: false, canSplit: false, splitEnabled: false });
+    expect(fitAreaState("x", { body: "hi", connected: true }, true)).toEqual({ platform: "x", text: "hi", readOnly: true, canSplit: true, splitEnabled: false });
+  });
+});

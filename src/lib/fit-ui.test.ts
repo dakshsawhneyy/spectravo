@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { FitArea, shownDiff, type FitAreaProps, type FitOpen } from "@/components/composer/fit-panel";
+import { FitArea, escapeAction, shownDiff, type FitAreaProps, type FitOpen } from "@/components/composer/fit-panel";
 import { AllView, TrimHelper } from "@/components/composer/v3-views";
 import { countersOf, emptyModel, setMain, type ComposerModel } from "./composer-model";
 import { screenView } from "./composer-v3";
@@ -41,7 +41,7 @@ const textOf = (n: unknown): string => (Array.isArray(n) ? n.map(textOf).join(""
 const LONG = Array.from({ length: 10 }, () => "This is a sentence about shipping the composer today.").join(" ");
 const noop = () => {};
 const base = (over: Partial<FitAreaProps> = {}): FitAreaProps => ({
-  platform: "x", text: LONG, readOnly: false, canSplit: true, open: null, panelRef: { current: null },
+  platform: "x", text: LONG, readOnly: false, canSplit: true, splitEnabled: true, open: null, panelRef: { current: null },
   onSuggest: noop, onSplit: noop, onAccept: noop, onDismiss: noop, onAgain: noop, onEditPart: noop, onCopyPart: noop, onCopyAll: noop, ...over,
 });
 const fitOpen = (text = LONG, p: PlatformId = "x"): FitOpen => ({ kind: "fit", result: fit(text, p), base: text, n: 1 });
@@ -53,12 +53,22 @@ const draw = (props: FitAreaProps) => renderToStaticMarkup(h(FitArea, props));
 const tree = (props: FitAreaProps) => h(FitArea, props);
 
 describe("the buttons (closed)", () => {
-  it("'Suggest a fit' is there, never pressed by itself; 'Split into a thread' only when the text is over the limit on a platform with threads", () => {
+  it("'Suggest a fit' is there, never pressed by itself; 'Split into a thread' is drawn on a platform with threads whatever the length, and can be pressed only when there is something to split", () => {
     const html = draw(base());
     expect(html).toContain("Suggest a fit");
     expect(html).toContain("Split into a thread");
+    expect(html).not.toMatch(/id="fit-split"[^>]*disabled/);
     expect(html).not.toContain('data-testid="fit-panel"'); // nothing is shown until a button is pressed
-    expect(draw(base({ canSplit: false }))).not.toContain("Split into a thread");
+    expect(draw(base({ canSplit: false, splitEnabled: false }))).not.toContain("Split into a thread"); // no threads on this platform
+  });
+  it("S-128 F5: under the limit the thread button is STILL DRAWN (same size, same place), only disabled, with its reason: it must not appear while typing", () => {
+    const idle = draw(base({ text: "short", splitEnabled: false }));
+    expect(idle).toMatch(/id="fit-split"[^>]*disabled/);
+    expect(idle).toContain("Nothing is over the X limit, so there is nothing to split.");
+    // the same markup apart from the disabled attribute and the tooltip: nothing that changes the size of the line
+    const strip = (s: string) => s.replace(/ disabled=""/g, "").replace(/ title="[^"]*"/g, "").replace(/>short</g, ">x<").replace(/>[^<>]*<\/textarea/g, "></textarea");
+    expect(strip(idle)).toBe(strip(draw(base({ text: "short", splitEnabled: true }))));
+    expect(draw(base({ readOnly: true, splitEnabled: false }))).toContain("X already left, so its text cannot change.");
   });
   it("the hint says it is one platform only and nothing changes until accepted (true: that is all it does)", () => {
     expect(draw(base())).toContain("A version for X only. Nothing changes until you accept it.");
@@ -192,9 +202,9 @@ describe("the thread preview", () => {
     const edit = vi.fn();
     const t = tree(base({ open: { ...o, parts: ["edited one 1/2", o.parts[1]] }, onCopyPart: copy, onCopyAll: all, onEditPart: edit }));
     (find(t, byTestId("copy-part-1"))[0].props.onClick as () => void)();
-    expect(copy).toHaveBeenLastCalledWith("edited one 1/2", "part 1");
+    expect(copy).toHaveBeenLastCalledWith(0, "edited one 1/2");
     (find(t, byTestId("copy-part-2"))[0].props.onClick as () => void)();
-    expect(copy).toHaveBeenLastCalledWith(o.parts[1], "part 2");
+    expect(copy).toHaveBeenLastCalledWith(1, o.parts[1]);
     (find(t, byTestId("copy-all-parts"))[0].props.onClick as () => void)();
     expect(all).toHaveBeenCalledWith(["edited one 1/2", o.parts[1]]);
     (find(t, byTestId("part-ta-2"))[0].props.onChange as (e: unknown) => void)({ target: { value: "typed" } });
@@ -243,7 +253,7 @@ describe("the over-limit helper and tile: 'suggest a fit' sits next to 'Trim it'
   });
 });
 
-// ---- wiring pins (no jsdom): the few lines that make it "never automatic, never silent, undoable" ---------------------------------------
+// ---- what the panel's files may and may not contain (read as text; the structure checks are in fit-wiring.test.ts) -------------------------
 const root = join(__dirname, "..");
 const code = (f: string) =>
   readFileSync(join(root, f), "utf8")
@@ -251,75 +261,75 @@ const code = (f: string) =>
     .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
     .join("\n");
 const useFit = code("components/composer/use-fit.ts");
-const composer = code("components/composer/composer.tsx");
-const views = code("components/composer/v3-views.tsx");
+const actions = code("lib/fit-actions.ts");
 const panelSrc = code("components/composer/fit-panel.tsx");
-const flat = (s: string) => s.replace(/\s+/g, " ");
 
-describe("wiring: never automatic, never silent, undoable, ON-editor only", () => {
-  it("a suggestion is made in exactly two places, both inside openFit (a button press): never in typing, autosave, effects or render", () => {
-    expect(useFit.match(/\bfit\(base, platform\)/g)).toHaveLength(1);
-    expect(useFit.match(/\bsplitThread\(base, platform\)/g)).toHaveLength(1);
-    const openFit = useFit.slice(useFit.indexOf("const openFit"), useFit.indexOf("const focusBox"));
-    expect(openFit).toContain("fit(base, platform)");
-    expect(openFit).toContain("splitThread(base, platform)");
-    for (const src of [composer, views, panelSrc]) expect(src).not.toMatch(/\bfit\(|\bsplitThread\(/);
-    // openFit is reached only from the three button callbacks: the editor buttons and the over-limit link
-    expect(composer.match(/openFit\(/g)?.length).toBe(3);
-    expect(flat(composer)).toContain('onSuggest={() => fitUi.openFit(picked, "fit")}');
-    expect(flat(composer)).toContain('onSplit={() => fitUi.openFit(picked, "thread")}');
-    expect(flat(composer)).toContain('fitUi.openFit(p, "fit");');
+describe("the panel's files", () => {
+  it("the thread preview has no way to schedule: no schedule, publish or post call and no import of the schedule/publish path", () => {
+    expect(panelSrc).not.toMatch(/moveDraft|schedule|publish|postNow|moveToScheduled/i);
+    expect(useFit + actions).not.toMatch(/moveDraft|schedule|publish|moveToScheduled/i);
+    expect(panelSrc + useFit + actions).not.toMatch(/\bfetch\(/);
   });
-  it("Accept is the ONLY thing that puts a suggestion into a platform's text, through acceptFit, and it checks the text did not change meanwhile", () => {
-    expect(useFit.match(/\bacceptFit\(/g)).toHaveLength(1);
-    expect(flat(useFit)).toContain("if (modelRef.current.tabs[p].body !== o.base) return;");
-    const accept = useFit.slice(useFit.indexOf("const accept ="), useFit.indexOf("const dismiss"));
-    expect(accept).toContain("update(a.model)");
-    // nothing else in the hook edits the text except Undo
-    expect(useFit.match(/\bupdate\(|latest\.current\.update\(/g)).toHaveLength(2);
+  it("the Copy buttons copy through the one honest path (clipboard.ts): no bare navigator.clipboard call that says 'Copied' without looking at the answer", () => {
+    expect(useFit + panelSrc).not.toMatch(/navigator\.clipboard/);
+    expect(useFit).toMatch(/copyAndSay\(/);
+    expect(code("components/composer/composer.tsx")).not.toMatch(/navigator\.clipboard/);
   });
-  it("Accept is UNDOABLE: an 'Undo' button on the message, through undoFit, that closes itself and works once", () => {
-    expect(flat(useFit)).toContain('label: "Undo"');
-    expect(useFit.match(/\bundoFit\(/g)).toHaveLength(1);
-    expect(flat(useFit)).toMatch(/if \(used\) return; used = true; latest\.current\.closeToast\(id\);/);
-    expect(flat(useFit)).toContain("latest.current.update(r.model);");
-    expect(useFit).toMatch(/Not undone: you changed the/);
-    // the Undo button disappears when used: the cursor goes back to that platform's box (never to another platform's)
-    expect(flat(useFit)).toContain("if (latest.current.picked === p) focusBox();");
-  });
-  it("the log: written when a suggestion is OPENED, answered on Accept / Dismiss / Undo, best effort and silent; nothing writes it on typing", () => {
+  it("the log: written when a suggestion is OPENED, answered on Accept / Dismiss / Undo, best effort and silent; the composer never writes it", () => {
     expect(useFit.match(/recordSuggestionAction\(/g)).toHaveLength(1);
     expect(useFit.match(/resolveSuggestionAction\(/g)).toHaveLength(1);
-    expect(flat(useFit)).toContain('resolve(o.logId, "accepted");');
-    expect(flat(useFit)).toContain('resolve(o.logId, "dismissed");');
-    expect(flat(useFit)).toContain('resolve(o.logId, "shown");');
-    expect(composer).not.toMatch(/recordSuggestionAction|resolveSuggestionAction/);
-    expect(flat(useFit)).toMatch(/logId: result\.kind === "suggestion" \? record\(platform, "fit", base\) : null/);
-    expect(flat(useFit)).toMatch(/logId: result\.kind === "thread" \? record\(platform, "thread", base\) : null/);
-  });
-  it("only in a platform's own box: the panel goes to EachView (switch ON) and never to AllView; the tile link switches ON and picks that platform first", () => {
-    expect(composer.match(/<FitArea\b/g)).toHaveLength(1);
-    expect(flat(composer)).toMatch(/<EachView[\s\S]*fit=\{fitSlot\}[\s\S]*\) : \( <AllView/);
-    expect(flat(composer)).not.toMatch(/<AllView[^>]*fit=/);
-    expect(flat(composer)).toMatch(/const suggestFromTile = \(p: PlatformId\) => \{ update\(setMode\(model, "fit"\)\); setPicked\(p\); fitUi\.openFit\(p, "fit"\); \};/);
-    expect(flat(composer)).toContain("picked && view.editor ? (");
-    expect(views).not.toMatch(/FitArea|openFit/);
-  });
-  it("the thread preview has no way to schedule: the panel file has no schedule, publish or post call and no import of the schedule/publish path", () => {
-    expect(panelSrc).not.toMatch(/moveDraft|schedule|publish|postNow|moveToScheduled/i);
-    expect(useFit).not.toMatch(/moveDraft|schedule|publish|moveToScheduled/i);
-    expect(panelSrc + useFit).not.toMatch(/\bfetch\(/);
-    // the Copy buttons only copy
-    expect(flat(useFit)).toContain("navigator.clipboard?.writeText(text)");
+    expect(code("components/composer/composer.tsx")).not.toMatch(/recordSuggestionAction|resolveSuggestionAction/);
   });
   it("copy: plain words, never a claim about reach or about rewriting by itself", () => {
-    const words = panelSrc + useFit;
-    expect(words).not.toMatch(/reach|engagement|rewrit|AI\b|automatic|algorithm|boost|optimi[sz]/i);
+    expect(panelSrc + useFit + actions).not.toMatch(/reach|engagement|rewrit|AI\b|automatic|algorithm|boost|optimi[sz]/i);
   });
   it("no art in the panel: no new pose (the buddies are the screen's three, once each)", () => {
     expect(panelSrc + useFit).not.toMatch(/Buddy|\bFace\b|\bart=/);
   });
   it("the panel shows text as text: nothing sets HTML from a string", () => {
     expect(panelSrc).not.toMatch(/dangerously/);
+  });
+});
+
+describe("Escape in the panel (S-128 F10)", () => {
+  it("in a part's text box Escape only takes the cursor out of the box (onto the panel); it never closes the panel, so no edit is lost", () => {
+    expect(escapeAction({ tagName: "TEXTAREA" } as unknown as EventTarget)).toBe("leave-field");
+    expect(escapeAction({ tagName: "BUTTON" } as unknown as EventTarget)).toBe("dismiss");
+    expect(escapeAction(null)).toBe("dismiss");
+    const o = threadOpen();
+    const onDismiss = vi.fn();
+    const focus = vi.fn();
+    const key = (target: { tagName: string }) => ({ key: "Escape", target, currentTarget: { focus }, stopPropagation: vi.fn() });
+    const panel = find(tree(base({ open: o, onDismiss })), byTestId("fit-panel"))[0];
+    (panel.props.onKeyDown as (e: unknown) => void)(key({ tagName: "TEXTAREA" }));
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenCalledTimes(1);
+    (panel.props.onKeyDown as (e: unknown) => void)(key({ tagName: "SECTION" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+  it("other keys do nothing", () => {
+    const onDismiss = vi.fn();
+    const panel = find(tree(base({ open: fitOpen(), onDismiss })), byTestId("fit-panel"))[0];
+    (panel.props.onKeyDown as (e: unknown) => void)({ key: "a", target: { tagName: "SECTION" }, currentTarget: { focus: vi.fn() }, stopPropagation: vi.fn() });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe("the thread part boxes cannot make the page wider than a phone (S-128 F1)", () => {
+  // `field-sizing: content` makes a box as wide as its longest unbreakable run (a normal 85-character link): the Skeptic measured 456 px boxes
+  // and a 532 px page at 390. These two rules keep the column and the box inside the panel. They are checked in a real browser at 390 px in
+  // s128-report.md; this pin only stops the rules from being deleted without anyone noticing.
+  const css = readFileSync(join(__dirname, "..", "app", "sv", "composer-v3.css"), "utf8");
+  const rule = (sel: string) => css.split("\n").filter((l) => l.startsWith(sel + " {")).join("\n");
+  it("the parts list is one column that may shrink, and each item may shrink", () => {
+    expect(rule(".sv .c3-parts")).toMatch(/display:\s*grid/);
+    expect(rule(".sv .c3-parts")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(rule(".sv .c3-parts li")).toMatch(/min-width:\s*0/);
+  });
+  it("a part's box takes the column's width and never more, and still follows its text in height", () => {
+    const r = rule(".sv .c3-parts textarea");
+    expect(r).toMatch(/width:\s*100%/);
+    expect(r).toMatch(/min-width:\s*0/);
+    expect(r).toMatch(/field-sizing:\s*content/);
   });
 });

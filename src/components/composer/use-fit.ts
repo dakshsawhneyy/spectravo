@@ -1,24 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { recordSuggestionAction, resolveSuggestionAction } from "@/app/compose-actions";
+import { copyAndSay } from "@/lib/clipboard";
 import { platformName, type ComposerModel } from "@/lib/composer-model";
-import { acceptFit, undoFit } from "@/lib/fit-model";
+import { acceptSuggestion, openSuggestion, rememberEdits, type FitEnv, type LogId, type OpenSuggestion, type PartsMemory } from "@/lib/fit-actions";
 import { revealDelta } from "@/lib/reveal-box";
 import type { PlatformId } from "@/platforms/rules/common";
-import { fit, splitThread } from "@/platforms/rules/fit";
-import type { FitOpen } from "./fit-panel";
 import { reduced } from "./format";
 import type { Toast } from "./toasts";
 
-// The wiring of "Suggest a fit" and the thread preview (S5b): what is open, the log, the Undo message, where the cursor goes.
-// The rules are fit.ts (same input, same output), the data change is fit-model.ts, the drawing is fit-panel.tsx.
+// The wiring of "Suggest a fit" and the thread preview (S5b): which suggestion is open, the log, where the cursor goes, copying.
+// What each step DOES is in src/lib/fit-actions.ts (plain functions, tested by calling them); the rules are fit.ts (same input, same
+// output); the drawing is fit-panel.tsx.
 //
-// What this never does: change anything on its own. A suggestion is made only when a button is pressed, shown as a diff, and the
-// text of ONE platform changes only on Accept. Writing the log is best effort and silent on purpose (it is bookkeeping in the person's
-// own database); it never blocks, delays or changes what the person sees.
+// What this never does: change anything on its own. A suggestion is made only inside openFit, which only a button press calls (an
+// effect in this file must never call it: fit-ui.test.ts reads this file's syntax tree and fails if one does). The text of ONE platform
+// changes only on Accept. Writing the log is best effort and silent on purpose (it is bookkeeping in the person's own database); it
+// never blocks, delays or changes what the person sees.
 
-export type FitState = FitOpen & { platform: PlatformId; logId: Promise<string | null> | null };
+export type FitState = OpenSuggestion;
 
 type Args = {
   modelRef: MutableRefObject<ComposerModel>;
@@ -32,10 +33,20 @@ type Args = {
   tabRef: RefObject<HTMLTextAreaElement | null>;
 };
 
+/** Select the whole text of a box and give it the cursor, so Ctrl+C copies it. false = there is no such box. */
+function selectBox(el: HTMLTextAreaElement | null | undefined): boolean {
+  if (!el) return false;
+  el.focus({ preventScroll: true });
+  el.select();
+  return true;
+}
+
 export function useFit({ modelRef, picked, update, toast, closeToast, ensurePostId, tabRef }: Args) {
   const [open, setOpen] = useState<FitState | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
   const counter = useRef(0);
+  /** the edits of a thread's parts, kept while the text they came from stays the same (the panel can be closed and opened again) */
+  const memory = useRef<PartsMemory>(null);
   // the Undo message is clicked later: it must call the newest versions of these, not the ones of the render that made it
   const latest = useRef({ update, toast, closeToast, picked });
   useLayoutEffect(() => {
@@ -55,83 +66,66 @@ export function useFit({ modelRef, picked, update, toast, closeToast, ensurePost
     },
     [ensurePostId],
   );
-  const resolve = (logId: Promise<string | null> | null, status: "accepted" | "dismissed" | "shown") => {
-    if (!logId) return;
-    void logId.then((id) => (id ? resolveSuggestionAction({ id, status }).catch(() => undefined) : undefined)).catch(() => undefined);
-  };
+  const env: FitEnv = useMemo(
+    () => ({
+      model: () => modelRef.current,
+      update: (m) => latest.current.update(m),
+      picked: () => latest.current.picked,
+      toast: (msg, action) => latest.current.toast(msg, action),
+      closeToast: (id) => latest.current.closeToast(id),
+      focusBox: () => tabRef.current?.focus({ preventScroll: true }),
+      resolveLog: (logId: LogId, status) => {
+        if (!logId) return;
+        void logId.then((id) => (id ? resolveSuggestionAction({ id, status }).catch(() => undefined) : undefined)).catch(() => undefined);
+      },
+      record,
+    }),
+    [modelRef, tabRef, record],
+  );
 
   /** Make the suggestion for what is in that platform's box right now, and show it. Asked for by a button, never by typing. */
   const openFit = (platform: PlatformId, kind: "fit" | "thread") => {
-    const base = modelRef.current.tabs[platform].body;
-    const n = ++counter.current;
-    if (kind === "fit") {
-      const result = fit(base, platform);
-      setOpen({ kind, platform, base, n, result, logId: result.kind === "suggestion" ? record(platform, "fit", base) : null });
-    } else {
-      const result = splitThread(base, platform);
-      setOpen({ kind, platform, base, n, result, parts: result.kind === "thread" ? result.parts.map((x) => x.text) : [], logId: result.kind === "thread" ? record(platform, "thread", base) : null });
+    // pressing the button again while the same thing is open (same text) must not throw away the edits in its parts: just go to it
+    if (open && open.platform === platform && open.kind === kind && open.base === modelRef.current.tabs[platform].body) {
+      panelRef.current?.focus({ preventScroll: true });
+      return;
     }
+    setOpen(openSuggestion(env, platform, kind, ++counter.current, memory.current));
   };
 
-  const focusBox = () => tabRef.current?.focus({ preventScroll: true });
-
   const accept = () => {
-    const o = open;
-    if (!o || o.kind !== "fit" || o.result.kind !== "suggestion") return;
-    const p = o.platform;
-    if (modelRef.current.tabs[p].body !== o.base) return; // the text changed after the suggestion was made: Accept would be a different change
-    const a = acceptFit(modelRef.current, p, o.result.text);
-    if (!a) return;
-    update(a.model);
-    setOpen(null);
-    resolve(o.logId, "accepted");
-    let used = false;
-    const id = toast(`Fitted for ${platformName(p)}. Your main text and the other platforms are unchanged.`, {
-      label: "Undo",
-      run: () => {
-        if (used) return;
-        used = true;
-        latest.current.closeToast(id);
-        const r = undoFit(modelRef.current, p, a.accepted, a.before);
-        if (!r.ok) {
-          latest.current.toast(r.reason === "changed" ? `Not undone: you changed the ${platformName(p)} text since. Nothing was overwritten.` : `Not undone: ${platformName(p)} already left the composer.`);
-          return;
-        }
-        latest.current.update(r.model);
-        resolve(o.logId, "shown");
-        latest.current.toast(`Undone. ${platformName(p)} has its earlier text again.`);
-        // the Undo button is gone now: the cursor goes back to the box (only when that platform's box is still the one on screen)
-        if (latest.current.picked === p) focusBox();
-      },
-    });
-    focusBox();
+    if (open && acceptSuggestion(env, open)) setOpen(null);
   };
 
   const dismiss = () => {
     const o = open;
     if (!o) return;
-    resolve(o.logId, "dismissed");
+    memory.current = rememberEdits(o);
+    env.resolveLog(o.logId, "dismissed");
     setOpen(null);
     // the cursor goes back to the button that opened it
     const back = document.getElementById(o.kind === "fit" ? "fit-suggest" : "fit-split");
     requestAnimationFrame(() => back?.focus({ preventScroll: true }));
   };
 
+  /** "Ask again" after the text changed: a new suggestion from the text as it is now, and the old edits are let go. */
   const again = () => {
     const o = open;
     if (!o) return;
-    resolve(o.logId, "dismissed");
-    openFit(o.platform, o.kind);
+    memory.current = null;
+    env.resolveLog(o.logId, "dismissed");
+    setOpen(openSuggestion(env, o.platform, o.kind, ++counter.current));
   };
 
   const editPart = (i: number, text: string) => setOpen((o) => (o && o.kind === "thread" ? { ...o, parts: o.parts.map((x, j) => (j === i ? text : x)) } : o));
 
-  const copy = (text: string, msg: string) => {
-    void navigator.clipboard?.writeText(text).catch(() => {});
-    toast(msg);
-  };
-  const copyPart = (platform: PlatformId) => (text: string, label: string) => copy(text, `Copied ${label}, not posted. Paste it into ${platformName(platform)} yourself.`);
-  const copyAll = (platform: PlatformId) => (texts: string[]) => copy(texts.join("\n\n"), `Copied all ${texts.length} parts, not posted. Paste them into ${platformName(platform)} one after the other.`);
+  // Copy: "Copied" is said only after the browser says the text was written. If not, the part's text is selected and the message says so.
+  const copyPart = (platform: PlatformId) => (i: number, text: string) =>
+    void copyAndSay(text, `Copied part ${i + 1}, not posted. Paste it into ${platformName(platform)} yourself.`, () => selectBox(document.getElementById(`part-ta-${i + 1}`) as HTMLTextAreaElement | null)).then((msg) => toast(msg));
+  const copyAll = (platform: PlatformId) => (texts: string[]) =>
+    void copyAndSay(texts.join("\n\n"), `Copied all ${texts.length} parts, not posted. Paste them into ${platformName(platform)} one after the other.`, () => selectBox(document.getElementById("part-ta-1") as HTMLTextAreaElement | null), {
+      selectedHint: "Part 1 is selected: press Ctrl+C, then do the same for each part.",
+    }).then((msg) => toast(msg));
 
   // When a suggestion opens, the cursor goes to it and the panel is scrolled fully into view, clear of the bottom bar (the same measuring as "Trim it").
   const visible = open !== null && open.platform === picked;

@@ -154,8 +154,9 @@ export const HOWTO_STEPS: ReadonlyArray<{ title: string; text: string }> = [
  * The words of the switch, in BOTH states: its label, its help line, the line under the title, the heading of the right card and the
  * small hint under the main box all change with the switch. The strings are the mockup's, word for word (a test pins every one).
  * Turning the switch ON does NOT rewrite anything: it shows a list of platforms; the one you pick gets its own box, which starts with
- * the main text. The suggestions (m4-design section 7, slice S5b) are planned but not built, so nothing here may claim an automatic
- * conversion.
+ * the main text. "Suggest a fit" and the thread preview (src/components/composer/fit-panel.tsx) are built, but they only ever make a
+ * suggestion when a button is pressed and change one platform's text only on Accept; nothing here may claim an automatic conversion.
+ * (Switching the toggle itself never writes a suggestion anywhere.)
  */
 export const TOGGLE_WORDS = {
   off: {
