@@ -175,7 +175,7 @@
 .sv .c3-fit-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .sv .c3-parts { display: grid; gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
 .sv .c3-parts label { display: block; margin-bottom: 4px; font-size: 13.5px; font-weight: 700; }
-.sv .c3-parts textarea { min-height: 84px; }
+.sv .c3-parts textarea { min-height: 84px; max-height: 16em; field-sizing: content; } /* grows with the text where the browser can; the rows are the fallback */
 
 /* ---------- the bottom bar ---------- */
 .sv .c3-dock { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 28px; background: color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }

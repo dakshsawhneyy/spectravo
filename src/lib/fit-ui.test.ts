@@ -284,6 +284,8 @@ describe("wiring: never automatic, never silent, undoable, ON-editor only", () =
     expect(flat(useFit)).toMatch(/if \(used\) return; used = true; latest\.current\.closeToast\(id\);/);
     expect(flat(useFit)).toContain("latest.current.update(r.model);");
     expect(useFit).toMatch(/Not undone: you changed the/);
+    // the Undo button disappears when used: the cursor goes back to that platform's box (never to another platform's)
+    expect(flat(useFit)).toContain("if (latest.current.picked === p) focusBox();");
   });
   it("the log: written when a suggestion is OPENED, answered on Accept / Dismiss / Undo, best effort and silent; nothing writes it on typing", () => {
     expect(useFit.match(/recordSuggestionAction\(/g)).toHaveLength(1);

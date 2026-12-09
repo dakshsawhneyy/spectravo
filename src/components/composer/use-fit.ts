@@ -37,9 +37,9 @@ export function useFit({ modelRef, picked, update, toast, closeToast, ensurePost
   const panelRef = useRef<HTMLElement | null>(null);
   const counter = useRef(0);
   // the Undo message is clicked later: it must call the newest versions of these, not the ones of the render that made it
-  const latest = useRef({ update, toast, closeToast });
+  const latest = useRef({ update, toast, closeToast, picked });
   useLayoutEffect(() => {
-    latest.current = { update, toast, closeToast };
+    latest.current = { update, toast, closeToast, picked };
   });
 
   const record = useCallback(
@@ -100,6 +100,8 @@ export function useFit({ modelRef, picked, update, toast, closeToast, ensurePost
         latest.current.update(r.model);
         resolve(o.logId, "shown");
         latest.current.toast(`Undone. ${platformName(p)} has its earlier text again.`);
+        // the Undo button is gone now: the cursor goes back to the box (only when that platform's box is still the one on screen)
+        if (latest.current.picked === p) focusBox();
       },
     });
     focusBox();

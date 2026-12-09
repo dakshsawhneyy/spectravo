@@ -41,6 +41,9 @@ function DiffView({ diff }: { diff: DiffPiece[] }) {
   );
 }
 
+/** How tall a part's box is: from the text it STARTED with, so it does not grow or shrink while the person types in it (no jumping). */
+const partRows = (len: number) => Math.min(8, Math.max(3, Math.ceil(len / 50) + 1));
+
 function ThreadParts({ result, parts, onEditPart, onCopyPart, onCopyAll }: { result: ThreadSplit; parts: string[]; onEditPart: (i: number, text: string) => void; onCopyPart: (text: string, label: string) => void; onCopyAll: (texts: string[]) => void }) {
   const n = parts.length;
   return (
@@ -53,7 +56,7 @@ function ThreadParts({ result, parts, onEditPart, onCopyPart, onCopyAll }: { res
           return (
             <li key={i} data-testid={`part-${i + 1}`}>
               <label htmlFor={`part-ta-${i + 1}`}>Part {i + 1} of {n}</label>
-              <textarea id={`part-ta-${i + 1}`} data-testid={`part-ta-${i + 1}`} value={t} rows={4} onChange={(e) => onEditPart(i, e.target.value)} />
+              <textarea id={`part-ta-${i + 1}`} data-testid={`part-ta-${i + 1}`} value={t} rows={partRows(result.parts[i]?.text.length ?? t.length)} onChange={(e) => onEditPart(i, e.target.value)} />
               <div className="c3-cnt">
                 <span>
                   {fmtN(used)} / {fmtN(result.limit)} {over > 0 ? <span className="c3-chip bad">over by {fmtN(over)}</span> : <span className="c3-chip ok">fits</span>}
