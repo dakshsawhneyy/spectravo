@@ -584,6 +584,21 @@ describe("bounded work (S-128 F7)", () => {
     }
     expect(count("bluesky", big)).toBeGreaterThan(300 * THREAD_MAX_PARTS);
   });
+  it("the refusal comes after a handful of length checks, not thousands: counted, so no clock and no machine can change the answer (the 'more than 50 parts' early exit)", () => {
+    const big = "A sentence that is about forty characters ok. ".repeat(420);
+    for (const p of ["x", "bluesky"] as const) {
+      // (Threads is not here: 19,320 characters is 39 posts of 500, which is a thread it should make)
+      expect(count(p, big), `${p} must be over the ${THREAD_MAX_PARTS}-post bound for this test to mean anything`).toBeGreaterThan(limit(p) * THREAD_MAX_PARTS);
+      const check = vi.spyOn(PLATFORM_RULES[p], "check");
+      const cnt = vi.spyOn(PLATFORM_RULES[p], "count");
+      const r = splitThread(big, p);
+      const calls = check.mock.calls.length + cnt.mock.calls.length;
+      check.mockRestore();
+      cnt.mockRestore();
+      expect(r, p).toMatchObject({ kind: "cannot", reason: expect.stringContaining("more than 50 parts") });
+      expect(calls, `${p}: length checks made before refusing`).toBeLessThanOrEqual(6);
+    }
+  });
   it("the biggest ordinary texts still work: 20,000 characters of Japanese or of plain sentences split on Threads in well under 3 s", () => {
     const jp = "日本語のテキスト".repeat(2500);
     const plain = "word. ".repeat(3000);
