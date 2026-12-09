@@ -6,11 +6,16 @@
 // ever hold a suggestion these rules really made.
 //
 // What it will never do (each one has a test):
-//   - cut inside a word, a link, a #tag, an @name or an emoji;
+//   - cut inside a word, a link, an email address, a #tag, an @name or an emoji. A "word" here is what sits between two spaces, so
+//     "state-of-the-art", "$1,000.00", "C:\Users\daksh" and "a+b=c" are each ONE word. Only a single word longer than a whole post is
+//     cut (between the pieces the Unicode word rules find: a long run of Chinese or Japanese has no spaces), and it is marked;
 //   - change a word (it only drops whole sentences, tidies spaces and line breaks, or, on Threads, drops the "#" of extra tags);
-//   - count by itself: every length comes from the platform's own rules in this folder (the one counter).
+//   - count by itself: every length comes from the platform's own rules in this folder (the one counter);
+//   - do an unbounded amount of work: see FIT_MAX_WORK and THREAD_MAX_PARTS (a huge or adversarial text is refused before any
+//     expensive step, so one request stays cheap in the browser and on the server).
 // Imports: only files in this folder (rules-purity.test.ts).
 import { PLATFORM_RULES } from "./index";
+import { BYTE_LIMIT, byteCount } from "./bluesky";
 import { PLATFORM_IDS, normalizeNewlines, prepareText, type PlatformId } from "./common";
 import { extractHashtagsWithIndices, extractUrlsWithIndices } from "./twitter";
 
@@ -18,6 +23,26 @@ import { extractHashtagsWithIndices, extractUrlsWithIndices } from "./twitter";
 export const FIT_MAX_CHARS = 20_000;
 /** A thread of more parts than this is not offered: it is a different kind of post. */
 export const THREAD_MAX_PARTS = 50;
+/**
+ * How much work a text may cost before it is refused (S-128 F7). X's own link finder (twitter-text, used by the counter too) gets
+ * slow on one long run with no spaces and many dots ("a.a.a.a...": about length x dots x 10 ns, so 20,000 characters of it take
+ * over a second per pass, and one request used to make dozens of passes). The weight is length x dots of every such run: a normal
+ * text is under 100,000, a 2,000-character link is about 20,000, and 4,000,000 is about 40 ms per pass. It is worked out from the
+ * text alone (no clock), so every machine refuses the same texts.
+ */
+export const FIT_MAX_WORK = 4_000_000;
+const TOO_HEAVY = "This text has a very long stretch with no spaces and many dots in it, which Spectravo cannot work on safely. Add spaces or shorten it.";
+const TOO_MANY = `This would be more than ${THREAD_MAX_PARTS} parts. Shorten the text first, or split it by hand.`;
+/** length x dots, summed over every run of text without spaces. */
+export function workWeight(text: string): number {
+  let w = 0;
+  for (const m of text.matchAll(/\S+/g)) {
+    let dots = 0;
+    for (let i = m[0].indexOf("."); i !== -1; i = m[0].indexOf(".", i + 1)) dots++;
+    w += m[0].length * dots;
+  }
+  return w;
+}
 export const FIT_PRODUCER = "fit@1";
 export const THREAD_PRODUCER = "thread_split@1";
 
@@ -53,9 +78,39 @@ function pieces(text: string, granularity: "sentence" | "word"): string[] {
 
 type Span = [number, number];
 
-/** Stretches that must never be cut or pulled apart: links, #tags, @names. */
+/**
+ * Email addresses: letters, digits and . _ % + - before the @, a dotted domain after it (plain ASCII, as in nearly every address; this
+ * way a Japanese sentence that runs into an address is not swallowed by it). Found by walking out from each "@", not with a regular
+ * expression that tries every start: on 20,000 letters with no "@" that took 10 seconds. Every character is looked at a fixed number
+ * of times, so the cost grows with the length of the text, not with its square.
+ */
+function emailSpans(text: string): Span[] {
+  const local = (c: string) => /^[A-Za-z0-9._%+-]$/.test(c);
+  const label = (c: string) => /^[A-Za-z0-9-]$/.test(c);
+  const out: Span[] = [];
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    let start = at;
+    while (start > 0 && local(text[start - 1])) start--;
+    if (start === at) continue;
+    let end = at + 1;
+    let labels = 0;
+    for (;;) {
+      let e = end;
+      while (e < text.length && label(text[e])) e++;
+      if (e === end) break;
+      labels++;
+      end = e;
+      if (text[end] === "." && end + 1 < text.length && label(text[end + 1])) end++;
+      else break;
+    }
+    if (labels >= 2) out.push([start, end]);
+  }
+  return out;
+}
+
+/** Stretches that must never be cut or pulled apart: links, email addresses, #tags, @names. */
 function protectedSpans(text: string): Span[] {
-  const found: Span[] = [];
+  const found: Span[] = emailSpans(text);
   for (const u of extractUrlsWithIndices(text)) found.push([u.indices[0], u.indices[1]]);
   for (const h of extractHashtagsWithIndices(text)) found.push([h.indices[0], h.indices[1]]);
   for (const m of text.matchAll(/(^|[^\p{L}\p{N}_@])(@[\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu)) {
@@ -76,8 +131,7 @@ function protectedSpans(text: string): Span[] {
 const ABBREVIATIONS = /(?:^|[\s("'])(?:e\.g|i\.e|vs|cf|mr|mrs|ms|dr|prof|approx|est)\.\s*$/i;
 
 /** Sentences (each keeps its own trailing spaces / line break, so joining them gives the text back). */
-function sentences(text: string): string[] {
-  const spans = protectedSpans(text);
+function sentences(text: string, spans: Span[]): string[] {
   const raw = pieces(text, "sentence");
   const out: string[] = [];
   let at = 0;
@@ -97,9 +151,18 @@ function lengthOk(platform: PlatformId, text: string): boolean {
   return !PLATFORM_RULES[platform].check(text).problems.some((p) => p.code === "too_long" || p.code === "too_long_bytes");
 }
 
-function overBy(platform: PlatformId, text: string): number {
+/** How far over the platform's length the text is: in the platform's own count and (Bluesky only) in UTF-8 bytes. 0 and 0 = no length problem. */
+export function overLength(platform: PlatformId, text: string): { chars: number; bytes: number } {
   const r = PLATFORM_RULES[platform];
-  return Math.max(0, r.count(text) - r.limit);
+  return { chars: Math.max(0, r.count(text) - r.limit), bytes: platform === "bluesky" ? Math.max(0, byteCount(text) - BYTE_LIMIT) : 0 };
+}
+
+/** "5 characters", "768 bytes" or "5 characters and 768 bytes": what is over, in the words the person sees. */
+function overWords(o: { chars: number; bytes: number }): string {
+  const w: string[] = [];
+  if (o.chars > 0) w.push(plural(o.chars, "character", "characters"));
+  if (o.bytes > 0) w.push(plural(o.bytes, "byte", "bytes"));
+  return w.join(" and ");
 }
 
 // ---- tidy ----------------------------------------------------------------------------------------------------------------------
@@ -207,7 +270,7 @@ export type FitSuggestion = {
   total: number | null;
 };
 export type FitNothing = { kind: "nothing"; reason: "empty" | "fits" | "too_big"; message: string };
-export type FitCannot = { kind: "cannot"; platform: PlatformId; reason: string; over: number };
+export type FitCannot = { kind: "cannot"; platform: PlatformId; reason: string; over: number; overBytes: number };
 export type FitResult = FitSuggestion | FitNothing | FitCannot;
 
 /** Largest k (1..n-1... ) so that `build(k)` still fits. Prefixes only get longer, so a binary search finds it; one linear step-down checks it. */
@@ -234,6 +297,7 @@ function largestFitting(n: number, fitsK: (k: number) => boolean): number {
 export function fit(text: string, platform: PlatformId): FitResult {
   if (text.length > FIT_MAX_CHARS) return { kind: "nothing", reason: "too_big", message: `This text is longer than ${fmt(FIT_MAX_CHARS)} characters, which Spectravo cannot work on.` };
   if (!prepareText(text)) return { kind: "nothing", reason: "empty", message: "Write something first, then Spectravo can suggest a fit." };
+  if (workWeight(text) > FIT_MAX_WORK) return { kind: "nothing", reason: "too_big", message: TOO_HEAVY };
   const rules = PLATFORM_RULES[platform];
   const usedBefore = rules.count(text);
   const changes: string[] = [];
@@ -251,7 +315,7 @@ export function fit(text: string, platform: PlatformId): FitResult {
   let kept: number | null = null;
   let total: number | null = null;
   if (!lengthOk(platform, work)) {
-    const sents = sentences(work);
+    const sents = sentences(work, protectedSpans(work));
     total = sents.length;
     const prefix = (k: number) => sents.slice(0, k).join("");
     let k = largestFitting(sents.length, (n) => lengthOk(platform, prefix(n)));
@@ -268,11 +332,13 @@ export function fit(text: string, platform: PlatformId): FitResult {
     }
     if (k === 0 || !lengthOk(platform, result)) {
       const first = sents[0] ?? work;
+      const over = overLength(platform, first);
       return {
         kind: "cannot",
         platform,
-        over: overBy(platform, first),
-        reason: `The first sentence alone is ${plural(overBy(platform, first), "character", "characters")} over the ${name(platform)} limit, so a shorter version would have to cut inside it. Spectravo never does that.`,
+        over: over.chars,
+        overBytes: over.bytes,
+        reason: `The first sentence alone is ${overWords(over)} over the ${name(platform)} limit, so a shorter version would have to cut inside it. Spectravo never does that.`,
       };
     }
     work = result.trim();
@@ -330,49 +396,71 @@ export type ThreadSplit = {
 export type ThreadNo = { kind: "not_needed"; message: string } | { kind: "cannot"; platform: PlatformId; reason: string };
 export type ThreadResult = ThreadSplit | ThreadNo;
 
-type Unit = { text: string; mid: boolean };
+export type Unit = { text: string; mid: boolean };
 
 const digits = (n: number) => String(n).length;
 /** The longest number-tag a part of an n-part thread can carry: " 99/99". Parts are packed to fit WITH it, so the real "1/3" is never longer. */
 const worstTag = (n: number) => ` ${"9".repeat(digits(n))}/${"9".repeat(digits(n))}`;
 
-/** Words and protected stretches (a link, #tag, @name is ONE atom). Joined, they give the sentence back. */
-function atomsOf(sentence: string): string[] {
-  const spans = protectedSpans(sentence);
+/**
+ * The pieces ONE word (what sits between two spaces) is cut into when it is longer than a whole post on its own. A link, email address,
+ * #tag or @name inside it stays whole; the rest is cut where the Unicode word rules say (so a long run of Chinese or Japanese, which has
+ * no spaces, can still be split). `at` is where the word starts in the text the spans were found in. Joined, they give the word back.
+ */
+function atomsOf(word: string, spans: Span[], at: number): string[] {
   const out: string[] = [];
-  let at = 0;
+  let pos = 0;
   const addPlain = (s: string) => {
     for (const w of pieces(s, "word")) out.push(w);
   };
-  for (const [a, b] of spans) {
-    if (a > at) addPlain(sentence.slice(at, a));
-    out.push(sentence.slice(a, b));
-    at = b;
+  for (const [sa, sb] of spans) {
+    const a = Math.max(sa - at, 0);
+    const b = Math.min(sb - at, word.length);
+    if (b <= pos || a >= word.length) continue;
+    if (a > pos) addPlain(word.slice(pos, a));
+    out.push(word.slice(Math.max(a, pos), b));
+    pos = b;
   }
-  if (at < sentence.length) addPlain(sentence.slice(at));
+  if (pos < word.length) addPlain(word.slice(pos));
   return out;
 }
 
-/** Greedy: the longest runs of units that fit with the number. null = one unit alone does not fit (nothing to cut it with). */
-function pack(units: Unit[], fits: (s: string) => boolean): { body: string; mid: boolean }[] | null {
+/**
+ * The longest runs of units that fit, from the start (greedy). null = one unit alone does not fit (nothing left to cut it with).
+ * Each part is found by doubling the number of units until one does not fit and then halving back, then checked one step at a time: a few
+ * length checks per part instead of one per unit (S-128 F7: a long text used to cost thousands of checks). Adding a unit never makes a
+ * text shorter, so this finds exactly what the one-unit-at-a-time version finds (a test compares them; exported for that test).
+ */
+export function pack(units: Unit[], fits: (s: string) => boolean): { body: string; mid: boolean }[] | null {
   const parts: { body: string; mid: boolean }[] = [];
-  let cur = "";
-  let mid = false;
-  for (const u of units) {
-    const cand = cur + u.text;
-    if (cur === "" ? fits(u.text.trim()) : fits(cand.trim())) {
-      cur = cand;
-      mid = mid || u.mid;
-      continue;
+  const text = (from: number, to: number) => units.slice(from, to).map((u) => u.text).join("").trim();
+  let i = 0;
+  while (i < units.length) {
+    const room = units.length - i;
+    const ok = (k: number) => fits(text(i, i + k));
+    if (!ok(1)) return null;
+    let lo = 1; // fits
+    let hi = 1; // largest size not yet known to fail
+    while (hi < room && ok(Math.min(hi * 2, room))) {
+      lo = Math.min(hi * 2, room);
+      hi = lo;
     }
-    if (cur.trim()) parts.push({ body: cur.trim(), mid });
-    cur = u.text.replace(/^\s+/, "");
-    mid = u.mid;
-    if (!fits(cur.trim())) return null;
+    if (lo < room) {
+      let bad = Math.min(hi * 2, room); // does not fit
+      while (bad - lo > 1) {
+        const mid = (lo + bad) >> 1;
+        if (ok(mid)) lo = mid;
+        else bad = mid;
+      }
+    }
+    while (lo > 1 && !ok(lo)) lo--; // never trust the search alone
+    const body = text(i, i + lo);
+    if (body) parts.push({ body, mid: units.slice(i, i + lo).some((u) => u.mid) });
+    i += lo;
   }
-  if (cur.trim()) parts.push({ body: cur.trim(), mid });
   return parts;
 }
+
 
 /**
  * Split a text that is too long for `platform` into numbered parts ("1/3"): whole sentences, packed from the start, every part within the
@@ -386,23 +474,37 @@ export function splitThread(text: string, platform: PlatformId): ThreadResult {
   const rules = PLATFORM_RULES[platform];
   const body = tidy(text);
   if (!body) return { kind: "not_needed", message: "Write something first." };
+  // refuse BEFORE any expensive step (S-128 F7): a text that is too heavy for the link finder, or too long for 50 parts, is not worked on
+  if (workWeight(body) > FIT_MAX_WORK) return { kind: "cannot", platform, reason: TOO_HEAVY };
   if (lengthOk(platform, body)) return { kind: "not_needed", message: `This already fits one ${name(platform)} post. No thread needed.` };
+  if (rules.count(body) > rules.limit * THREAD_MAX_PARTS) return { kind: "cannot", platform, reason: TOO_MANY };
 
-  const sents = sentences(body);
+  // found ONCE for the whole text (the link finder is the expensive part), then reused for every long word
+  const spans = protectedSpans(body);
+  const sents = sentences(body, spans);
   let digitsGuess = 1;
   for (let round = 0; round < 4; round++) {
     const tag = worstTag(Number("9".repeat(digitsGuess)));
     const fits = (s: string) => lengthOk(platform, s + tag);
     let longSentences = 0;
     const units: Unit[] = [];
+    let at = 0; // where this sentence starts in `body`
     for (const s of sents) {
+      const start = at;
+      at += s.length;
       if (fits(s.trim())) {
         units.push({ text: s, mid: false });
         continue;
       }
       longSentences++;
-      // longer than a whole post on its own: its words, so a part can end between two words
-      for (const a of atomsOf(s)) units.push({ text: a, mid: true });
+      // longer than a whole post on its own: cut BETWEEN WORDS (what sits between two spaces), so a part can end between two words.
+      // Only a single word that is itself longer than a whole post is cut further.
+      let wordAt = start;
+      for (const w of s.match(/\s+|\S+/g) ?? []) {
+        if (/^\s/.test(w) || fits(w)) units.push({ text: w, mid: true });
+        else for (const a of atomsOf(w, spans, wordAt)) units.push({ text: a, mid: true });
+        wordAt += w.length;
+      }
     }
     const parts = pack(units, fits);
     if (!parts) {
@@ -415,7 +517,7 @@ export function splitThread(text: string, platform: PlatformId): ThreadResult {
       };
     }
     if (parts.length > THREAD_MAX_PARTS) {
-      return { kind: "cannot", platform, reason: `This would be more than ${THREAD_MAX_PARTS} parts. Shorten the text first, or split it by hand.` };
+      return { kind: "cannot", platform, reason: TOO_MANY };
     }
     if (digits(parts.length) > digitsGuess) {
       digitsGuess = digits(parts.length);

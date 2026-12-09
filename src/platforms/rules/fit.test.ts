@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLATFORM_RULES } from "./index";
 import { PLATFORM_IDS, type PlatformId } from "./common";
-import { canThread, diffText, fit, splitThread, tidy, FIT_MAX_CHARS, THREAD_MAX_PARTS, type FitSuggestion, type ThreadSplit } from "./fit";
+import { canThread, diffText, fit, overLength, pack, splitThread, tidy, workWeight, FIT_MAX_CHARS, FIT_MAX_WORK, THREAD_MAX_PARTS, type FitSuggestion, type ThreadSplit, type Unit } from "./fit";
+import { byteCount } from "./bluesky";
 
 // M4 S5b: "Suggest a fit" and the thread splitter, as plain functions (m4-design.md section 9, row S5b). No browser, no database.
 // Every case below was written to fail for one specific wrong behaviour; the mutations that were tried are listed in s124-report.md.
@@ -372,5 +373,231 @@ describe("thread splitter: numbered parts, every one within the limit, whole sen
 describe("what this file is allowed to be", () => {
   it("every platform has a limit the suggestions are measured against (the rules folder is the one counter)", () => {
     for (const p of PLATFORM_IDS) expect(limit(p)).toBeGreaterThan(0);
+  });
+});
+
+// ---- S-128 F2: never cut inside what a person reads as ONE word --------------------------------------------------------------------
+// A "word" is what sits between two spaces. The thread splitter used to cut a long sentence at the Unicode word rules, which break at @ - $ \ +.
+const WHOLE_TOKENS = [
+  "daksh.sawhney@example.com", // an email address
+  "first.last+tag@mail.example.co.uk",
+  "state-of-the-art",
+  "well-known-long-hyphenated-word",
+  "$1,000.00",
+  "€2.500,50",
+  "50%",
+  "C:\\Users\\daksh\\notes.txt", // a path
+  "/home/daksh/projects/spectravo/README.md",
+  "a+b=c",
+  "3.14159",
+  "10:30",
+  "v1.2.3",
+  "U.S.A.",
+  "don't",
+  "spectravo.dev/docs",
+  "@daksh_dev",
+  "@a.b-c",
+  "#buildinpublic",
+  "#100DaysOfCode",
+  "https://github.com/spectravo/spectravo/blob/main/docs/m4-composer-notes.md",
+];
+describe("thread splitter: never cuts inside an email, a hyphenated word, an amount, a path (S-128 F2)", () => {
+  const head = (off: number) => "word ".repeat(Math.ceil(off / 5)).slice(0, off);
+  // ONE long sentence with no full stop, so the splitter has to cut between words
+  const text = (tok: string, off: number) => `${head(off)}${tok} ${"more ".repeat(70)}`.trim();
+  const range: Record<string, [number, number]> = { x: [240, 280], bluesky: [250, 300], threads: [440, 500] };
+  it.each(WHOLE_TOKENS)("%s is whole in one part, wherever the cut falls (offsets around each platform's limit)", (tok) => {
+    for (const p of ["x", "bluesky", "threads"] as const) {
+      const [lo, hi] = range[p];
+      for (let off = lo; off <= hi; off += 2) {
+        const r = splitThread(text(tok, off), p);
+        if (r.kind !== "thread") continue;
+        expect(
+          r.parts.some((x) => x.body.includes(tok)),
+          `${p}: "${tok}" at offset ${off} was cut: ${JSON.stringify(r.parts.map((x) => x.body.slice(-24) + " | " + x.body.slice(0, 24)))}`,
+        ).toBe(true);
+      }
+    }
+  }, 60_000);
+  it("the Skeptic's probe: no part ends or starts inside the email address at any offset 250-285, X and Bluesky", () => {
+    for (const p of ["x", "bluesky"] as const) {
+      for (let off = 250; off <= 285; off++) {
+        const r = splitThread(`${"word ".repeat(Math.ceil(off / 5)).slice(0, off)}mail daksh.sawhney@example.com about it ${"more ".repeat(60)}`, p);
+        if (r.kind !== "thread") continue;
+        for (const part of r.parts) {
+          expect(part.body.endsWith("@"), `${p} ${off}`).toBe(false);
+          expect(part.body.startsWith("example.com"), `${p} ${off}`).toBe(false);
+        }
+      }
+    }
+  });
+  it("ONE word longer than a whole post (a long run of Japanese, no spaces) is the only thing that is cut, marked as cut inside a long sentence, and nothing is lost", () => {
+    const jp = "日本語のテキストを書いています、".repeat(40); // 640 characters, no spaces, no full stop (a full stop would end a sentence)
+    const r = thread(jp, "bluesky");
+    expect(r.parts.length).toBeGreaterThan(2);
+    expect(r.parts.every((x) => x.midSentence)).toBe(true);
+    expect(r.parts.map((x) => x.body).join("")).toBe(jp);
+    for (const part of r.parts) expect(lengthErrors("bluesky", part.text)).toEqual([]);
+  });
+  it("a Latin word longer than a post is not cut: it is 'can't split' (cutting it would be cutting inside a word)", () => {
+    const r = splitThread(`Intro sentence here. ${"a".repeat(400)} and the rest.`, "bluesky");
+    expect(r).toMatchObject({ kind: "cannot" });
+    if (r.kind === "cannot") expect(r.reason).toMatch(/single word in this text is longer than a whole Bluesky post/);
+  });
+  it("each kind of protected thing is found by its own rule (#tag, @name, email, link): none of them is ever cut at ANY offset of a Japanese run", () => {
+    // Between spaces a tag is one word and is never cut. Inside a run with no spaces (Japanese), after a comma, the span rules are what holds it.
+    const cjk = "日本語のテキスト".repeat(200);
+    for (const tok of ["、#buildinpublic、", "、@daksh_dev、", "daksh@example.com", "、https://example.com/a/b、"]) {
+      const whole = tok.replace(/、/g, "");
+      let cut = 0;
+      let tried = 0;
+      for (let off = 100; off <= 296; off++) {
+        const r = splitThread(cjk.slice(0, off) + tok + cjk.slice(off, off + 200), "bluesky");
+        if (r.kind !== "thread") continue;
+        tried++;
+        if (!r.parts.some((x) => x.body.includes(whole))) cut++;
+      }
+      expect(tried).toBeGreaterThan(150);
+      expect(cut, `${whole} was cut ${cut} times`).toBe(0);
+    }
+  }, 60_000);
+});
+
+describe("the greedy packer finds exactly what a one-unit-at-a-time packer finds (S-128 F7: it does it in a few checks per part)", () => {
+  /** the original loop: add one unit at a time until the next does not fit */
+  function naive(units: Unit[], fits: (s: string) => boolean) {
+    const parts: { body: string; mid: boolean }[] = [];
+    let cur = "";
+    let mid = false;
+    for (const u of units) {
+      const cand = cur + u.text;
+      if (cur === "" ? fits(u.text.trim()) : fits(cand.trim())) {
+        cur = cand;
+        mid = mid || u.mid;
+        continue;
+      }
+      if (cur.trim()) parts.push({ body: cur.trim(), mid });
+      cur = u.text.replace(/^\s+/, "");
+      mid = u.mid;
+      if (!fits(cur.trim())) return null;
+    }
+    if (cur.trim()) parts.push({ body: cur.trim(), mid });
+    return parts;
+  }
+  const rnd = (seed: number) => {
+    let x = seed * 2654435761 + 7;
+    return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
+  };
+  it("same parts, same flags, on 300 random unit lists and several limits (including a unit that cannot fit)", () => {
+    const WORDS = ["a", "bb", "ccc", "dddd", "word", "longerword", "x".repeat(25), " ", "  ", "\n"];
+    let mismatches = 0;
+    let nulls = 0;
+    for (let s = 1; s <= 300; s++) {
+      const next = rnd(s);
+      const n = 1 + Math.floor(next() * 120);
+      const units: Unit[] = Array.from({ length: n }, () => ({ text: WORDS[Math.floor(next() * WORDS.length)] + (next() > 0.6 ? " " : ""), mid: next() > 0.8 }));
+      for (const max of [10, 24, 60, 140]) {
+        const fits = (t: string) => t.length <= max;
+        const a = pack(units, fits);
+        const b = naive(units, fits);
+        if (b === null) nulls++;
+        if (JSON.stringify(a) !== JSON.stringify(b)) mismatches++;
+      }
+    }
+    expect(mismatches).toBe(0);
+    expect(nulls).toBeGreaterThan(10); // the "does not fit at all" branch was really exercised
+  });
+  it("makes few length checks: a 3,000-unit list at a limit of 300 characters is packed in well under 3,000 checks (it was one per unit)", () => {
+    const units: Unit[] = Array.from({ length: 3000 }, (_, i) => ({ text: i % 2 ? " " : "word", mid: false }));
+    let checks = 0;
+    const parts = pack(units, (t) => (checks++, t.length <= 300));
+    expect(parts!.length).toBeGreaterThan(10);
+    expect(checks).toBeLessThan(parts!.length * 40);
+    expect(checks).toBeLessThan(1500);
+  });
+});
+
+// ---- S-128 F6: Bluesky's byte limit gets the right words and the thread button ---------------------------------------------------------
+describe("Bluesky's 3,000-byte limit (S-128 F6)", () => {
+  const FAMILY = "👨‍👩‍👧‍👦"; // 1 character (grapheme), 25 bytes
+  const text = FAMILY.repeat(150) + ". Second sentence.";
+  it("the counter says it fits (168 of 300) but it is over the byte limit by 768 bytes: overLength says both", () => {
+    expect(count("bluesky", text)).toBe(168);
+    expect(overLength("bluesky", text)).toEqual({ chars: 0, bytes: 768 });
+    expect(overLength("bluesky", "short")).toEqual({ chars: 0, bytes: 0 });
+    expect(overLength("x", text).bytes).toBe(0); // only Bluesky has a byte limit
+  });
+  it("'Suggest a fit' says N bytes over, not '0 characters'", () => {
+    const r = fit(text, "bluesky");
+    expect(r.kind).toBe("cannot");
+    if (r.kind === "cannot") {
+      expect(r.over).toBe(0);
+      expect(r.overBytes).toBe(751); // the first sentence alone: 150 families (3,750 bytes) + the full stop = 3,751
+      expect(r.reason).toContain("bytes over the Bluesky limit");
+      expect(r.reason).not.toContain("0 characters");
+    }
+  });
+  it("a text over BOTH limits names both", () => {
+    const both = FAMILY.repeat(130) + "x".repeat(200) + ".";
+    const r = fit(both, "bluesky");
+    expect(r.kind === "cannot" && r.reason).toMatch(/\d+ characters and [\d,]+ bytes over the Bluesky limit/);
+  });
+  it("the thread splitter splits it, and every part is within BOTH limits", () => {
+    const t = thread(text, "bluesky");
+    expect(t.parts.length).toBe(2);
+    for (const part of t.parts) {
+      expect(lengthErrors("bluesky", part.text)).toEqual([]);
+      expect(byteCount(part.text)).toBeLessThanOrEqual(3000);
+    }
+  });
+});
+
+// ---- S-128 F7: the work one request may cost is bounded -------------------------------------------------------------------------------
+describe("bounded work (S-128 F7)", () => {
+  const ADVERSARIAL = "a.".repeat(10_000); // the Skeptic's input: 20,000 characters, one unbroken run of dotted labels
+  it("workWeight is length x dots per unbroken run: a normal text is tiny, the adversarial text is far over the limit", () => {
+    expect(workWeight("")).toBe(0);
+    expect(workWeight("no dots here at all")).toBe(0);
+    expect(workWeight("a.b c.d.e")).toBe(3 * 1 + 5 * 2);
+    expect(workWeight("Release notes: see https://spectravo.dev/a.b/c.d now. ".repeat(370))).toBeLessThan(FIT_MAX_WORK / 20);
+    expect(workWeight(ADVERSARIAL)).toBe(20_000 * 10_000);
+    expect(workWeight("a.".repeat(1000))).toBeLessThan(FIT_MAX_WORK); // a 2,000-character dotted run is still fine
+  });
+  it("the adversarial text is refused up front on every platform, in plain words, in milliseconds (it took 7.6 s of CPU)", () => {
+    for (const p of PLATFORM_IDS) {
+      const t0 = performance.now();
+      const a = fit(ADVERSARIAL, p);
+      const b = splitThread(ADVERSARIAL, p);
+      expect(performance.now() - t0, `${p} fit + split`).toBeLessThan(750);
+      expect(a).toMatchObject({ kind: "nothing", reason: "too_big" });
+      expect(a.kind === "nothing" && a.message).toContain("very long stretch with no spaces and many dots");
+      if (canThread(p)) expect(b).toMatchObject({ kind: "cannot" });
+    }
+  });
+  it("a text that is more than 50 posts long is refused before it is split, on every thread platform", () => {
+    const big = "A sentence that is about forty characters ok. ".repeat(420); // 19,320 characters
+    for (const p of ["x", "bluesky", "threads"] as const) {
+      const t0 = performance.now();
+      const r = splitThread(big, p);
+      expect(performance.now() - t0, p).toBeLessThan(2500);
+      if (count(p, big) > limit(p) * THREAD_MAX_PARTS) expect(r).toMatchObject({ kind: "cannot", reason: expect.stringContaining("more than 50 parts") });
+    }
+    expect(count("bluesky", big)).toBeGreaterThan(300 * THREAD_MAX_PARTS);
+  });
+  it("the biggest ordinary texts still work: 20,000 characters of Japanese or of plain sentences split on Threads in well under 3 s", () => {
+    const jp = "日本語のテキスト".repeat(2500);
+    const plain = "word. ".repeat(3000);
+    for (const base of [jp, plain]) {
+      const t0 = performance.now();
+      const r = splitThread(base, "threads");
+      expect(performance.now() - t0).toBeLessThan(3000);
+      expect(r.kind).toBe("thread");
+    }
+  }, 30_000);
+  it("an email-less long run is not slow to scan for addresses (a regular expression made this 10 s)", () => {
+    const t0 = performance.now();
+    fit("日本語のテキスト".repeat(2500), "linkedin");
+    splitThread("日本語のテキスト".repeat(2500), "bluesky");
+    expect(performance.now() - t0).toBeLessThan(1500);
   });
 });
