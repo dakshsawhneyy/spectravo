@@ -8,51 +8,51 @@
     },
     "src/app/sv/art/buddy-failed.webp": {
       "sha256": "45883d5541f45e9cf240829b63dcb54409d4b917266f4051ac0e949cf61d13ae",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/buddy-live.webp": {
       "sha256": "87c9b8896b5035170591fff925828705034a0f14580df77d765dda39971d2ab7",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/buddy-post.webp": {
       "sha256": "b7998084944f74cadaae08c238502686dfbf3c7996aa075b2600a843f19b1790",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/buddy-retrying.webp": {
       "sha256": "236cb0a2bda7130c71d1c8528a335890c30755d86743ddc25b615a26605ae48d",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/buddy-scheduled.webp": {
       "sha256": "d79f526b73a44cc98550781f7a1b0bba7606e4f3d163756e85e64954f6322068",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/buddy-unsure.webp": {
       "sha256": "07aab0b705584dfbe9df2a9e38353ca84d0018cbac716cdc5fafa407b6f5c2a4",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-failed.webp": {
       "sha256": "195a7905860583350309c3fb55a886b1bcea5fa679ade92479e5e9ce74ae145a",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-live.webp": {
       "sha256": "98cbe0c9f5495e4b66a542bb9638686c2eef8ee15893a4792ff6e0a5573a5858",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-post.webp": {
       "sha256": "d0514c003bcc4cb431bd16cf82fc7d463ed479baf1c9366ade4cd0051c4bec58",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-retrying.webp": {
       "sha256": "acb544fb375b708c91323e71416fd49a5f2db57ce7b6f403ac81f58fee4ba668",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-scheduled.webp": {
       "sha256": "8aa505dbca8edda1403748d7b752b71696a845bd33e9ed6caeac30e94cd51e19",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     },
     "src/app/sv/art/face-unsure.webp": {
       "sha256": "cce719bfacc3441cb830af1318d46ab6309f6079c8326b171f2d11df3e7f1834",
-      "signoff": "PENDING"
+      "signoff": "Skeptic S-123 2026-12-09"
     }
   }
 }
