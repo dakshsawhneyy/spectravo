@@ -125,6 +125,20 @@ describe.skipIf(!url)("suggestion log (Postgres)", () => {
     expect(await rows(d.postId)).toHaveLength(0);
   });
 
+  it("the Skeptic's adversarial text (\"a.\" x 10,000) costs the server almost nothing, on every platform and both kinds: nothing to suggest, nothing written (S-128 F7: it was 7.6 s of CPU per request)", async () => {
+    const d = await p.draft(LONG);
+    const heavy = "a.".repeat(10_000);
+    for (const platform of ["x", "bluesky", "threads"]) {
+      for (const kind of ["fit", "thread"] as const) {
+        const t0 = performance.now();
+        const r = await rec(d.postId, kind, heavy, platform);
+        expect(performance.now() - t0, `${platform}/${kind}`).toBeLessThan(750);
+        expect(r, `${platform}/${kind}`).toMatchObject({ ok: false, code: "nothing_to_suggest" });
+      }
+    }
+    expect(await rows(d.postId)).toHaveLength(0);
+  }, 60_000);
+
   it("a tab that already left the composer gets no row", async () => {
     const d = await p.draft(LONG);
     await p.pool.query("update post_variants set status = 'cancelled' where post_id = $1 and connection_id is not null", [d.postId]); // only a connected tab can leave `draft` (a pending tab cannot, by a CHECK)
