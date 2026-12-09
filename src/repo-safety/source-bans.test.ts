@@ -68,6 +68,14 @@ describe("65 canary: the scan really catches it, in a folder it has never seen (
     );
   });
 
+  it("the .mts, .cts, .cjs and .mjs files are scanned too (S-123 N1); .json and .md are not source", () => {
+    const js = `module.exports = { ${BANNED_PROP}: 1 };\n`;
+    withFiles(
+      { "src/a.mts": js, "src/b.cts": js, "src/c.cjs": js, "src/d.mjs": js, "src/e.js": js, "src/f.jsx": js, "src/g.d.ts": js, "src/h.json": js, "src/i.md": js },
+      (root) => expect(filesUsingBannedProp(root).sort()).toEqual(["src/a.mts", "src/b.cts", "src/c.cjs", "src/d.mjs", "src/e.js", "src/f.jsx", "src/g.d.ts"]),
+    );
+  });
+
   it("files outside src/, and src/repo-safety/ (whose tests must spell the word), are not scanned", () => {
     withFiles({ "website/x.tsx": use, "src/repo-safety/y.test.ts": use }, (root) => expect(filesUsingBannedProp(root)).toEqual([]));
   });

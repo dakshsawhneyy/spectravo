@@ -13,9 +13,12 @@ import { listRepoFiles, repoRoot } from "./repo";
 /** The banned React prop, built at run time so that no file (this one included) has to contain the literal word. */
 export const BANNED_PROP = ["dangerously", "SetInner", "HTML"].join("");
 
+/** The source-file extensions the ban reads: ts js tsx jsx, and the module-flavoured mts cts mjs cjs (S-126 N1: these were missed before). */
+const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+
 /** The files the ban looks at: every source file under src/ except src/repo-safety/. */
 export function sourceFilesToScan(root: string = repoRoot): string[] {
-  return listRepoFiles(root).filter((f) => f.startsWith("src/") && /\.(ts|tsx|js|jsx|mjs)$/.test(f) && !f.startsWith("src/repo-safety/"));
+  return listRepoFiles(root).filter((f) => f.startsWith("src/") && SOURCE_FILE.test(f) && !f.startsWith("src/repo-safety/"));
 }
 
 /** Source files (repo-relative paths) that contain the banned word anywhere: code, string, comment, test or not. */
