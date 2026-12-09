@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "note": "Every font file in the repository. gitleaks never looks inside .woff2 files (its own built-in config skips them), so a font is covered here instead: sha256 + where it comes from + licence file, and src/repo-safety/fonts.ts checks that the file holds only font tables (no trailing bytes, no metadata or private-data block). A new or changed font fails test 62a until it is listed here. Only .woff2 can be listed: other font types stay forbidden. Update the sha256 only after checking where the new file comes from.",
+  "fonts": {
+    "src/app/sv/fonts/Geist-Variable.woff2": {
+      "sha256": "3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e",
+      "source": "https://www.npmjs.com/package/geist/v/1.9.2 (Vercel Geist, dist/fonts/geist-sans/Geist-Variable.woff2). Same bytes as the npm tarball: checked by spectravo-builder S-122 2026-12-09.",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/GEIST-OFL-LICENSE.txt"
+    },
+    "src/app/sv/fonts/GeistMono-Variable.woff2": {
+      "sha256": "5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4",
+      "source": "https://www.npmjs.com/package/geist/v/1.9.2 (Vercel Geist Mono, dist/fonts/geist-mono/GeistMono-Variable.woff2). Same bytes as the npm tarball: checked by spectravo-builder S-122 2026-12-09.",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/GEIST-OFL-LICENSE.txt"
+    },
+    "src/app/sv/fonts/BricolageGrotesque-Variable.woff2": {
+      "sha256": "85f55a58a31e61a2e19e8bb25fed503181bf2a6b4cab76c589992cfaac377447",
+      "source": "https://github.com/ateliertriay/bricolage (Bricolage Grotesque 1.001, 2022). NOT byte-compared with a public download (the public builds are subsets or other conversions); what was checked: the font's own name table says Copyright 2022 The Bricolage Grotesque Project Authors, version 1.001, OFL (spectravo-builder S-122 2026-12-09).",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/BRICOLAGE-OFL-LICENSE.txt"
+    }
+  }
+}
