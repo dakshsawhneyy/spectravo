@@ -106,7 +106,8 @@ describe("Trim it", () => {
   });
 
   it("the helper button and the tile link both go through it, and only the helper can show the retrying buddy", () => {
-    expect(flat).toMatch(/<TrimHelper view=\{view\} onTrim=\{trim\} \/>/);
+    // S-124: the helper also gets onSuggest (the "suggest a fit" link next to "Trim it"); "Trim it" still goes through the one trim path
+    expect(flat).toMatch(/<TrimHelper view=\{view\} onTrim=\{trim\}( onSuggest=\{suggestFromTile\})? \/>/);
     expect(flat).toMatch(/<AllView view=\{view\} conn=\{connectLink\} onTrim=\{trim\}/);
     expect(views).toMatch(/onClick=\{\(\) => onTrim\(h\.platform\)\}/);
     expect(views).toMatch(/onClick=\{\(\) => onTrim\(t\.p\)\}/);

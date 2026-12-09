@@ -7,9 +7,10 @@ import { Buddy } from "@/components/sv/art";
 import { Autosave, type AutosaveSnapshot, type SavePayload, type WireDraft } from "@/lib/autosave";
 import {
   blockers, countersOf, departed, editTab, emptyModel, hasAnyText, isDraftTab, modelFromDraft,
-  ownTextTabs, perPlatformOn, platformName, postable, relink, setAllIncluded, setMain, toPayload, toggleIncluded, toggleStep, trimForPlatform, type ComposerModel,
+  ownTextTabs, perPlatformOn, platformName, postable, relink, setAllIncluded, setMain, setMode, toPayload, toggleIncluded, toggleStep, trimForPlatform, type ComposerModel,
 } from "@/lib/composer-model";
 import { screenView } from "@/lib/composer-v3";
+import { canThread } from "@/platforms/rules/fit";
 import {
   explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
 } from "@/lib/platform-status";
@@ -21,12 +22,14 @@ import "@/app/sv/composer-v3.css";
 import { Banners, bannerKeys } from "./banners";
 import { BlockedBody, DiscardBody, ReviewBody } from "./dialogs";
 import { Dock } from "./dock";
+import { FitArea } from "./fit-panel";
 import { blockerText, browserZone, fmtN, HM, noSub, reduced } from "./format";
 import { HowTo } from "./howto";
 import { Modal, useDebounced } from "./modal";
 import type { When } from "./picker";
 import { Toasts, useToasts } from "./toasts";
 import type { ComposerInit, Review } from "./types";
+import { useFit } from "./use-fit";
 import { useRevealAfterTrim } from "./use-trim-reveal";
 import { AllView, EachView, ToggleSwitch, TrimHelper } from "./v3-views";
 
@@ -113,7 +116,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- screen state ------------------------------------------------------------------------------------------------
   /** The platform picked in the list (switch ON). null = none: after a reload, and after the switch goes OFF, nothing is picked. */
   const [picked, setPicked] = useState<PlatformId | null>(null);
-  const { toasts, toast } = useToasts();
+  const { toasts, toast, closeToast } = useToasts();
   const [review, setReview] = useState<Review | null>(null);
   const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and platforms have their own text
   const [dockNote, setDockNote] = useState("");
@@ -282,6 +285,20 @@ export function Composer({ init }: { init: ComposerInit }) {
     setTrimReq((n) => n + 1);
     toast(`Shortened for ${platformName(p)}. Your main text is unchanged.`);
   };
+  // ---- "Suggest a fit" and the thread preview (S5b) ------------------------------------------------------------------
+  // Only in a platform's own box (switch ON), and from the over-limit helper / tile, which switch ON and pick that platform first.
+  // A suggestion is made when a button is pressed, shown as a diff, and changes ONE platform's text only on Accept (use-fit.ts).
+  const ensurePostId = useCallback(async () => {
+    const f = await autosave.flush();
+    return f.ok && f.draft ? f.draft.postId : null;
+  }, [autosave]);
+  const fitUi = useFit({ modelRef, picked, update, toast, closeToast, ensurePostId, tabRef });
+  const suggestFromTile = (p: PlatformId) => {
+    update(setMode(model, "fit"));
+    setPicked(p);
+    fitUi.openFit(p, "fit");
+  };
+
   const confirmSame = async () => {
     setConfirm(null);
     setBusy(true);
@@ -485,6 +502,26 @@ export function Composer({ init }: { init: ComposerInit }) {
   const hasBanners = bannerKeys(snap, model, inactive).length > 0;
 
   // ---- the bottom bar ----------------------------------------------------------------------------------------------
+  // the buttons and the panel inside the picked platform's own box (nothing for a platform that already left)
+  const fitSlot =
+    picked && view.editor ? (
+      <FitArea
+        platform={picked}
+        text={tab?.body ?? ""}
+        readOnly={view.editor.readOnly}
+        canSplit={canThread(picked) && (picked !== "threads" || !!tab?.connected) && view.editor.over > 0}
+        open={fitUi.open}
+        panelRef={fitUi.panelRef}
+        onSuggest={() => fitUi.openFit(picked, "fit")}
+        onSplit={() => fitUi.openFit(picked, "thread")}
+        onAccept={fitUi.accept}
+        onDismiss={fitUi.dismiss}
+        onAgain={fitUi.again}
+        onEditPart={fitUi.editPart}
+        onCopyPart={fitUi.copyPart(picked)}
+        onCopyAll={fitUi.copyAll(picked)}
+      />
+    ) : null;
   const q = oneTextQuestion(ownTextTabs(model).map(platformName));
 
   return (
@@ -550,7 +587,7 @@ export function Composer({ init }: { init: ComposerInit }) {
         {/* ============ RIGHT: where it goes ============ */}
         <section className="c3-card" aria-labelledby="rh" data-testid="where-card">
           <h2 id="rh">{view.words.heading}</h2>
-          <TrimHelper view={view} onTrim={trim} />
+          <TrimHelper view={view} onTrim={trim} onSuggest={suggestFromTile} />
           {on ? (
             <EachView
               view={view}
@@ -563,9 +600,10 @@ export function Composer({ init }: { init: ComposerInit }) {
               onEdit={onOwnInput}
               onUseMain={(p) => update(relink(model, p))}
               onCopy={copyText}
+              fit={fitSlot}
             />
           ) : (
-            <AllView view={view} conn={connectLink} onTrim={trim} onSend={sendFromTile} onCopy={copyText} />
+            <AllView view={view} conn={connectLink} onTrim={trim} onSend={sendFromTile} onCopy={copyText} onSuggest={suggestFromTile} />
           )}
         </section>
       </div>

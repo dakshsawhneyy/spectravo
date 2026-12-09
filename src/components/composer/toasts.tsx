@@ -10,13 +10,16 @@ export type Toast = { id: number; msg: string; action?: { label: string; run: ()
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
-  const toast = useCallback((msg: string, action?: Toast["action"]) => {
+  const toast = useCallback((msg: string, action?: Toast["action"]): number => {
     const id = ++toastId.current;
     setToasts((t) => [...t.slice(-1), { id, msg, action, out: false }]);
     setTimeout(() => setToasts((t) => t.map((x) => (x.id === id ? { ...x, out: true } : x))), action ? 9000 : 3200);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 9320 : 3520);
+    return id;
   }, []);
-  return { toasts, toast };
+  /** Take a message away now (an Undo that was used must not stay on screen doing nothing). */
+  const closeToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  return { toasts, toast, closeToast };
 }
 
 export function Toasts({ toasts }: { toasts: Toast[] }) {

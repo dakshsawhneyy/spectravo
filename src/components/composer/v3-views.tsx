@@ -48,7 +48,7 @@ export function ToggleSwitch({ view, busy, onChange }: { view: ScreenView; busy:
 }
 
 /** The blue helper above the tiles: only while a platform is REALLY over its limit. The retrying buddy lives here and nowhere else. */
-export function TrimHelper({ view, onTrim }: { view: ScreenView; onTrim: (p: PlatformId) => void }) {
+export function TrimHelper({ view, onTrim, onSuggest }: { view: ScreenView; onTrim: (p: PlatformId) => void; onSuggest?: (p: PlatformId) => void }) {
   const h = view.helper;
   if (!h || !view.buddies.retrying) return null;
   const name = view.tiles.find((t) => t.p === h.platform)!.name;
@@ -57,18 +57,18 @@ export function TrimHelper({ view, onTrim }: { view: ScreenView; onTrim: (p: Pla
       <Buddy art="retrying" />
       <div>
         <b>{name} is {fmtN(h.over)} over its limit</b>
-        <span> Nothing is cut for you. {h.canTrim ? <button type="button" className="c3-lnk" data-testid="trim-it" onClick={() => onTrim(h.platform)}>Trim it for {name}</button> : null}</span>
+        <span> Nothing is cut for you. {h.canTrim ? <button type="button" className="c3-lnk" data-testid="trim-it" onClick={() => onTrim(h.platform)}>Trim it for {name}</button> : null}{h.canTrim && onSuggest ? <>, or <button type="button" className="c3-lnk" data-testid="suggest-it" onClick={() => onSuggest(h.platform)}>suggest a fit</button></> : null}</span>
       </div>
     </div>
   );
 }
 
-function TileView({ t, conn, onTrim, onSend, onCopy }: { t: Tile; conn: Conn; onTrim: (p: PlatformId) => void; onSend: (p: PlatformId) => void; onCopy: (p: PlatformId) => void }) {
+function TileView({ t, conn, onTrim, onSend, onCopy, onSuggest }: { t: Tile; conn: Conn; onTrim: (p: PlatformId) => void; onSend: (p: PlatformId) => void; onCopy: (p: PlatformId) => void; onSuggest?: (p: PlatformId) => void }) {
   const copy = t.copyable ? <button type="button" className="c3-lnk" onClick={() => onCopy(t.p)}>Copy text</button> : null;
   let line: ReactNode;
   if (t.state === "gone") line = <>{t.chip.text}. This text can no longer change here.</>;
   else if (t.state === "off") line = <>Not sending. <button type="button" className="c3-lnk" onClick={() => onSend(t.p)}>Send to {t.name}</button></>;
-  else if (t.over > 0) line = <>Over by {fmtN(t.over)}. {t.canTrim ? <button type="button" className="c3-lnk" data-testid={`trim-${t.p}`} onClick={() => onTrim(t.p)}>Trim it</button> : null}{copy}</>;
+  else if (t.over > 0) line = <>Over by {fmtN(t.over)}. {t.canTrim ? <button type="button" className="c3-lnk" data-testid={`trim-${t.p}`} onClick={() => onTrim(t.p)}>Trim it</button> : null}{t.canTrim && onSuggest ? <button type="button" className="c3-lnk" data-testid={`suggest-${t.p}`} onClick={() => onSuggest(t.p)}>Suggest a fit</button> : null}{copy}</>;
   else if (t.needs) line = <>{t.needs}{copy}</>;
   else line = <>Fits ({fmtN(t.used)} / {fmtN(t.limit)}){copy}</>;
   return (
@@ -86,11 +86,11 @@ function TileView({ t, conn, onTrim, onSend, onCopy }: { t: Tile; conn: Conn; on
 }
 
 /** Switch OFF: ONE text goes to every included platform, and ALL platforms are on screen as tiles. */
-export function AllView({ view, conn, onTrim, onSend, onCopy }: { view: ScreenView; conn: Conn; onTrim: (p: PlatformId) => void; onSend: (p: PlatformId) => void; onCopy: (p: PlatformId) => void }) {
+export function AllView({ view, conn, onTrim, onSend, onCopy, onSuggest }: { view: ScreenView; conn: Conn; onTrim: (p: PlatformId) => void; onSend: (p: PlatformId) => void; onCopy: (p: PlatformId) => void; onSuggest?: (p: PlatformId) => void }) {
   const note = view.sleeping.length ? sleepNote(view.sleeping) : null;
   return (
     <div data-testid="all-view">
-      <div className="c3-tiles">{view.tiles.map((t) => <TileView key={t.p} t={t} conn={conn} onTrim={onTrim} onSend={onSend} onCopy={onCopy} />)}</div>
+      <div className="c3-tiles">{view.tiles.map((t) => <TileView key={t.p} t={t} conn={conn} onTrim={onTrim} onSend={onSend} onCopy={onCopy} onSuggest={onSuggest} />)}</div>
       {note ? (
         <div className="c3-help sleep" data-testid="sleep-note">
           <div><b>{note.title}</b>{note.text}</div>
@@ -123,8 +123,8 @@ function RowView({ r, conn, onPick, onSend }: { r: Row; conn: Conn; onPick: (p: 
 }
 
 /** The picked platform: "Writing for <platform>", its OWN box, its own counter and its own preview. */
-function Editor({ e, who, value, taRef, conn, onChange, onUseMain, onCopy }: {
-  e: EditorView; who: { name: string; initials: string }; value: string; taRef: RefObject<HTMLTextAreaElement | null>; conn: Conn;
+function Editor({ e, who, value, taRef, conn, fit, onChange, onUseMain, onCopy }: {
+  e: EditorView; who: { name: string; initials: string }; value: string; taRef: RefObject<HTMLTextAreaElement | null>; conn: Conn; fit?: ReactNode;
   onChange: (text: string) => void; onUseMain: (p: PlatformId) => void; onCopy: (p: PlatformId) => void;
 }) {
   return (
@@ -137,6 +137,7 @@ function Editor({ e, who, value, taRef, conn, onChange, onUseMain, onCopy }: {
         </span>
         {e.gone ? <span>{e.gone}. This text can no longer change here.</span> : e.own ? <button type="button" className="c3-lnk" data-testid="use-main-again" onClick={() => onUseMain(e.p)}>Use the main text again</button> : <span>Starts from your main text</span>}
       </div>
+      {fit}
       <div className="c3-mock" data-testid="preview">
         <div className="who">
           <span className="c3-av" aria-hidden="true">{who.initials}</span>
@@ -155,8 +156,8 @@ function Editor({ e, who, value, taRef, conn, onChange, onUseMain, onCopy }: {
 }
 
 /** Switch ON: a list of platforms. Nothing is picked until the user picks one (then the unsure buddy goes and the platform's own box opens). */
-export function EachView({ view, conn, who, editorValue, taRef, onPick, onSend, onEdit, onUseMain, onCopy }: {
-  view: ScreenView; conn: Conn; who: { name: string; initials: string }; editorValue: string; taRef: RefObject<HTMLTextAreaElement | null>;
+export function EachView({ view, conn, who, editorValue, taRef, fit, onPick, onSend, onEdit, onUseMain, onCopy }: {
+  view: ScreenView; conn: Conn; who: { name: string; initials: string }; editorValue: string; taRef: RefObject<HTMLTextAreaElement | null>; /** the "Suggest a fit" buttons and panel for the picked platform (S5b) */ fit?: ReactNode;
   onPick: (p: PlatformId) => void; onSend: (p: PlatformId) => void; onEdit: (text: string) => void; onUseMain: (p: PlatformId) => void; onCopy: (p: PlatformId) => void;
 }) {
   return (
@@ -170,7 +171,7 @@ export function EachView({ view, conn, who, editorValue, taRef, onPick, onSend, 
       <ul className="c3-rows" aria-label="Platforms">
         {view.rows.map((r) => <RowView key={r.p} r={r} conn={conn} onPick={onPick} onSend={onSend} />)}
       </ul>
-      {view.editor ? <Editor e={view.editor} who={who} value={editorValue} taRef={taRef} conn={conn} onChange={onEdit} onUseMain={onUseMain} onCopy={onCopy} /> : null}
+      {view.editor ? <Editor e={view.editor} who={who} value={editorValue} taRef={taRef} conn={conn} fit={fit} onChange={onEdit} onUseMain={onUseMain} onCopy={onCopy} /> : null}
     </div>
   );
 }
