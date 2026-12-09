@@ -6,7 +6,7 @@ import { listRepoFiles } from "./repo";
 // inside any of these is never reported (S-092 R3 follow-up). Images are covered by the sha256 manifest (62e). Every package-lock.json,
 // in any folder (the root one and website/package-lock.json), is covered by scripts/scan-lockfile.mjs, which scans all of its committed
 // versions, so package-lock.json is deliberately NOT in this list (it may be committed). Fonts (.woff2 only) are covered by a sha256 manifest
-// plus a structure check (docs/font-manifest.json, src/repo-safety/fonts.ts, S-122), the same way images are: a font is exempt below only
+// plus a structure check and a PERSON's sign-off (docs/font-manifest.json, src/repo-safety/fonts.ts, S-122/S-126), the same way images are: a font is exempt below only
 // while it passes ALL of those checks, so this is not a path allow-list (change one byte, add a trailing byte or drop the licence file and the
 // font is a blind spot again; fonts.test.ts has the canaries). Every OTHER name below has no scan at all,
 // so it must simply not be committed. That includes npm-shrinkwrap.json and yarn.lock: this test only looks at HEAD, and a copy that was

@@ -2,11 +2,18 @@
 //
 // Why this exists: gitleaks' own built-in config (the one `useDefault = true` extends) skips every file that ends in .woff2 (also .woff, .ttf, .otf,
 // .eot), whatever our .gitleaks.toml says. A secret inside such a file would never be reported. Fonts are treated the way S2 treated images:
-// they are not scanned, they are LISTED. docs/font-manifest.json holds, for every font in the repository, the sha256, where it came from, its
-// licence and the licence file; a new or changed font fails 62a until the manifest says so, and the structural check below makes sure that
-// the file holds nothing but font tables (no trailing bytes, no WOFF2 metadata block, no private-data block, no hidden bytes inside the
-// compressed stream). This is NOT an allow-list of the folder: a path is covered only if it passes ALL of these checks, and only .woff2 can be
-// covered (there is no parser for the other font types, so those stay forbidden).
+// they are not scanned, they are LISTED and a PERSON signs. docs/font-manifest.json holds, for every font in the repository, the sha256, where it
+// came from, its licence and licence file, and a sign-off (a person and a date, checked with the same isRealSignoff as the images) that was given
+// for exactly this sha256. A new or changed font fails 62a until a person has signed it. A font that is also published in an npm package we
+// depend on (Geist) must in addition be byte-for-byte equal to the copy in node_modules, which package-lock.json pins by integrity hash.
+//
+// What the structure check below does and does NOT do (S-126, after the Skeptic's S-123 F2): it makes sure the file is a well-formed WOFF2 with
+// no trailing bytes, no WOFF2 metadata block, no private-data block, no bytes in the compressed stream that the table directory does not
+// account for, and no table whose tag is not a registered font table tag (a payload cannot sit in a table named SECR). It does NOT read the
+// CONTENT of the registered tables: free text can still sit in a `name` or `meta` table and nothing here can tell. That is what the sign-off,
+// the source/licence columns and (for Geist) the byte comparison with the npm package are for. This is NOT an allow-list of the folder: a path
+// is covered only if it passes ALL of these checks, and only .woff2 can be covered (there is no parser for the other font types, so those
+// stay forbidden).
 //
 // The WOFF2 container is parsed by hand (about 80 lines) on purpose, like the image checkers: no font library, no new dependency. Node has Brotli
 // built in (node:zlib), which is all that is needed to open the compressed block and count what is in it.
@@ -15,7 +22,7 @@
 import { brotliDecompressSync } from "node:zlib";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { sha256Hex } from "./images";
+import { isRealSignoff, sha256Hex } from "./images";
 import { listRepoFiles, repoRoot } from "./repo";
 
 export const FONT_MANIFEST_PATH = "docs/font-manifest.json";
@@ -32,6 +39,17 @@ const KNOWN_TAGS = [
   "COLR", "CPAL", "SVG ", "sbix", "acnt", "avar", "bdat", "bloc", "bsln", "cvar", "fdsc", "feat", "fmtx", "fvar", "gvar", "hsty", "just",
   "lcar", "mort", "morx", "opbd", "prop", "trak", "Zapf", "Silf", "Glat", "Gloc", "Feat", "Sill",
 ];
+
+// Registered table tags that the 6-bit index cannot name, so a font spells them out (custom tag, index 63). OpenType spec "Font tables" list
+// (https://learn.microsoft.com/typography/opentype/spec/otff#font-tables) plus Apple's ltag. Real variable fonts use HVAR/MVAR/STAT/meta.
+// A tag that is in neither list (a hand-made 4-letter name such as SECR) is rejected; a new registered tag is a one-line change in a reviewed diff.
+const REGISTERED_SPELLED_OUT_TAGS = ["CFF2", "DSIG", "HVAR", "MERG", "MVAR", "STAT", "VVAR", "meta", "ltag"];
+const REGISTERED_TAGS = new Set([...KNOWN_TAGS, ...REGISTERED_SPELLED_OUT_TAGS]);
+
+/** Is this a table tag a real font has? (Exported for the tests.) */
+export function isRegisteredTableTag(tag: string): boolean {
+  return REGISTERED_TAGS.has(tag);
+}
 
 const MAX_DECOMPRESSED = 64 * 1024 * 1024; // a font is a few hundred KB; this only stops a decompression bomb
 
@@ -89,6 +107,7 @@ export function checkWoff2(b: Uint8Array): string[] {
         tag = ascii(b, o, 4);
         o += 4;
       } else tag = KNOWN_TAGS[tagIndex];
+      if (!isRegisteredTableTag(tag)) problems.push(`has a table named "${tag.replace(/[^\x20-\x7e]/g, "?")}", which is not a registered font table tag: a place to hide bytes that is not a font table`);
       const origLength = readBase128();
       const glyfOrLoca = tag === "glyf" || tag === "loca";
       const transformed = glyfOrLoca ? version === 0 : version !== 0;
@@ -129,6 +148,12 @@ export interface FontManifestEntry {
   licence: string;
   /** Repo path of the licence text that has to travel with the font (the OFL asks for it). */
   licenceFile: string;
+  /** Who looked at this font and the licence file, and when (a person and a date, e.g. "Skeptic S-126 2026-12-10"). "PENDING" until someone has. Checked with isRealSignoff, as for images. */
+  signoff: string;
+  /** The sha256 the sign-off was given for. If it differs from `sha256` the font changed after the person signed: red until signed again. */
+  signedSha256: string;
+  /** Optional: a path under node_modules/ holding the same font from an npm package the lockfile pins (Geist). When present the bytes must be identical. */
+  sameBytesAs?: string;
 }
 export interface FontManifest {
   version: 1;
@@ -136,8 +161,13 @@ export interface FontManifest {
   fonts: Record<string, FontManifestEntry>;
 }
 
-/** Compare the fonts found in the repo (path -> sha256) with the manifest. `fileExists` tells whether a repo path exists. Returns plain-words problems. */
-export function compareFontsWithManifest(found: Record<string, string>, manifest: FontManifest, readText: (file: string) => string | undefined): string[] {
+/** Compare the fonts found in the repo (path -> sha256) with the manifest. `readText` reads a repo text file, `readBytes` any file under the repo root (undefined if absent). Returns plain-words problems. */
+export function compareFontsWithManifest(
+  found: Record<string, string>,
+  manifest: FontManifest,
+  readText: (file: string) => string | undefined,
+  readBytes: (file: string) => Uint8Array | undefined = () => undefined,
+): string[] {
   const problems: string[] = [];
   for (const [file, sha] of Object.entries(found)) {
     const entry = manifest.fonts[file];
@@ -151,6 +181,17 @@ export function compareFontsWithManifest(found: Record<string, string>, manifest
     const text = entry.licenceFile ? readText(entry.licenceFile) : undefined;
     if (text === undefined) problems.push(`${file}: licence file "${entry.licenceFile ?? ""}" is not in the repository`);
     else if (entry.licence === "OFL-1.1" && !/SIL OPEN FONT LICENSE Version 1\.1/i.test(text)) problems.push(`${file}: "${entry.licenceFile}" is not the SIL Open Font License 1.1 text`);
+    if (typeof entry.signoff !== "string" || entry.signoff.trim() === "") problems.push(`${file}: no sign-off text in the manifest`);
+    else if (!isRealSignoff(entry.signoff)) problems.push(`${file}: sign-off is "${entry.signoff.trim().slice(0, 40)}", not a person and a date (YYYY-MM-DD): nobody has checked this font and its licence yet`);
+    else if (entry.signedSha256 !== entry.sha256) problems.push(`${file}: the sign-off was given for a different file (signedSha256 differs from sha256): the font changed after the person signed, sign it again`);
+    if (entry.sameBytesAs !== undefined) {
+      if (!/^node_modules\/[^\s]+$/.test(entry.sameBytesAs) || entry.sameBytesAs.includes("..")) problems.push(`${file}: sameBytesAs must be a path under node_modules/ (the pinned npm package), not "${entry.sameBytesAs}"`);
+      else {
+        const ref = readBytes(entry.sameBytesAs);
+        if (ref === undefined) problems.push(`${file}: the npm copy "${entry.sameBytesAs}" is missing (run npm ci): cannot compare the bytes`);
+        else if (sha256Hex(ref) !== sha) problems.push(`${file}: NOT the same bytes as the npm package copy "${entry.sameBytesAs}": the manifest says it is the package's font, so the file was changed or replaced`);
+      }
+    }
   }
   for (const file of Object.keys(manifest.fonts)) {
     if (!(file in found)) problems.push(`${file}: listed in the manifest but not in the repository (remove the stale entry)`);
@@ -177,7 +218,7 @@ export function fontCoverage(root: string = repoRoot): FontCoverage {
     found[f] = sha256Hex(bytes[f]);
   }
   const readText = (f: string) => (existsSync(path.join(root, f)) ? readFileSync(path.join(root, f), "utf8") : undefined);
-  const all = compareFontsWithManifest(found, manifest, readText);
+  const all = compareFontsWithManifest(found, manifest, readText, (f) => (existsSync(path.join(root, f)) ? readFileSync(path.join(root, f)) : undefined));
   const structural = files.flatMap((f) => checkWoff2(bytes[f]).map((p) => `${f}: ${p}`));
   const bad = new Set([...all, ...structural].map((p) => p.split(":")[0]));
   return { covered: new Set(files.filter((f) => !bad.has(f))), problems: [...all, ...structural] };
