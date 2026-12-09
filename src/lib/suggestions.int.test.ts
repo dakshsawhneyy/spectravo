@@ -163,6 +163,22 @@ describe.skipIf(!url)("suggestion log (Postgres)", () => {
     expect(left, "an accepted one is kept the longest").toContain(ids[3]);
   }, 60_000);
 
+  it("the 50-row cap holds when many are opened AT THE SAME TIME on one tab (S-128 F8: 20 at once used to leave 53)", async () => {
+    const d = await p.draft(LONG);
+    for (let i = 0; i < SUGGESTION_CAP; i++) {
+      const r = await rec(d.postId, "fit", `${LONG} filler number ${i}.`);
+      if (!r.ok) throw new Error(JSON.stringify(r));
+    }
+    expect(await rows(d.postId)).toHaveLength(SUGGESTION_CAP);
+    // 20 different suggestions, all in flight together, each one a new row that needs room
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => rec(d.postId, "fit", `${LONG} racing sentence number ${i}.`)));
+    expect(results.every((r) => r.ok)).toBe(true);
+    const left = await rows(d.postId);
+    expect(left, "never more than the cap once they have all finished").toHaveLength(SUGGESTION_CAP);
+    // the 20 newest all stayed (the oldest went), and nothing was lost for another tab
+    for (const r of results) if (r.ok) expect(left.map((x) => x.id)).toContain(r.id);
+  }, 60_000);
+
   it("deleted with the post (discard): rows go with the draft; nothing is left behind", async () => {
     const d = await p.draft(LONG);
     await rec(d.postId);

@@ -57,7 +57,7 @@ export async function recordSuggestion(input: { workspaceId: string; postId: str
          from post_variants v
          left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
         where v.workspace_id = $1 and v.post_id = $2 and v.thread_position = 0 and coalesce(c.platform, v.pending_platform) = $3
-        for share of v`,
+        for no key update of v`, // S-128 F8: ONE writer per tab at a time (a share lock let two inserts both count 50 and both stay: 53 rows)
       [workspaceId, postId, platform],
     );
     if (v.rowCount === 0) {
