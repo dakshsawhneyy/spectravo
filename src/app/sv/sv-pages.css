@@ -1,0 +1,117 @@
+/* Page-level additions for the pages that wear the composer look (home, post page, composer footer row).
+   Everything is scoped under .sv, built from the tokens of sv.css (the approved composer-v2.1 look). */
+
+.sv .skip { position: absolute; left: 12px; top: -60px; z-index: 100; padding: 10px 16px; border-radius: 999px; background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; text-decoration: none; }
+.sv .skip:focus { top: 12px; }
+.sv .top form { margin: 0; }
+.sv .top .btn-sm { white-space: nowrap; }
+@media (max-width: 640px) { .sv .top .btn-sm { padding: 0 12px; } .sv .top .btn-sm .i { display: none; } }
+
+/* the composer's own footer row: reserved height, so the discard link appearing or going never moves anything */
+.sv .discard-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 44px; font-size: 13px; color: var(--muted); }
+.sv .discard-row .link-btn { min-height: 44px; }
+.sv .discard-row .link-btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+/* ---------- page heads ---------- */
+.sv .page-hero { padding: 12px 0 26px; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 40px; flex-wrap: wrap; }
+.sv h1.mid { font-family: var(--font-head); font-weight: 700; font-size: clamp(40px, 6vw, 72px); line-height: .96; letter-spacing: -.045em; text-wrap: balance; }
+.sv h1.mid em { font-style: normal; color: var(--accent); }
+.sv .page-hero .lede { padding-bottom: 8px; }
+.sv .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 560; color: var(--accent-text); text-decoration: none; border-radius: 10px; }
+.sv .back:hover { color: var(--fg); }
+.sv .pad { padding: 26px 28px; }
+.sv .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; align-items: start; }
+.sv .stack-gap { display: grid; gap: 14px; }
+.sv h2.sec { font-family: var(--font-head); font-size: 24px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; }
+.sv .sec-sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.sv .note-line { font-size: 13px; color: var(--muted); text-wrap: pretty; }
+.sv .alert { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-inner); font-size: 14.5px; line-height: 1.4; margin-bottom: 18px; }
+.sv .alert.good { background: var(--st-live-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-live) 35%, transparent); }
+.sv .alert.bad { background: var(--fail-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fail) 30%, transparent); }
+.sv .alert.plain { background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* forms (connect Bluesky) */
+.sv .in { width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font-size: 15.5px; }
+.sv .in:focus { outline: none; background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in oklab, var(--accent) 18%, transparent); }
+.sv .form-col { display: grid; gap: 12px; }
+.sv .conn-line { display: flex; align-items: center; gap: 12px; }
+.sv .conn-line .ptile { flex: none; }
+
+/* ---------- the list of posts: one row per POST, one chip per tab ---------- */
+.sv .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.sv .prow { --c: var(--st-draft); --soft: var(--st-draft-soft); --ink: var(--st-draft-ink); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; padding: 14px 18px 14px 14px; border-radius: 24px; background: var(--raise); box-shadow: var(--sh-1); transition: box-shadow .2s var(--ease-out), translate .2s var(--ease-out); }
+.sv .prow:hover { box-shadow: var(--sh-2); translate: 0 -2px; }
+.sv .prow[data-state="scheduled"], .sv .prow[data-state="queued"] { --c: var(--st-scheduled); --soft: var(--st-scheduled-soft); --ink: var(--st-scheduled-ink); }
+.sv .prow[data-state="live"] { --c: var(--st-live); --soft: var(--st-live-soft); --ink: var(--st-live-ink); }
+.sv .prow[data-state="publishing"], .sv .prow[data-state="retrying"], .sv .prow[data-state="unknown"] { --c: var(--st-sending); --soft: var(--st-sending-soft); --ink: var(--st-sending-ink); }
+.sv .prow[data-state="failed"], .sv .prow[data-state="missed"] { --c: var(--st-missed); --soft: var(--st-missed-soft); --ink: var(--st-missed-ink); }
+.sv .prow .face { display: block; width: 52px; height: 52px; border-radius: 50%; background: var(--soft); object-fit: contain; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 30%, transparent); }
+.sv .prow-main { min-width: 0; display: grid; gap: 8px; }
+.sv .prow-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+.sv .prow-title { font-weight: 620; font-size: 16px; letter-spacing: -.01em; text-decoration: none; overflow-wrap: anywhere; border-radius: 8px; }
+.sv .prow-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sv .prow-when { font-size: 13px; color: var(--muted); }
+.sv .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sv .tchip { --c: var(--st-draft-soft); --i: var(--st-draft-ink); display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px 0 9px; border-radius: 999px; background: var(--c); color: var(--i); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.sv .tchip .i { width: 15px; height: 15px; }
+.sv .tchip[data-state="scheduled"], .sv .tchip[data-state="queued"] { --c: var(--st-scheduled-soft); --i: var(--st-scheduled-ink); }
+.sv .tchip[data-state="live"] { --c: var(--st-live-soft); --i: var(--st-live-ink); }
+.sv .tchip[data-state="publishing"], .sv .tchip[data-state="retrying"], .sv .tchip[data-state="unknown"] { --c: var(--st-sending-soft); --i: var(--st-sending-ink); }
+.sv .tchip[data-state="failed"], .sv .tchip[data-state="missed"] { --c: var(--st-missed-soft); --i: var(--st-missed-ink); }
+.sv .tchip[data-state="cancelled"] { --c: var(--st-unsure-soft); --i: var(--st-unsure-ink); }
+.sv .tchip[data-state="muted"] { --c: var(--subtle); --i: var(--muted); box-shadow: var(--sh-1); }
+.sv .empty { padding: 28px; text-align: center; color: var(--muted); border-radius: var(--r-card); border: 1.5px dashed var(--line-strong); }
+.sv .empty .link-btn { padding-right: 0; }                  /* no gap before the full stop: "Write your first post." (S-063 N6) */
+
+/* ---------- the post page: one card per tab ---------- */
+.sv .main-quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16.5px; line-height: 1.5; padding: 16px 18px; border-radius: var(--r-inner); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); max-height: 260px; overflow: auto; }
+.sv .tabs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.sv .tabcard { --c: var(--st-draft); --soft: var(--st-draft-soft); --ink: var(--st-draft-ink); display: grid; gap: 14px; padding: 20px; border-radius: 28px; background: var(--raise); box-shadow: var(--sh-2); }
+.sv .tabcard[data-state="scheduled"], .sv .tabcard[data-state="queued"] { --c: var(--st-scheduled); --soft: var(--st-scheduled-soft); --ink: var(--st-scheduled-ink); }
+.sv .tabcard[data-state="live"] { --c: var(--st-live); --soft: var(--st-live-soft); --ink: var(--st-live-ink); }
+.sv .tabcard[data-state="publishing"], .sv .tabcard[data-state="retrying"], .sv .tabcard[data-state="unknown"] { --c: var(--st-sending); --soft: var(--st-sending-soft); --ink: var(--st-sending-ink); }
+.sv .tabcard[data-state="failed"], .sv .tabcard[data-state="missed"] { --c: var(--st-missed); --soft: var(--st-missed-soft); --ink: var(--st-missed-ink); }
+.sv .tabcard[data-state="cancelled"] { --c: var(--st-unsure); --soft: var(--st-unsure-soft); --ink: var(--st-unsure-ink); }
+.sv .tc-head { display: flex; align-items: center; gap: 12px; }
+.sv .tc-head h3 { font-family: var(--font-head); font-size: 20px; font-weight: 650; letter-spacing: -.025em; line-height: 1.15; }
+.sv .tc-head small { display: block; font-size: 12.5px; color: var(--muted); }
+.sv .tc-head .sp { flex: 1; }
+.sv .tc-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; padding: 14px 16px; border-radius: 18px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); max-height: 220px; overflow: auto; }
+.sv .tc-status { padding: 14px 16px; border-radius: 18px; background: var(--soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 28%, transparent); }
+.sv .tc-status b { font-family: var(--font-head); font-size: 18px; letter-spacing: -.02em; color: var(--ink); display: block; }
+.sv .tc-status p { margin-top: 4px; font-size: 14px; color: var(--fg); text-wrap: pretty; }
+.sv .tc-status a { color: var(--ink); font-weight: 620; }
+.sv .tc-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sv .tc-acts form { margin: 0; display: contents; }
+.sv .tc-form { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sv .tc-form h4 { font-family: var(--font-head); font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.sv .choice { margin: 0; padding: 14px; border: 0; border-radius: 18px; background: var(--st-unsure-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-unsure) 40%, transparent); display: grid; gap: 10px; }
+.sv .choice legend { padding: 0; font-weight: 650; font-size: 14.5px; }
+.sv .choice label { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 12px; border-radius: 14px; background: var(--surface); box-shadow: var(--sh-1); font-size: 14px; cursor: pointer; min-height: 44px; }
+.sv .choice label b { display: block; font-weight: 620; }
+.sv .choice label span.q { display: block; margin-top: 2px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5.2em; overflow: hidden; }
+.sv .choice input { margin-top: 3px; accent-color: var(--accent); width: 18px; height: 18px; }
+.sv .frozen-note { padding: 12px 14px; border-radius: 16px; font-size: 13.5px; background: var(--subtle); color: var(--muted); box-shadow: var(--sh-1); }
+.sv .sf { display: grid; gap: 8px; }
+.sv .sf .flex { display: flex; flex-wrap: wrap; gap: 8px; }
+.sv .sf label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); flex: 1 1 180px; }
+.sv .sf input { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font-size: 14.5px; width: 100%; color: var(--fg); }
+.sv .sf input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.sv .sf p { font-size: 12.5px; color: var(--muted); }
+
+@media (max-width: 980px) {
+  .sv .grid2, .sv .tabs-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .sv .pad { padding: 20px 16px; }
+  .sv .prow { grid-template-columns: minmax(0, 1fr); }
+  .sv .prow .face { width: 44px; height: 44px; }
+  .sv .tabcard { padding: 16px; border-radius: 24px; }
+}
+.sv .tc-head .face { width: 44px; height: 44px; border-radius: 50%; background: var(--soft); object-fit: contain; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 30%, transparent); flex: none; }
+
+/* Tailwind's reset zeroes every margin, which pushed modal dialogs into the corner: give them back the browser's centring */
+.sv dialog { margin: auto; }
+
+/* .ring is also a Tailwind utility (a 1px box-shadow ring): the progress ring must not inherit it */
+.sv .ring { box-shadow: none; }

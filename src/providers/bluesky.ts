@@ -15,6 +15,9 @@
 // goes through `providerFetch` (12 s timeout). Never log tokens or the app password.
 import { PROVIDER_HTTP_TIMEOUT_MS, ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { newTid } from "@/lib/tid";
+// ONE grapheme counter for the whole app (M4 S1): the same function the composer and the server rules use.
+import { check as checkBluesky, LIMIT as BLUESKY_LIMIT } from "@/platforms/rules/bluesky";
+import { countGraphemes, prepareText } from "@/platforms/rules/common";
 import { explainRefusal, explainUnsure } from "./bluesky-errors";
 import type {
   Credentials,
@@ -26,7 +29,8 @@ import type {
 } from "./types";
 
 const COLLECTION = "app.bsky.feed.post";
-export const BLUESKY_MAX_GRAPHEMES = 300;
+export const BLUESKY_MAX_GRAPHEMES = BLUESKY_LIMIT;
+export { countGraphemes };
 
 /** Where the XRPC calls go. Default is Bluesky's own entryway; tests/local PDS override it. */
 export function blueskyServiceUrl(): string {
@@ -59,17 +63,6 @@ function serverSays(body: unknown): string {
 function errorName(body: unknown): string {
   const b = asObject(body) as XrpcError;
   return typeof b.error === "string" ? b.error : "";
-}
-
-export function countGraphemes(text: string): number {
-  const Segmenter = (Intl as unknown as { Segmenter?: new (l?: string, o?: object) => { segment(s: string): Iterable<unknown> } }).Segmenter;
-  if (!Segmenter) return Array.from(text).length;
-  let n = 0;
-  for (const _ of new Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
-    void _;
-    n += 1;
-  }
-  return n;
 }
 
 /** The "scope" claim inside a Bluesky access token (the token is NOT verified here, only read). */
@@ -327,19 +320,24 @@ export function classifyThrown(err: unknown): PublishOutcome {
 }
 
 async function publish(input: Parameters<Provider["publish"]>[0]): Promise<PublishOutcome> {
-  const { text, platformKey: rkey, onCredentialsRefreshed } = input;
+  const { platformKey: rkey, onCredentialsRefreshed } = input;
   let credentials = input.credentials;
 
+  // ONE normalisation (S-051, review R2): what we check AND what we send is prepareText(body), the exact
+  // string the composer counted. The stored body may end in a newline (autosave keeps it); the post must not.
+  // The check is the SAME function the composer uses (graphemes AND the 3,000-byte limit, review R1).
   // Refused before a single byte leaves this machine => definitely not posted.
-  if (!text.trim()) {
-    return { outcome: "failed", code: "empty", retryable: false, message: "The post is empty. Nothing was posted." };
-  }
-  if (countGraphemes(text) > BLUESKY_MAX_GRAPHEMES) {
+  const text = prepareText(input.text);
+  const verdict0 = checkBluesky(text);
+  if (!verdict0.ok) {
+    if (verdict0.problems.some((p) => p.code === "empty")) {
+      return { outcome: "failed", code: "empty", retryable: false, message: "The post is empty. Nothing was posted." };
+    }
     return {
       outcome: "failed",
       code: "too_long",
       retryable: false,
-      message: `Bluesky allows ${BLUESKY_MAX_GRAPHEMES} characters per post and this one is longer. Nothing was posted. Shorten it and try again.`,
+      message: `${verdict0.problems.map((p) => p.message).join(" ")} Nothing was posted. Shorten it and try again.`,
     };
   }
 

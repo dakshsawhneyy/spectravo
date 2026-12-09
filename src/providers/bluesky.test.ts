@@ -194,6 +194,49 @@ describe("publish() over real HTTP", () => {
     expect((await run(creds(), "x".repeat(301))).outcome.outcome).toBe("failed");
     expect(fake.requests).toHaveLength(0);
   });
+
+  it("R1: 300 Devanagari conjuncts (3,600 bytes) and 150 ZWJ family emoji (3,750 bytes) are refused BEFORE any request, with the real reason", async () => {
+    for (const text of ["क्षि".repeat(300), "👨‍👩‍👧‍👦".repeat(150)]) {
+      const { outcome } = await run(creds(), text);
+      expect(outcome).toMatchObject({ outcome: "failed", code: "too_long", retryable: false });
+      if (outcome.outcome === "failed") {
+        expect(outcome.message).toContain("3,000 bytes");
+        expect(outcome.message).toContain("Nothing was posted");
+      }
+    }
+    expect(fake.requests).toHaveLength(0);
+    expect(fake.records.size).toBe(0);
+  });
+
+  it("R1 control: the fake PDS itself refuses 3,001 bytes (so the test above is not agreeing with our own counter only)", async () => {
+    // Bypass the provider's check by sending the request the way createRecordCall does.
+    const t = fake.newTokens();
+    const res = await fetch(`${fake.url}/xrpc/com.atproto.repo.createRecord`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${t.accessJwt}` },
+      body: JSON.stringify({ repo: fake.did, collection: "app.bsky.feed.post", rkey: "3kccccccccccc", record: { text: "क्षि".repeat(300) } }),
+    });
+    expect(res.status).toBe(400);
+    expect(fake.records.size).toBe(0);
+  });
+
+  it("R2: what is SENT is the trimmed text: 300 graphemes + a trailing newline is accepted and the PDS receives exactly 300", async () => {
+    const { outcome, key } = await run(creds(), "a".repeat(300) + "\n");
+    expect(outcome.outcome).toBe("succeeded");
+    expect(fake.records.get(key)).toBe("a".repeat(300));
+  });
+
+  it("R2: CRLF, a lone CR, leading blanks and NBSP at the end are normalised the same way as the composer's counter", async () => {
+    const { outcome, key } = await run(creds(), "\n  first\r\nsecond\rthird \u00a0\n\n");
+    expect(outcome.outcome).toBe("succeeded");
+    expect(fake.records.get(key)).toBe("first\nsecond\nthird");
+  });
+
+  it("R2: 301 graphemes is still refused after trimming (trimming does not hide a real overflow)", async () => {
+    const { outcome } = await run(creds(), "a".repeat(301) + "\n");
+    expect(outcome).toMatchObject({ outcome: "failed", code: "too_long" });
+    expect(fake.requests).toHaveLength(0);
+  });
 });
 
 describe("getStatus()", () => {

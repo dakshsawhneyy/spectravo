@@ -1,0 +1,204 @@
+/* Composer v3 (S-114). Built from the approved mockup C:\spectravo\work\design\composer-v3-toggle\index.html (Daksh, 8 Dec 2026).
+   Same values as the mockup in the light theme; every colour is an app token, so the dark theme works too.
+   Scoped under .sv .c3, so nothing here touches another screen. Page frame (header, footer) stays the app's own. */
+
+.sv .c3 {
+  --c3-bad: var(--fail);
+  --c3-bad-soft: var(--st-missed-soft);
+  --c3-blue: var(--st-sending-ink);
+  --c3-blue-soft: var(--st-sending-soft);
+  --c3-violet: var(--st-scheduled-ink);
+  --c3-violet-soft: var(--st-scheduled-soft);
+  --c3-warn-soft: var(--st-unsure-soft);
+  --c3-warn-ink: var(--st-unsure-ink);
+  --c3-line2: var(--line-strong);
+  max-width: 1132px;
+  margin-inline: auto;
+  padding: 6px 0 150px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.sv .c3 h1, .sv .c3 h2, .sv .c3 h3 { font-family: var(--font-head); letter-spacing: -.02em; font-weight: 700; }
+
+/* ---------- hero ---------- */
+.sv .c3-hero { position: relative; overflow: visible; margin-bottom: 18px; padding: 20px 30px; border-radius: 22px; color: #fff; background: linear-gradient(158deg, #1f7a52 0%, #17613f 52%, #0f4a32 100%); box-shadow: 0 12px 30px #0f4a3233; }
+.sv .c3-hero h1 { font-size: 32px; line-height: 1.1; }
+/* the post buddy hangs over the bottom of the hero at the right end of the writing card: the line under the title stops 12 px short of it,
+   whatever the width (the left card is 1.05 / 2.05 of the row; 168 = buddy 104 + its 18 right margin + 16 air + 30 hero padding) */
+.sv .c3-lede { display: grid; }
+.sv .c3-lede > span { grid-area: 1 / 1; }
+.sv .c3-lede > .c3-ghost { visibility: hidden; }
+.sv .c3-hero p { margin-top: 4px; max-width: min(340px, calc((100% + 42px) * .5122 - 168px)); color: #e3f2e9; }
+
+/* ---------- how this works (first use; the strip is the app's, kept) ---------- */
+.sv .c3 .howto { margin-bottom: 18px; }
+
+/* ---------- banners (conflict, departed, reconnect, offline ...) ---------- */
+.sv .c3-banners { display: grid; gap: 12px; margin-bottom: 18px; }
+.sv .c3-banners:empty { display: none; }
+
+/* ---------- the two cards ---------- */
+.sv .c3-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+/* the post buddy reaches 62 px above the writing card: when text (the how-this-works strip, a notice) sits right above the row, leave room so it is never covered */
+.sv .c3-grid.pushed { margin-top: 64px; }
+.sv .c3-card { position: relative; padding: 18px; border-radius: 20px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 0 #ffffff inset, 0 6px 22px #11131308; }
+.sv .c3-card h2 { margin-bottom: 10px; font-size: 17px; line-height: 1.5; }
+.sv .c3-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.sv .c3-head h2 { margin-bottom: 0; }
+
+/* the post buddy peeks over the card, in the padding space above it, never on text */
+.sv .c3-b { position: absolute; height: auto; pointer-events: none; user-select: none; }
+.sv .c3-b-post { top: -68px; right: 18px; width: 104px; filter: drop-shadow(0 6px 8px #0f4a3244); }
+
+.sv .c3-main { position: relative; padding-top: 6px; }
+.sv .c3 textarea { display: block; width: 100%; min-height: 150px; padding: 13px 14px; border: 0; border-radius: 14px; background: var(--surface); color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--line-strong); font: inherit; line-height: 1.5; resize: vertical; }
+.sv .c3 textarea:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.sv .c3 textarea[readonly] { color: var(--muted); }
+.sv .c3-cnt { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; color: var(--muted); font-size: 13px; }
+.sv .c3-cnt > span { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sv .c3-cnt > span:first-child { flex: none; white-space: nowrap; }
+/* S-116 N1: under 500 px the hint under the box wraps to 2 lines in one state (ON: "Your main text. Each platform starts from it.") and 1 in the other:
+   the row always has room for 2 lines there, so the switch never moves under the thumb when it is flipped */
+@media (max-width: 499px) { .sv .c3-main .c3-cnt { min-height: calc(2 * 1.5 * 13px); align-items: flex-start; } }
+.sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.sv .c3-saved i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
+
+/* ---------- the switch ---------- */
+.sv .c3-sw { position: relative; display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px; border-radius: 16px; background: var(--subtle); cursor: pointer; }
+.sv .c3-sw input, .sv .c3-mini input { position: absolute; opacity: 0; width: 100%; height: 100%; left: 0; top: 0; margin: 0; cursor: pointer; }
+.sv .c3-mini input { width: 44px; height: 30px; }
+.sv .c3-track { position: relative; flex: none; width: 52px; height: 30px; border-radius: 99px; background: #8f958f; transition: .25s; }
+.sv .c3-track::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0003; transition: .25s; }
+.sv .c3-sw input:checked + .c3-track, .sv .c3-mini input:checked + .c3-track { background: var(--accent); }
+.sv .c3-sw input:checked + .c3-track::after { left: 25px; }
+.sv .c3-sw input:focus-visible + .c3-track, .sv .c3-mini input:focus-visible + .c3-track { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.sv .c3-sw b { display: block; font-size: 15.5px; }
+.sv .c3-sw small { display: block; color: var(--muted); font-size: 12.5px; }
+.sv .c3-sw[data-busy="true"] { cursor: progress; }
+
+.sv .c3-discard { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 13px; }
+.sv .c3-discard .c3-fine { flex: 1; min-width: 14em; }
+.sv .c3-discard .link-btn { margin-left: auto; }
+
+/* ---------- chips ---------- */
+.sv .c3-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 99px; background: var(--subtle); color: var(--muted); font-size: 12.5px; font-weight: 650; white-space: nowrap; text-decoration: none; }
+.sv .c3-chip.ok { background: var(--accent-soft); color: var(--ok); }
+.sv .c3-chip.soon { background: var(--c3-violet-soft); color: var(--c3-violet); }
+.sv .c3-chip.bad { background: var(--c3-bad-soft); color: var(--c3-bad); }
+.sv .c3-chip.own { background: var(--c3-blue-soft); color: var(--c3-blue); }
+.sv .c3-chip.off { background: color-mix(in oklab, var(--muted) 14%, var(--surface)); color: var(--muted); }
+.sv a.c3-chip { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.sv a.c3-chip:hover { filter: brightness(.96); }
+
+/* platform mark: a coloured square with its letter */
+.sv .c3-pl { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; color: #fff; font-weight: 800; font-size: 13px; }
+.sv .c3-pl.bluesky { background: #1d84e0; }
+.sv .c3-pl.x { background: #111; }
+.sv .c3-pl.linkedin { background: #0a66c2; }
+.sv .c3-pl.threads { background: #444; }
+
+/* ---------- helpers (buddy + words) ---------- */
+.sv .c3-help { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 12px; border-radius: 14px; font-size: 14px; animation: c3-rise .3s var(--ease-out); }
+.sv .c3-help b { display: block; }
+.sv .c3-help img { flex: none; width: 54px; height: 54px; object-fit: contain; filter: drop-shadow(0 3px 4px #0002); }
+.sv .c3-help.pick { background: var(--c3-warn-soft); color: var(--c3-warn-ink); }
+.sv .c3-help.trim { background: var(--c3-blue-soft); color: var(--c3-blue); }
+.sv .c3-help.sleep { margin: 12px 0 0; padding: 8px 12px; background: var(--c3-violet-soft); color: var(--c3-violet); }
+.sv .c3-lnk { display: inline; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.sv .c3-lnk:hover { color: var(--fg); }
+@keyframes c3-rise { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- OFF: every platform is a tile ---------- */
+.sv .c3-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sv .c3-tile { min-width: 0; padding: 12px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.sv .c3-tile.over { background: linear-gradient(var(--surface), color-mix(in oklab, var(--c3-bad-soft) 45%, var(--surface))); box-shadow: 0 0 0 1px color-mix(in oklab, var(--c3-bad) 53%, transparent); }
+.sv .c3-tile.off { background: var(--inset); }
+.sv .c3-tile:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 16px; } /* a tile takes the cursor after "Send to <platform>" (the button it was on is gone) */
+.sv .c3-tile.off .c3-ex { color: var(--muted); }
+.sv .c3-th { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 8px; }
+.sv .c3-th h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sv .c3-th .c3-sp { flex: 1; }
+.sv .c3-ex { display: -webkit-box; min-height: 4.1em; overflow: hidden; color: var(--fg); font-size: 13.5px; word-break: break-word; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.sv .c3-meter { height: 6px; margin-top: 8px; overflow: hidden; border-radius: 99px; background: var(--subtle); }
+.sv .c3-meter i { display: block; height: 100%; background: var(--accent); transition: width .2s, background .2s; }
+.sv .c3-meter.bad i { background: #e5493c; }
+.sv .c3-tile.off .c3-meter i { background: var(--line-strong); }
+.sv .c3-ln { margin-top: 6px; color: var(--muted); font-size: 13px; }
+.sv .c3-tile.over .c3-ln, .sv .c3-ln.bad { color: var(--c3-bad); }
+.sv .c3-ln .c3-lnk { margin-left: 4px; }
+
+/* ---------- ON: pick a platform ---------- */
+.sv .c3-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sv .c3-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.sv .c3-row[data-selected="true"] { background: color-mix(in oklab, var(--accent-soft) 40%, var(--surface)); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in oklab, var(--accent) 15%, transparent); }
+.sv .c3-pick { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; min-width: 0; padding: 0; text-align: left; font-weight: 700; }
+.sv .c3-pick b { white-space: nowrap; }
+.sv .c3-pick::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+.sv .c3-pick:focus-visible { outline: none; }
+.sv .c3-pick:focus-visible::after { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.sv .c3-chips { position: relative; display: flex; flex: 1 1 0; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; min-width: 0; pointer-events: none; }
+.sv .c3-chips a { pointer-events: auto; position: relative; z-index: 1; }
+.sv .c3-mini { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; }
+.sv .c3-mini .c3-track { width: 38px; height: 22px; }
+.sv .c3-mini .c3-track::after { left: 3px; top: 3px; width: 16px; height: 16px; }
+.sv .c3-mini input:checked + .c3-track::after { left: 19px; }
+.sv .c3-mini input { width: 38px; height: 22px; }
+
+.sv .c3-ed { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--c3-line2); animation: c3-rise .25s var(--ease-out); }
+.sv .c3-ed h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 17px; }
+.sv .c3-ed textarea { min-height: 110px; }
+.sv .c3-mock { margin-top: 10px; padding: 12px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.sv .c3-mock .who { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 6px; }
+.sv .c3-av { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-weight: 800; font-size: 12px; }
+.sv .c3-mock p { margin: 0; white-space: pre-wrap; word-break: break-word; }
+.sv .c3-mock .cut { border-radius: 3px; background: var(--c3-bad-soft); }
+.sv .c3-notes { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 13px; }
+.sv .c3-notes li.bad { color: var(--c3-bad); font-weight: 600; }
+.sv .c3-ed-acts { display: flex; gap: 12px; margin-top: 10px; font-size: 13.5px; }
+
+/* ---------- the bottom bar ---------- */
+.sv .c3-dock { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 28px; background: color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
+.sv .c3-dock.shake { animation: c3-shake .36s var(--ease-out); }
+@keyframes c3-shake { 20% { translate: -6px 0; } 45% { translate: 5px 0; } 70% { translate: -3px 0; } 100% { translate: 0 0; } }
+.sv .c3-go { flex: 1; min-width: 0; }
+.sv .c3-go b { display: block; }
+.sv .c3-go span { display: block; color: var(--muted); font-size: 14px; }
+.sv .c3-go .c3-note { color: var(--fail); font-weight: 560; }
+.sv .c3-acts { display: flex; align-items: center; gap: 8px; }
+.sv .c3-dock .btn { min-height: 0; padding: 9px 18px; font-weight: 650; font-size: 15px; box-shadow: none; }
+.sv .c3-dock .btn-ghost { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sv .c3-dock .btn-ghost:hover:not([disabled]) { background: var(--subtle); }
+.sv .c3-dock .btn-primary { box-shadow: none; }
+.sv .c3-dock .when { position: relative; }
+.sv .c3-dock .when-btn { min-height: 0; padding: 4px 16px 4px 5px; gap: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sv .c3-dock .when-btn .ic { width: 30px; height: 30px; }
+.sv .c3-dock .when-btn b { font-size: 14.5px; }
+
+/* ---------- phone ---------- */
+@media (max-width: 860px) {
+  .sv .c3 { margin-inline: -4px; padding-bottom: 210px; }
+  .sv .c3-grid { grid-template-columns: 1fr; }
+  .sv .c3-hero { padding: 20px; }
+  .sv .c3-hero h1 { font-size: 26px; }
+  .sv .c3-hero p { max-width: min(340px, calc(100% - 104px)); }
+  .sv .c3-b-post { top: -48px; width: 78px; }
+  .sv .c3-grid.pushed { margin-top: 44px; }
+  .sv .c3-tiles { grid-template-columns: 1fr; }
+  .sv .c3-dock { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+  .sv .c3-acts { flex-wrap: wrap; }
+  .sv .c3-acts .btn { flex: 1; }
+  .sv .c3-acts .when { flex: 1 1 100%; }
+  .sv .c3-acts .when-btn { width: 100%; }
+  .sv .c3 .toasts { bottom: 176px; }
+}
+.sv .c3 .out-item { grid-template-columns: minmax(0, 1fr); }
+/* on the narrowest phones the title of the writing card would reach the buddy: it sits higher there (hanging over the hero, not over the card) */
+@media (max-width: 379px) {
+  .sv .c3-b-post { top: auto; bottom: calc(100% - 4px); }
+  .sv .c3-grid.pushed { margin-top: 76px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sv .c3 *, .sv .c3-dock, .sv .c3-dock * { transition: none !important; animation: none !important; }
+}

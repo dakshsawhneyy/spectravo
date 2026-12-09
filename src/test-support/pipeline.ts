@@ -23,7 +23,9 @@ export async function setupPipeline() {
   const queue = await import("@/lib/queue");
   const conns = await import("@/lib/connections");
   const schedule = await import("@/lib/schedule");
-  const postNowMod = await import("@/lib/post-now");
+  const mts = await import("@/lib/move-to-scheduled");
+  const composeMod = await import("@/lib/compose");
+  const draftsMod = await import("@/lib/drafts");
   const publish = await import("@/worker/jobs/publish");
   const sweep = await import("@/worker/jobs/sweep-due");
   const resolve = await import("@/worker/jobs/resolve-unknown");
@@ -56,15 +58,67 @@ export async function setupPipeline() {
     ])).rows as Array<{ id: string; start_after: Date; state: string }>;
   const createRecordCount = () => fake.count("/xrpc/com.atproto.repo.createRecord");
 
-  /** A scheduled variant, due `dueInMs` from now (negative = it was due that long ago). Goes through the real schedulePost. */
+  // ---- the scheduling helpers the tests use (all thin wrappers over the REAL functions) ----
+  type At = { kind: "now" } | { kind: "local"; localDateTime: string; timeZone: string };
+
+  /** "Post now" the way the home-page form does it: autosave the text as a draft, then moveToScheduled. */
+  function postNow(input: { workspaceId: string; userId: string; connectionId?: string; clientRequestId: string; text: string }) {
+    return composeMod.composeAndMove({ workspaceId: input.workspaceId, userId: input.userId, clientRequestId: input.clientRequestId, text: input.text, at: { kind: "now" } });
+  }
+  /** "Schedule" the same way (the connection is chosen by saveDraft, so `connectionId` is accepted but unused). */
+  function schedulePost(input: {
+    workspaceId: string; userId: string; connectionId?: string; clientRequestId: string; text: string;
+    localDateTime: string; timeZone: string; now?: Date;
+  }) {
+    return composeMod.composeAndMove({
+      workspaceId: input.workspaceId, userId: input.userId, clientRequestId: input.clientRequestId, text: input.text,
+      at: { kind: "local", localDateTime: input.localDateTime, timeZone: input.timeZone }, now: input.now,
+    });
+  }
+  /** Exactly what a screen showing this variant (and its post) would carry back to the server. */
+  async function seenFor(variantId: string, ws: string = workspaceId) {
+    const r = await pool.query(
+      `select p.revision, p.body as main, v.body from post_variants v join posts p on p.workspace_id = v.workspace_id and p.id = v.post_id
+        where v.id = $1 and v.workspace_id = $2`, [variantId, ws]);
+    const row = r.rows[0] as { revision: number; main: string; body: string } | undefined;
+    return { revision: row?.revision ?? -1, texts: { [variantId]: row?.body ?? "" }, mainText: row?.main };
+  }
+  /** "Schedule again" / "Post it now" / "change time" on ONE tab, as the post page does it. */
+  async function reschedule(input: { workspaceId: string; variantId: string; at: At; now?: Date; choice?: "use_main" | "keep"; seen?: Awaited<ReturnType<typeof seenFor>> }) {
+    return mts.moveToScheduled({
+      workspaceId: input.workspaceId, scope: { kind: "variant", variantId: input.variantId }, at: input.at, now: input.now, choice: input.choice,
+      seen: input.seen ?? (await seenFor(input.variantId, input.workspaceId)),
+    });
+  }
+  /** A saved draft (all four tabs, Bluesky bound to the connection). */
+  async function draft(main: string, tabs: Array<{ platform: "bluesky" | "x" | "linkedin" | "threads"; linked: boolean; included: boolean; body?: string }> = []) {
+    const r = await draftsMod.saveDraft({ workspaceId, userId, clientRequestId: randomUUID(), baseRevision: null, main, tabs });
+    if (!r.ok || !r.saved) throw new Error(`draft not saved: ${JSON.stringify(r)}`);
+    return r.draft;
+  }
+  /** What the screen showing this draft carries: its revision and every tab's exact text. */
+  const seenOfDraft = (d: { revision: number; main: string; tabs: Array<{ id: string; body: string }> }) => ({
+    revision: d.revision, texts: Object.fromEntries(d.tabs.map((t) => [t.id, t.body])), mainText: d.main,
+  });
+  /** Post scope: Schedule / Post now on a draft. Reads the draft fresh unless `seen` is given. */
+  async function moveDraft(postId: string, at: At, over: { seen?: ReturnType<typeof seenOfDraft>; now?: Date; testHooks?: Parameters<typeof mts.moveToScheduled>[0]["testHooks"] } = {}) {
+    let seen = over.seen;
+    if (!seen) {
+      const d = await draftsMod.getDraft(workspaceId, { postId });
+      if (!d) throw new Error("no such draft");
+      seen = seenOfDraft(d);
+    }
+    return mts.moveToScheduled({ workspaceId, scope: { kind: "post", postId }, at, seen, now: over.now, testHooks: over.testHooks });
+  }
+
+  /** A scheduled variant, due `dueInMs` from now (negative = it was due that long ago). Goes through the real moveToScheduled. */
   async function scheduled(text = "scheduled post", dueInMs = 3_600_000, opts: { timeZone?: string } = {}) {
-    // schedulePost refuses the past, so book it in the future and then move the clock by editing the row.
+    // The scheduler refuses the past, so book it in the future and then move the clock by editing the row.
     const future = new Date(Date.now() + 2 * 3_600_000);
     const local = future.toISOString().slice(0, 16);
-    const r = await schedule.schedulePost({
+    const r = await schedulePost({
       workspaceId,
       userId,
-      connectionId,
       clientRequestId: randomUUID(),
       text,
       localDateTime: local,
@@ -94,7 +148,8 @@ export async function setupPipeline() {
 
   return {
     fake, pool, workspaceId, userId, connectionId,
-    queue, conns, schedule, postNow: postNowMod.postNow, publish, sweep, resolve, alerts, dispatch,
+    queue, conns, schedule, mts, drafts: draftsMod, postNow, schedulePost, reschedule, seenFor, draft, seenOfDraft, moveDraft,
+    publish, sweep, resolve, alerts, dispatch,
     variant, attempts, alertRows, jobs, createRecordCount, scheduled, setDue, setRetryDue, cleanup,
   };
 }

@@ -31,7 +31,7 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
   // loaded after env is set (they read DATABASE_URL / ENCRYPTION_KEY lazily, but be safe)
   let mod: {
     pool: import("pg").Pool;
-    postNow: typeof import("@/lib/post-now").postNow;
+    postNow: (input: { workspaceId: string; userId: string; connectionId?: string; clientRequestId: string; text: string }) => ReturnType<typeof import("@/lib/compose").composeAndMove>;
     publishVariant: typeof import("./publish").publishVariant;
     resolve: typeof import("./resolve-unknown").resolveUnknownAttempts;
     handlePublish: typeof import("./publish").handlePublish;
@@ -50,10 +50,12 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
       vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
     }
     const { getPool } = await import("@/lib/db");
+    const { composeAndMove } = await import("@/lib/compose");
     const resolveConsts = await import("./resolve-unknown");
     mod = {
       pool: getPool(),
-      postNow: (await import("@/lib/post-now")).postNow,
+      // "Post now" as the home-page form does it: autosave the text as a draft, then the one function moves it.
+      postNow: (i) => composeAndMove({ workspaceId: i.workspaceId, userId: i.userId, clientRequestId: i.clientRequestId, text: i.text, at: { kind: "now" } }),
       publishVariant: (await import("./publish")).publishVariant,
       handlePublish: (await import("./publish")).handlePublish,
       resolve: resolveConsts.resolveUnknownAttempts,
@@ -88,8 +90,7 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
   async function newPost(text = "hello from the test") {
     const r = await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text });
     if (!r.ok) throw new Error(r.message);
-    const v = await mod.pool.query("select id from post_variants where post_id = $1", [r.postId]);
-    return { postId: r.postId, variantId: v.rows[0].id as string };
+    return { postId: r.postId, variantId: r.variantId };
   }
   const variant = async (id: string) =>
     (await mod.pool.query("select status, external_url, external_post_id from post_variants where id = $1", [id])).rows[0];
@@ -118,26 +119,34 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
       expect(b.postId).toBe(a.postId);
       expect(a.duplicate).toBe(false);
       expect(b.duplicate).toBe(true);
-      const v = await mod.pool.query("select id from post_variants where post_id = $1", [a.postId]);
-      expect(v.rowCount).toBe(1);
+      const v = await mod.pool.query("select id from post_variants where post_id = $1 and status = 'scheduled'", [a.postId]);
+      expect(v.rowCount).toBe(1); // ONE scheduled tab (the other three are copy-only drafts)
+      expect(b.variantId).toBe(a.variantId);
       expect(await jobsFor(v.rows[0].id)).toBe(1);
     }
   });
 
-  it("a failure while enqueueing rolls back the post and the variant too (nothing half-made)", async () => {
-    const count = async (t: string) =>
-      Number((await mod.pool.query(`select count(*)::int n from ${t} where workspace_id = $1`, [workspaceId])).rows[0].n);
-    const [posts0, variants0] = [await count("posts"), await count("post_variants")];
+  it("a failure while enqueueing rolls back the MOVE (nothing scheduled, no job); the autosaved draft stays", async () => {
+    const count = async (t: string, extra = "") =>
+      Number((await mod.pool.query(`select count(*)::int n from ${t} where workspace_id = $1 ${extra}`, [workspaceId])).rows[0].n);
+    const [scheduled0, jobs0] = [await count("post_variants", "and status <> 'draft'"), Number((await mod.pool.query("select count(*)::int n from pgboss.job where name = $1", [mod.queue.PUBLISH_QUEUE])).rows[0].n)];
+    const clientRequestId = randomUUID();
     (globalThis as { __failEnqueue?: boolean }).__failEnqueue = true;
     try {
       await expect(
-        mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "queue is down" }),
+        mod.postNow({ workspaceId, userId, connectionId, clientRequestId, text: "queue is down" }),
       ).rejects.toThrow("queue down");
     } finally {
       (globalThis as { __failEnqueue?: boolean }).__failEnqueue = false;
     }
-    expect(await count("posts")).toBe(posts0);
-    expect(await count("post_variants")).toBe(variants0);
+    expect(await count("post_variants", "and status <> 'draft'")).toBe(scheduled0);
+    expect(Number((await mod.pool.query("select count(*)::int n from pgboss.job where name = $1", [mod.queue.PUBLISH_QUEUE])).rows[0].n)).toBe(jobs0);
+    // the text itself was saved as a draft (that is what autosave is for): all its tabs are still drafts
+    const tabs = await mod.pool.query(
+      "select v.status from post_variants v join posts p on p.id = v.post_id and p.workspace_id = v.workspace_id where p.workspace_id = $1 and p.client_request_id = $2",
+      [workspaceId, clientRequestId],
+    );
+    expect(tabs.rows.map((r) => r.status)).toEqual(["draft", "draft", "draft", "draft"]);
   });
 
   it("happy path: claim -> attempt committed with the chosen key -> live, with a real link", async () => {
@@ -329,7 +338,7 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
 
   it("rejects empty and too-long text before touching the database", async () => {
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "  " })).toMatchObject({ ok: false, code: "empty" });
-    expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "too_long" });
+    expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "over_limit" });
   });
 
   it("through the real queue: pg-boss hands the job to the worker handler, post goes live", async () => {

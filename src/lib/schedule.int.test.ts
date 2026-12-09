@@ -25,7 +25,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
 
   describe("schedule", () => {
     it("stores the UTC instant + the zone, status 'scheduled', and ONE delayed job starting at that instant", async () => {
-      const r = await p.schedule.schedulePost({
+      const r = await p.schedulePost({
         ...base(),
         clientRequestId: randomUUID(),
         text: "good night",
@@ -45,25 +45,33 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
       expect(new Date(jobs[0].start_after).toISOString()).toBe("2099-12-04T16:30:00.000Z");
     });
 
-    it("refuses bad input and creates NOTHING (no post, no variant, no job)", async () => {
-      const [posts0, variants0] = [await countRows("posts"), await countRows("post_variants")];
+    it("refuses bad input and schedules NOTHING (no scheduled tab, no job; a bad TIME saves no draft either)", async () => {
+      const nonDraft = async () => Number((await p.pool.query("select count(*)::int n from post_variants where workspace_id = $1 and status <> 'draft'", [p.workspaceId])).rows[0].n);
+      const jobsTotal = async () => Number((await p.pool.query("select count(*)::int n from pgboss.job where name = $1", [p.queue.PUBLISH_QUEUE])).rows[0].n);
+      const [posts0, nonDraft0, jobs0] = [await countRows("posts"), await nonDraft(), await jobsTotal()];
       const now = new Date("2099-12-01T00:00:00Z");
-      const bad = async (over: Partial<Parameters<typeof p.schedule.schedulePost>[0]>) =>
-        p.schedule.schedulePost({ ...base(), clientRequestId: randomUUID(), text: "x", localDateTime: "2099-12-04T22:00", timeZone: "UTC", now, ...over });
+      const bad = async (over: Partial<Parameters<typeof p.schedulePost>[0]>) =>
+        p.schedulePost({ ...base(), clientRequestId: randomUUID(), text: "x", localDateTime: "2099-12-04T22:00", timeZone: "UTC", now, ...over });
+      // a wrong TIME is refused before anything is saved
       expect(await bad({ localDateTime: "2099-11-30T22:00" })).toMatchObject({ ok: false, code: "in_the_past" });
       expect(await bad({ localDateTime: "2101-12-04T22:00" })).toMatchObject({ ok: false, code: "too_far" });
       expect(await bad({ localDateTime: "nonsense" })).toMatchObject({ ok: false, code: "bad_time" });
       expect(await bad({ timeZone: "Mars/Base" })).toMatchObject({ ok: false, code: "bad_zone" });
-      expect(await bad({ text: "   " })).toMatchObject({ ok: false, code: "empty" });
-      expect(await bad({ text: "x".repeat(301) })).toMatchObject({ ok: false, code: "too_long" });
       expect(await countRows("posts")).toBe(posts0);
-      expect(await countRows("post_variants")).toBe(variants0);
+      // empty text: no row at all (design: no row exists until there is text)
+      expect(await bad({ text: "   " })).toMatchObject({ ok: false, code: "empty" });
+      expect(await countRows("posts")).toBe(posts0);
+      // over the limit: the text IS saved as a draft (autosave), but nothing is scheduled and the platform is named
+      const long = await bad({ text: "x".repeat(301) });
+      expect(long).toMatchObject({ ok: false, code: "over_limit", platforms: ["bluesky"] });
+      expect(await nonDraft()).toBe(nonDraft0);
+      expect(await jobsTotal()).toBe(jobs0);
     });
 
     it("refuses an inactive connection", async () => {
       await p.pool.query("update connections set status = 'expired' where id = $1", [p.connectionId]);
       try {
-        const r = await p.schedule.schedulePost({
+        const r = await p.schedulePost({
           ...base(),
           clientRequestId: randomUUID(),
           text: "x",
@@ -82,8 +90,8 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
     it("the same request sent twice in a row makes ONE post, ONE variant, ONE job", async () => {
       const id = randomUUID();
       const input = { ...base(), clientRequestId: id, text: "double", localDateTime: "2099-12-04T22:00", timeZone: "UTC", now: new Date("2099-12-01T00:00:00Z") };
-      const a = await p.schedule.schedulePost(input);
-      const b = await p.schedule.schedulePost(input);
+      const a = await p.schedulePost(input);
+      const b = await p.schedulePost(input);
       expect(a).toMatchObject({ ok: true, duplicate: false });
       expect(b).toMatchObject({ ok: true, duplicate: true });
       if (a.ok && b.ok) {
@@ -96,7 +104,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
     it("12 identical requests fired at the SAME moment make exactly ONE of everything", async () => {
       const id = randomUUID();
       const input = { ...base(), clientRequestId: id, text: "stampede", localDateTime: "2099-12-04T22:00", timeZone: "UTC", now: new Date("2099-12-01T00:00:00Z") };
-      const results = await Promise.all(Array.from({ length: 12 }, () => p.schedule.schedulePost(input)));
+      const results = await Promise.all(Array.from({ length: 12 }, () => p.schedulePost(input)));
       expect(results.every((r) => r.ok)).toBe(true);
       const ok = results.filter((r): r is Extract<typeof r, { ok: true }> => r.ok);
       expect(ok.filter((r) => !r.duplicate)).toHaveLength(1); // exactly one winner
@@ -104,7 +112,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
       const posts = await p.pool.query("select id from posts where workspace_id = $1 and client_request_id = $2", [p.workspaceId, id]);
       expect(posts.rowCount).toBe(1);
       expect(await p.jobs(ok[0].variantId)).toHaveLength(1);
-      const variants = await p.pool.query("select id from post_variants where post_id = $1", [posts.rows[0].id]);
+      const variants = await p.pool.query("select id from post_variants where post_id = $1 and status = 'scheduled'", [posts.rows[0].id]);
       expect(variants.rowCount).toBe(1);
     });
 
@@ -113,7 +121,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
       const stamps = Array.from({ length: 12 }, (_, i) => `2099-12-${String(10 + i).padStart(2, "0")}T10:00`);
       const results = await Promise.all(
         stamps.map((localDateTime) =>
-          p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId, at: { kind: "local", localDateTime, timeZone: "UTC" }, now: new Date("2099-12-01T00:00:00Z") }),
+          p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "local", localDateTime, timeZone: "UTC" }, now: new Date("2099-12-01T00:00:00Z") }),
         ),
       );
       expect(results.every((r) => r.ok)).toBe(true);
@@ -196,7 +204,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
 
     it("reschedule to LATER: the old job firing early does nothing; it goes out at the new time, once", async () => {
       const { variantId } = await p.scheduled("later please", 3_600_000);
-      const r = await p.schedule.rescheduleVariant({
+      const r = await p.reschedule({
         workspaceId: p.workspaceId,
         variantId,
         at: { kind: "local", localDateTime: "2099-12-04T22:00", timeZone: "Asia/Kolkata" },
@@ -217,24 +225,24 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
     it("reschedule is refused for a live or in-flight post", async () => {
       const { variantId } = await p.scheduled("out", -1000);
       await p.publish.publishVariant(variantId);
-      expect(await p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "already_live" });
+      expect(await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "already_live" });
       const second = await p.scheduled("in flight 2", 3_600_000);
       await p.pool.query("update post_variants set status = 'publishing', retry_at = null where id = $1", [second.variantId]);
-      expect(await p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId: second.variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "already_sending" });
+      expect(await p.reschedule({ workspaceId: p.workspaceId, variantId: second.variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "already_sending" });
     });
 
     it("another workspace's variant cannot be cancelled or moved", async () => {
       const { variantId } = await p.scheduled("mine", 3_600_000);
       const stranger = randomUUID();
       expect(await p.schedule.cancelVariant({ workspaceId: stranger, variantId })).toMatchObject({ ok: false, code: "not_found" });
-      expect(await p.schedule.rescheduleVariant({ workspaceId: stranger, variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "not_found" });
+      expect(await p.reschedule({ workspaceId: stranger, variantId, at: { kind: "now" } })).toMatchObject({ ok: false, code: "not_found" });
       expect((await p.variant(variantId)).status).toBe("scheduled");
     });
 
     it("a cancelled post can be put back on the calendar", async () => {
       const { variantId } = await p.scheduled("changed my mind", 3_600_000);
       await p.schedule.cancelVariant({ workspaceId: p.workspaceId, variantId });
-      const r = await p.schedule.rescheduleVariant({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
+      const r = await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
       expect(r).toMatchObject({ ok: true });
       expect((await p.variant(variantId)).status).toBe("scheduled");
       await p.sweep.sweepDue();
@@ -245,7 +253,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
   describe("BREAK-IT 4: DST end to end (stored UTC, one variant, one post)", () => {
     // 2099 is far enough ahead that `now` can be injected; US DST 2099 starts 2099-03-08 and ends 2099-11-01 (rules are the same every year).
     const at = async (localDateTime: string, timeZone: string) => {
-      const r = await p.schedule.schedulePost({ ...base(), clientRequestId: randomUUID(), text: `dst ${localDateTime}`, localDateTime, timeZone, now: new Date("2099-01-01T00:00:00Z") });
+      const r = await p.schedulePost({ ...base(), clientRequestId: randomUUID(), text: `dst ${localDateTime}`, localDateTime, timeZone, now: new Date("2099-01-01T00:00:00Z") });
       if (!r.ok) throw new Error(r.message);
       return { r, v: await p.variant(r.variantId) };
     };
@@ -266,7 +274,7 @@ describe.skipIf(!url)("scheduling (Postgres + fake Bluesky)", () => {
       const { r, v } = await at("2099-11-01T01:30", "America/New_York");
       expect(new Date(v.scheduled_at).toISOString()).toBe("2099-11-01T05:30:00.000Z");
       expect(r.ok && r.when?.kind).toBe("overlap");
-      const variants = await p.pool.query("select count(*)::int n from post_variants where post_id = $1", [r.postId]);
+      const variants = await p.pool.query("select count(*)::int n from post_variants where post_id = $1 and status = 'scheduled'", [r.postId]);
       expect(variants.rows[0].n).toBe(1);
       await p.setDue(r.variantId, -1000);
       const before = p.createRecordCount();

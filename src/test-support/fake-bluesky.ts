@@ -135,6 +135,12 @@ export class FakeBluesky {
     const token = authorization?.replace(/^Bearer /, "") ?? "";
     if (!authorization) return this.send(res, 401, { error: "AuthMissing", message: "Authentication Required" });
     if (this.expiredAccess.has(token)) return this.send(res, 400, { error: "ExpiredToken", message: "Token has expired" });
+    // The lexicon's maxLength for post text is in UTF-8 BYTES (3000). Measured here with Buffer so the
+    // fake does not share any counting code with the app. (maxGraphemes 300 is asserted by the tests on
+    // what was received.)
+    if (Buffer.byteLength(body.record.text, "utf8") > 3000) {
+      return this.send(res, 400, { error: "InvalidRequest", message: "Record/text must not be longer than 3000 bytes" });
+    }
     const behavior = this.createRecordBehavior;
     const store = () => {
       if (this.records.has(body.rkey)) return false;

@@ -127,3 +127,19 @@ export async function markConnectionExpired(connectionId: string, workspaceId: s
     [connectionId, workspaceId],
   );
 }
+
+/**
+ * Hand a connected account to the drafts that were written before it existed (S-093). A tab saved while the platform was not
+ * connected sits in `pending_platform`, so after "Connect Bluesky" the draft would still say "not connected". This is the ONE
+ * update m4-design section 1a promised for connecting: it only touches tabs that are still drafts, and it never changes their
+ * text, their `included` flag or their `linked` flag. Safe to run again (it finds nothing the second time).
+ * Returns how many tabs were bound.
+ */
+export async function bindPendingTabs(workspaceId: string, platform: string, connectionId: string): Promise<number> {
+  const r = await getPool().query(
+    `update post_variants set connection_id = $1, pending_platform = null
+      where workspace_id = $2 and pending_platform = $3 and connection_id is null and status = 'draft'`,
+    [connectionId, workspaceId, platform],
+  );
+  return r.rowCount ?? 0;
+}
