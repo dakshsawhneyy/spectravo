@@ -1,29 +1,33 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { copyIntoNewPostAction, discardDraftAction, moveDraftAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
+import { discardDraftAction, moveDraftAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
 import { Buddy } from "@/components/sv/art";
-import { Icon } from "@/components/sv/icons";
 import { Autosave, type AutosaveSnapshot, type SavePayload, type WireDraft } from "@/lib/autosave";
 import {
-  blockers, copyOnly, countersOf, departed, editTab, emptyModel, hasAnyText, isDraftTab, leftOut, modelFromDraft, nameList, overBy,
+  blockers, countersOf, departed, editTab, emptyModel, hasAnyText, isDraftTab, modelFromDraft,
   ownTextTabs, perPlatformOn, platformName, postable, relink, setAllIncluded, setMain, toPayload, toggleIncluded, toggleStep, trimForPlatform, type ComposerModel,
 } from "@/lib/composer-model";
 import { screenView } from "@/lib/composer-v3";
 import {
-  explainNothingToSend, HOWTO_COOKIE, HOWTO_STEPS, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
+  explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
 } from "@/lib/platform-status";
 import { connectHref, draftPath } from "@/lib/return-path";
-import { revealDelta } from "@/lib/reveal-box";
 import { checkScheduleWindow, isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
-import type { CounterState } from "@/platforms/rules/counter";
 import { countGraphemes } from "@/platforms/rules";
 import "@/app/sv/composer-v3.css";
+import { Banners, bannerKeys } from "./banners";
+import { BlockedBody, DiscardBody, ReviewBody } from "./dialogs";
+import { Dock } from "./dock";
+import { blockerText, browserZone, fmtN, HM, noSub, reduced } from "./format";
+import { HowTo } from "./howto";
 import { Modal, useDebounced } from "./modal";
-import { Picker, type When } from "./picker";
+import type { When } from "./picker";
+import { Toasts, useToasts } from "./toasts";
+import type { ComposerInit, Review } from "./types";
+import { useRevealAfterTrim } from "./use-trim-reveal";
 import { AllView, EachView, ToggleSwitch, TrimHelper } from "./v3-views";
 
 // The composer screen (composer v3, S-114: the approved mockup work/design/composer-v3-toggle/index.html). The rules are NOT in here:
@@ -35,31 +39,7 @@ import { AllView, EachView, ToggleSwitch, TrimHelper } from "./v3-views";
 //     picked until the user picks one, and the picked platform gets its own box. The switch follows the data (no stored flag).
 //   - "Trim it" turns the switch ON, picks that platform, gives it its own shortened text, and scrolls its box fully into view.
 
-export type ComposerInit = {
-  who: { name: string; initials: string };
-  /** The account's saved time zone (used until the browser's own zone is known). */
-  defaultTimeZone: string;
-  /** Per platform: the account label and whether its login works, or null when nothing is connected. */
-  connections: Record<PlatformId, { label: string; active: boolean } | null>;
-  draft: WireDraft | null;
-  /** The "how this works" strip: shown until the user dismisses it (a cookie, read on the server so the page is drawn right the first time). */
-  showHowTo: boolean;
-  /** The user came back from the connect screen (?c=connected). */
-  justConnected: boolean;
-};
-
-const fmtN = (n: number) => n.toLocaleString("en-US");
-const noSub = () => () => {};
-const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const pad = (n: number) => String(n).padStart(2, "0");
-const HM = (ms: number) => {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
-type Toast = { id: number; msg: string; action?: { label: string; run: () => void }; out: boolean };
-type Review = { kind: "now" | "later"; saved: WireDraft; when: When | null };
+export type { ComposerInit } from "./types";
 
 export function Composer({ init }: { init: ComposerInit }) {
   const router = useRouter();
@@ -133,7 +113,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- screen state ------------------------------------------------------------------------------------------------
   /** The platform picked in the list (switch ON). null = none: after a reload, and after the switch goes OFF, nothing is picked. */
   const [picked, setPicked] = useState<PlatformId | null>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const { toasts, toast } = useToasts();
   const [review, setReview] = useState<Review | null>(null);
   const [confirm, setConfirm] = useState<"discard" | "same" | null>(null); // "same" = the question when the switch goes OFF and platforms have their own text
   const [dockNote, setDockNote] = useState("");
@@ -146,7 +126,6 @@ export function Composer({ init }: { init: ComposerInit }) {
   const [when, setWhen] = useState<When | null>(null);
   const [howTo, setHowTo] = useState(init.showHowTo);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
-  const toastId = useRef(0);
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mainRef = useRef<HTMLTextAreaElement>(null);
   const tabRef = useRef<HTMLTextAreaElement>(null);
@@ -197,12 +176,6 @@ export function Composer({ init }: { init: ComposerInit }) {
   }, [unsaved]);
 
   // ---- toasts / dock note ------------------------------------------------------------------------------------------
-  const toast = useCallback((msg: string, action?: Toast["action"]) => {
-    const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-1), { id, msg, action, out: false }]);
-    setTimeout(() => setToasts((t) => t.map((x) => (x.id === id ? { ...x, out: true } : x))), action ? 9000 : 3200);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 9320 : 3520);
-  }, []);
   const refuse = useCallback((msg: string) => {
     setDockNote(msg);
     if (!reduced()) setShaking(true);
@@ -269,43 +242,8 @@ export function Composer({ init }: { init: ComposerInit }) {
     document.getElementById(`tile-${tileReq.p}`)?.focus({ preventScroll: true });
   }, [tileReq]);
 
-  // S-108 F1 (still true in v3): after "Trim it" the platform's own box is FULLY on screen and clear of the bottom bar. The cursor goes in
-  // WITHOUT the browser's own scroll (the view was just redrawn), then, once the new layout is in place, we scroll so the whole box shows.
-  // While the right card swaps from tiles to the list (phone: it sits under the writing card), the browser would scroll to keep the clicked
-  // spot still and we would swing back: scroll anchoring is off until our own scroll is done.
-  useEffect(() => {
-    if (trimReq === 0) return;
-    const ta = tabRef.current;
-    if (!ta) return;
-    ta.focus({ preventScroll: true });
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-    ta.scrollTop = ta.scrollHeight; // the cursor is at the end of the text: show the end, so it is not hidden inside the box
-    const rm = reduced();
-    const root = document.documentElement;
-    root.style.overflowAnchor = "none";
-    const restore = () => {
-      root.style.overflowAnchor = "";
-    };
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const raf = requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (cancelled || !ta.isConnected) return;
-        const dock = document.getElementById("dockWrap");
-        const floats = !!dock && /^(sticky|fixed)$/.test(getComputedStyle(dock).position);
-        const r = ta.getBoundingClientRect();
-        const dy = revealDelta({ top: r.top, bottom: r.bottom }, window.innerHeight, floats && dock ? dock.getBoundingClientRect().top : null);
-        if (dy !== 0) window.scrollBy({ top: dy, behavior: rm ? "auto" : "smooth" });
-        timer = setTimeout(restore, rm ? 0 : 900);
-      }),
-    );
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf);
-      if (timer) clearTimeout(timer);
-      restore();
-    };
-  }, [trimReq]);
+  // S-108 F1: after "Trim it" the platform's own box is fully on screen and clear of the bottom bar (use-trim-reveal.ts).
+  useRevealAfterTrim(trimReq, tabRef);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -544,84 +482,9 @@ export function Composer({ init }: { init: ComposerInit }) {
   // ---- banners ---------------------------------------------------------------------------------------------------
   const conn = (p: PlatformId) => init.connections[p];
   const inactive = PLATFORM_IDS.filter((p) => conn(p) && !conn(p)!.active);
-  const banners: React.ReactNode[] = [];
-  if (snap.status === "conflict") {
-    banners.push(
-      <div key="conflict" className="notice warn" role="alert">
-        <div>
-          <b>Changed in another tab{snap.server ? ` at ${HM(new Date(snap.server.updatedAt).getTime())}` : ""}.</b> Spectravo did not save your version, so nothing was overwritten.
-          <div className="acts">
-            <button type="button" className="btn btn-primary btn-xs" onClick={loadTheirs}>Load that version</button>
-            <button type="button" className="btn btn-ghost btn-xs" onClick={keepMine}>Keep mine</button>
-          </div>
-        </div>
-      </div>,
-    );
-  }
-  if (snap.status === "gone") {
-    banners.push(
-      <div key="gone" className="notice fail" role="alert">
-        <div>
-          <b>This draft was discarded somewhere else.</b> Your text is still on this screen.
-          <div className="acts"><button type="button" className="btn btn-primary btn-xs" onClick={startNew}>Keep it as a new draft</button></div>
-        </div>
-      </div>,
-    );
-  }
-  if (snap.status === "blocked" && snap.message) {
-    banners.push(
-      <div key="blocked" className="notice fail" role="alert">
-        <div><b>Not saved.</b> {snap.message}</div>
-      </div>,
-    );
-  }
-  if (snap.status === "offline") {
-    // v2.1 said this in the buddy's bubble; the bubble is gone in v3, so it is a plain line here (nothing is lost when the connection drops)
-    banners.push(
-      <div key="offline" className="notice warn" role="status" data-testid="offline-banner">
-        <div><b>Not saved yet.</b> Spectravo cannot reach the server. Your text is safe on this screen and it keeps trying.</div>
-      </div>,
-    );
-  }
-  if (gone.length > 0) {
-    const sent = gone.some((p) => ["published", "publishing"].includes(model.tabs[p].status));
-    banners.push(
-      <div key="departed" className="notice info" role="status" data-testid="departed-banner">
-        <div>
-          <b>{nameList(gone)} {gone.length > 1 ? "are" : "is"} already {sent ? "out or being sent" : "scheduled"}.</b> What you type here does not change {gone.length > 1 ? "them" : "it"}: {gone.length > 1 ? "they go" : "it goes"} out as it was when you {sent ? "sent" : "scheduled"} {gone.length > 1 ? "them" : "it"}.
-          {PLATFORM_IDS.some((p) => isDraftTab(model.tabs[p])) ? " The other platforms are still drafts." : ""}
-          <div className="acts">
-            {postId ? <Link className="btn btn-primary btn-xs" href={`/posts/${postId}`}>See the post</Link> : null}
-            {postId ? (
-              <form action={copyIntoNewPostAction}>
-                <input type="hidden" name="postId" value={postId} />
-                <button type="submit" className="btn btn-ghost btn-xs"><Icon id="copy" />Copy into new post</button>
-              </form>
-            ) : null}
-          </div>
-        </div>
-      </div>,
-    );
-  }
-  if (inactive.length > 0) {
-    banners.push(
-      <div key="reconnect" className="notice warn" role="status">
-        <div>
-          <b>Reconnect {nameList(inactive)} first.</b> The saved login stopped working, so nothing can be scheduled to {inactive.length > 1 ? "them" : "it"} until it is connected again.
-          <div className="acts"><button type="button" className="btn btn-ghost btn-xs" onClick={() => void goConnect()} disabled={busy}>Reconnect {nameList(inactive)}</button></div>
-        </div>
-      </div>,
-    );
-  }
+  const hasBanners = bannerKeys(snap, model, inactive).length > 0;
 
   // ---- the bottom bar ----------------------------------------------------------------------------------------------
-  const whenNice = (() => {
-    if (!when) return "Pick a time";
-    const d = new Date(`${when.date}T12:00:00`);
-    const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}, ${when.time}`;
-  })();
   const q = oneTextQuestion(ownTextTabs(model).map(platformName));
 
   return (
@@ -634,36 +497,17 @@ export function Composer({ init }: { init: ComposerInit }) {
       </section>
 
       {howTo ? (
-        <section className="howto" aria-labelledby="howtoH" data-testid="howto">
-          <div className="howto-head">
-            <h2 id="howtoH">How this works</h2>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              data-testid="howto-dismiss"
-              onClick={() => {
-                document.cookie = `${HOWTO_COOKIE}=1; path=/; max-age=31536000; samesite=lax`;
-                setHowTo(false);
-                mainRef.current?.focus();
-              }}
-            >
-              Got it, hide this
-            </button>
-          </div>
-          <ol className="howto-steps">
-            {HOWTO_STEPS.map((s, i) => (
-              <li key={s.title}>
-                <span className="n" aria-hidden="true">{i + 1}</span>
-                <span><b>{s.title}.</b> {s.text}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <HowTo
+          onHide={() => {
+            setHowTo(false);
+            mainRef.current?.focus();
+          }}
+        />
       ) : null}
 
-      <div className="c3-banners" id="banners">{banners}</div>
+      <Banners snap={snap} model={model} postId={postId} busy={busy} inactive={inactive} onLoadTheirs={loadTheirs} onKeepMine={keepMine} onStartNew={startNew} onReconnect={() => void goConnect()} />
 
-      <div className={`c3-grid${howTo || banners.length > 0 ? " pushed" : ""}`}>
+      <div className={`c3-grid${howTo || hasBanners ? " pushed" : ""}`}>
         {/* ============ LEFT: write ============ */}
         <section className="c3-card" aria-labelledby="wh" data-testid="write-card">
           <Buddy art="post" className="c3-b c3-b-post" width={104} />
@@ -727,38 +571,25 @@ export function Composer({ init }: { init: ComposerInit }) {
       </div>
 
       {/* ============ the bottom bar ============ */}
-      <div className={`c3-dock${shaking ? " shake" : ""}`} id="dockWrap" role="group" aria-label="Schedule" onAnimationEnd={() => setShaking(false)}>
-        <div className="c3-go">
-          <b id="goT">{view.goes.title}</b>
-          <span id="goS">{view.goes.sub}</span>
-          <span className="c3-note" id="dockNote" role="status">{dockNote}</span>
-        </div>
-        <div className="c3-acts" id="dockActs">
-          <div className="when">
-            <button type="button" className="when-btn" id="whenBtn" aria-haspopup="dialog" aria-expanded={pkOpen} aria-controls="picker" onClick={() => setPkOpen((o) => !o)} disabled={nothingLeft}>
-              <span className="ic"><Icon id="cal" /></span>
-              <span><small>When</small><b id="whenText">{when ? `${whenNice} ${zoneShort(zone)}` : "Pick a time"}</b></span>
-            </button>
-            {pkOpen && when ? <Picker value={when} zone={zone} onChange={setWhen} onDone={() => { setPkOpen(false); document.getElementById("whenBtn")?.focus(); }} /> : null}
-          </div>
-          {nothingLeft ? (
-            <>
-              {postId ? <Link className="btn btn-ghost" href={`/posts/${postId}`}>See the post</Link> : null}
-              {postId ? (
-                <form action={copyIntoNewPostAction}>
-                  <input type="hidden" name="postId" value={postId} />
-                  <button type="submit" className="btn btn-primary">Copy into new post</button>
-                </form>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-ghost" onClick={() => void go("later")} disabled={busy}>Schedule</button>
-              <button type="button" className="btn btn-primary" onClick={() => void go("now")} disabled={busy}>Post now</button>
-            </>
-          )}
-        </div>
-      </div>
+      <Dock
+        goes={view.goes}
+        dockNote={dockNote}
+        shaking={shaking}
+        onShakeEnd={() => setShaking(false)}
+        when={when}
+        zone={zone}
+        pkOpen={pkOpen}
+        onTogglePicker={() => setPkOpen((o) => !o)}
+        onWhen={setWhen}
+        onPickerDone={() => {
+          setPkOpen(false);
+          document.getElementById("whenBtn")?.focus();
+        }}
+        nothingLeft={nothingLeft}
+        postId={postId}
+        busy={busy}
+        onGo={(k) => void go(k)}
+      />
 
       {/* ============ dialogs and toasts (no buddy art in them: a pose is never shown twice on this screen) ============ */}
       <Modal open={!!review} onClose={() => (busy ? undefined : setReview(null))} labelledBy="rvTitle">
@@ -766,34 +597,17 @@ export function Composer({ init }: { init: ComposerInit }) {
       </Modal>
       <Modal open={blocked !== null} onClose={() => setBlocked(null)} labelledBy="blTitle">
         {blocked ? (
-          <>
-            <div className="dlg-head" data-testid="blocked-dialog" data-kind={blocked.kind}>
-              <div>
-                <h3 id="blTitle">{blocked.title}</h3>
-                <p>{blocked.body}</p>
-              </div>
-            </div>
-            <div className="dlg-body" />
-            <div className="dlg-foot">
-              <button type="button" className="btn btn-ghost" onClick={() => setBlocked(null)}>Stay here</button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                autoFocus
-                data-autofocus
-                disabled={busy}
-                data-testid="blocked-fix"
-                onClick={() => {
-                  const b = blocked;
-                  setBlocked(null);
-                  if (b.kind === "switch_on") update(toggleIncluded(modelRef.current, b.platform));
-                  else void goConnect();
-                }}
-              >
-                {blocked.action}
-              </button>
-            </div>
-          </>
+          <BlockedBody
+            blocked={blocked}
+            busy={busy}
+            onStay={() => setBlocked(null)}
+            onFix={() => {
+              const b = blocked;
+              setBlocked(null);
+              if (b.kind === "switch_on") update(toggleIncluded(modelRef.current, b.platform));
+              else void goConnect();
+            }}
+          />
         ) : null}
       </Modal>
       <Modal open={confirm === "same"} onClose={() => setConfirm(null)} labelledBy="cfTitle">
@@ -811,70 +625,9 @@ export function Composer({ init }: { init: ComposerInit }) {
         </div>
       </Modal>
       <Modal open={confirm === "discard"} onClose={() => setConfirm(null)} labelledBy="dcTitle">
-        <div className="dlg-head">
-          <div><h3 id="dcTitle">Discard this draft?</h3><p>It was never scheduled or sent, so it is deleted for good. There is no trash.</p></div>
-        </div>
-        <div className="dlg-body" />
-        <div className="dlg-foot">
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirm(null)}>Keep it</button>
-          <button type="button" className="btn btn-primary" onClick={() => void doDiscard()}>Discard it</button>
-        </div>
+        <DiscardBody onKeep={() => setConfirm(null)} onDiscard={() => void doDiscard()} />
       </Modal>
-      <div className="toasts" id="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast${t.out ? " out" : ""}`}>
-            <span>{t.msg}</span>
-            {t.action ? <button type="button" className="toast-act" onClick={t.action.run}>{t.action.label}</button> : null}
-          </div>
-        ))}
-      </div>
+      <Toasts toasts={toasts} />
     </div>
-  );
-}
-
-/** "X is over by 15." or, when it is not about length, the platform's own reason ("Threads allows 5 different links ..."). */
-function blockerText(p: PlatformId, c: CounterState): string {
-  const n = overBy(c);
-  if (n > 0) return `${platformName(p)} is over by ${fmtN(n)}.`;
-  return c.problems.find((x) => x.severity === "error")?.message ?? `${platformName(p)} needs a change.`;
-}
-const zoneShort = (z: string) => (z ? z.split("/").pop()!.replace(/_/g, " ") : "");
-
-function ReviewBody({ review, zone, connections, busy, onBack, onGo }: { review: Review; zone: string; connections: ComposerInit["connections"]; busy: boolean; onBack: () => void; onGo: () => void }) {
-  const m = modelFromDraft(review.saved, Object.fromEntries(PLATFORM_IDS.map((p) => [p, connections[p] !== null])) as Record<PlatformId, boolean>);
-  const pl = postable(m);
-  const co = copyOnly(m);
-  const lo = leftOut(m);
-  const w = review.kind === "now" || !review.when ? "right now" : `${review.when.date} ${review.when.time} (${zone})`;
-  return (
-    <>
-      <div className="dlg-head">
-        <div>
-          <h3 id="rvTitle">This is exactly what goes out</h3>
-          <p>{review.kind === "now" ? "Posting now" : `Scheduled for ${w}`}. Nothing else is posted.</p>
-        </div>
-      </div>
-      <div className="dlg-body">
-        {pl.map((p) => (
-          <div key={p} className="out-item">
-            <div>
-              <b>{platformName(p)}</b>
-              <small>{connections[p]?.label ? `@${connections[p]!.label.replace(/^@/, "")}` : ""} · {w}</small>
-              <div className="t">{m.tabs[p].body}</div>
-            </div>
-          </div>
-        ))}
-        {co.length || lo.length ? (
-          <p className="out-not">
-            {co.length ? `Not sent: ${nameList(co)} (you copy the text yourself). ` : ""}
-            {lo.length ? `Switched off: ${nameList(lo)}.` : ""}
-          </p>
-        ) : null}
-      </div>
-      <div className="dlg-foot">
-        <button type="button" className="btn btn-ghost" onClick={onBack} disabled={busy}>Back to editing</button>
-        <button type="button" className="btn btn-primary" onClick={onGo} disabled={busy} autoFocus>{review.kind === "now" ? "Post now" : "Schedule it"}</button>
-      </div>
-    </>
   );
 }

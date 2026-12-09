@@ -55,7 +55,8 @@ describe("revealDelta: how far to scroll so the whole box is seen", () => {
 });
 
 // ---- the screen uses it in the right order (no jsdom here: pin the source) ------------------------------------------------
-const src = readFileSync(join(__dirname, "..", "components", "composer", "composer.tsx"), "utf8");
+// S-124 step 0 split composer.tsx: the effect now lives in use-trim-reveal.ts and the bar in dock.tsx. The pins below are the same, read over these files.
+const src = ["composer.tsx", "use-trim-reveal.ts", "dock.tsx"].map((f) => readFileSync(join(__dirname, "..", "components", "composer", f), "utf8")).join("\n");
 
 describe("F1 wiring in composer.tsx (the 'Trim it' effect)", () => {
   const effect = src.match(/useEffect\(\(\) => \{\s*if \(trimReq === 0\) return;[\s\S]*?\}, \[trimReq\]\);/)?.[0] ?? "";

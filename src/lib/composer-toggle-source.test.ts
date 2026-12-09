@@ -17,7 +17,11 @@ const code = (f: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
 
-const composer = code("components/composer/composer.tsx");
+// S-124 step 0 split composer.tsx into focused files (banners, dock, dialogs, toasts, howto, use-trim-reveal, format). Everything pinned here
+// was kept verbatim in composer.tsx; the pins read composer.tsx plus the pieces moved out of it, so a forbidden word or a stray buddy in
+// any of them is caught too.
+const PIECES = ["composer.tsx", "banners.tsx", "dock.tsx", "dialogs.tsx", "toasts.tsx", "howto.tsx", "use-trim-reveal.ts", "format.ts", "types.ts"].map((f) => `components/composer/${f}`);
+const composer = PIECES.map(code).join("\n");
 const views = code("components/composer/v3-views.tsx");
 const flat = composer.replace(/\s+/g, " ");
 const css = readFileSync(join(root, "app", "sv", "composer-v3.css"), "utf8");
@@ -177,6 +181,12 @@ describe("S-108 N3: no 'place' on any screen string", () => {
   const drawn = [
     "components/composer/composer.tsx",
     "components/composer/v3-views.tsx",
+    "components/composer/banners.tsx",
+    "components/composer/dock.tsx",
+    "components/composer/dialogs.tsx",
+    "components/composer/howto.tsx",
+    "components/composer/toasts.tsx",
+    "components/composer/format.ts",
     "lib/composer-v3.ts",
     "app/page.tsx",
     "app/posts/[id]/page.tsx",
