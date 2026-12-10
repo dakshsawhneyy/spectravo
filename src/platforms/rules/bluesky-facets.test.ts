@@ -128,6 +128,36 @@ describe("break it: what must never produce a facet, or never a wrong one", () =
     expect(buildFacets(`#${"😀".repeat(65)}`, DIDS)).toEqual([]);
     expect(buildFacets("#👨‍👩‍👧‍👦", DIDS)).toEqual([]); // a ZWJ family inside a tag holds invisible joiners: left as plain text, like the official parser
   });
+  it("a tag is also at most 640 UTF-8 BYTES (lexicon maxLength): 640 is allowed, 641 is not, even when it is far under 64 characters (S-131 F1)", () => {
+    const conj = "क्षि"; // one character a person sees, 12 bytes
+    const t640 = conj.repeat(53) + "😀"; // 53 x 12 + 4 = 640 bytes, 54 characters
+    const t641 = conj.repeat(53) + "😀" + "a"; // 641 bytes, 55 characters
+    expect(Buffer.byteLength(t640)).toBe(640);
+    expect(Buffer.byteLength(t641)).toBe(641);
+    const f640 = buildFacets(`Launch day! #${t640}`, DIDS);
+    expect(f640).toHaveLength(1);
+    expect(f640[0].features[0]).toEqual({ $type: FACET_TAG, tag: t640 });
+    expect(buildFacets(`Launch day! #${t641}`, DIDS)).toEqual([]);
+    // the Skeptic's own example: 54 conjuncts = 648 bytes, 54 characters
+    expect(buildFacets(`Launch day! #${conj.repeat(54)}`, DIDS)).toEqual([]);
+    expect(buildFacets(`ok #${conj.repeat(53)}`, DIDS)).toHaveLength(1); // 636 bytes
+    // stacked marks: 12 characters, 672 bytes
+    expect(buildFacets(`#h${"\u0335\u0321\u0322".repeat(110)}`, DIDS)).toEqual([]);
+    // a long tag does not stop the other facets of the post
+    expect(range(`#${t641} and https://a.co/x`)).toEqual([[Buffer.byteLength(`#${t641} and `), Buffer.byteLength(`#${t641} and https://a.co/x`), "https://a.co/x", "link"]]);
+  });
+  it("the fake's own check (the lexicon's 640 bytes and 64 characters) refuses what the app now never sends", () => {
+    const rec = (tag: string) => {
+      const text = `#${tag}`;
+      return { text, facets: [{ index: { byteStart: 0, byteEnd: Buffer.byteLength(text) }, features: [{ $type: FACET_TAG, tag }] }] };
+    };
+    const conj = "क्षि";
+    expect(facetProblem(rec(conj.repeat(53) + "😀"))).toBeNull(); // 640 bytes
+    expect(facetProblem(rec(conj.repeat(53) + "😀a"))).toMatch(/640/);
+    expect(facetProblem(rec("a".repeat(64)))).toBeNull();
+    expect(facetProblem(rec("a".repeat(65)))).toMatch(/64/);
+  });
+
   it("invisible joiners inside a tag: no tag (it would not match the tag it looks like)", () => {
     expect(buildFacets("#ta\u200Bg", DIDS)).toEqual([]);
     expect(buildFacets("#ta\u00ADg", DIDS)).toEqual([]);
@@ -226,7 +256,7 @@ describe("fuzz: 3,000 random posts. Every facet cuts exactly the thing it names,
   });
 });
 
-describe("the preview colours exactly what is sent (links and tags; not mentions, which depend on Bluesky knowing the account)", () => {
+describe("previewRanges (not yet used by any screen): the link and tag spans of what is sent (not mentions, which depend on Bluesky knowing the account)", () => {
   it("previewRanges = the link and tag spans of the post as it is sent (positions in the text), in order", () => {
     const t = "  🚀 hi #build with @alice.bsky.social at https://a.co/x (docs)  \r\n";
     const prepared = t.replace(/\r\n/g, "\n").trim();

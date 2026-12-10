@@ -52,6 +52,9 @@ export function facetProblem(record: { text: string; facets?: unknown }): string
         if (!/^did:[a-z]+:\S+$/.test(String(ft.did))) return "mention did is not a did";
       } else if (ft.$type === "app.bsky.richtext.facet#tag") {
         if (typeof ft.tag !== "string" || ft.tag.length === 0 || ft.tag.startsWith("#")) return "tag must be text without the #";
+        // lexicon facet#tag: maxLength 640 (UTF-8 BYTES) AND maxGraphemes 64, and the real PDS validates known records. Counted here with Buffer / Intl.Segmenter, no app code.
+        if (Buffer.byteLength(ft.tag, "utf8") > 640) return "Record/facets/0/features/0/tag must not be longer than 640 bytes";
+        if ([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(ft.tag)].length > 64) return "Record/facets/0/features/0/tag must not be longer than 64 graphemes";
       } else return `unknown facet feature ${String(ft.$type)}`;
     }
     lastEnd = e as number;
@@ -198,7 +201,7 @@ export class FakeBluesky {
     if (Buffer.byteLength(body.record.text, "utf8") > 3000) {
       return this.send(res, 400, { error: "InvalidRequest", message: "Record/text must not be longer than 3000 bytes" });
     }
-    // S4b: the fake's OWN sanity check of facets (the real PDS only checks the shape; the app ignores a facet that points at nothing). It is
+    // S4b: the fake's OWN sanity check of facets (the real PDS validates the record against the lexicon, tag length in bytes and graphemes included; the app only ignores a facet that points at nothing). It is
     // deliberately strict, so a wrong byte offset in our code fails a test instead of being silently ignored. Measured with Buffer.
     const bad = facetProblem(body.record as { text: string; facets?: unknown });
     if (bad) return this.send(res, 400, { error: "InvalidRequest", message: `Invalid app.bsky.feed.post record: ${bad}` });

@@ -14,8 +14,8 @@
 //
 // Not the official library on purpose: the repo has no @atproto dependency and the rules here are small. The rules follow the docs' own
 // description and the official parser's behaviour (links: web addresses with or without https://, trailing punctuation and an unmatched ")"
-// are not part of the link; tags: after a space or at the start, trailing punctuation dropped, not only digits, at most 64 characters).
-import { prepareText, countGraphemes } from "./common";
+// are not part of the link; tags: after a space or at the start, trailing punctuation dropped, not only digits, at most 64 characters; and at most 640 bytes, a limit the official parser misses and Bluesky refuses the whole post for).
+import { prepareText, countGraphemes, utf8ByteLength } from "./common";
 import { extractUrlsWithIndices } from "./twitter";
 
 export const FACET_LINK = "app.bsky.richtext.facet#link";
@@ -40,8 +40,9 @@ export type Span =
 export const FACET_MAX_CHARS = 3000;
 /** At most this many different @handles are looked up for one post (each lookup is a network call when the post goes out). */
 export const MAX_MENTION_LOOKUPS = 8;
-/** Lexicon: a tag is at most 64 characters (graphemes). */
+/** Lexicon (app.bsky.richtext.facet#tag): a tag is at most 64 characters (graphemes) AND at most 640 UTF-8 BYTES. Both apply: 64 graphemes can be far more than 640 bytes. */
 const TAG_MAX_GRAPHEMES = 64;
+const TAG_MAX_BYTES = 640;
 
 /** A lone half of an emoji (a broken string). Its UTF-8 form is not defined, so offsets into it would mean nothing: such a text gets no facets. */
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
@@ -132,7 +133,7 @@ export function findSpans(text: string): Span[] {
 
   for (const m of text.matchAll(/(^|\s)([#＃])(\S+)/gu)) {
     const body = m[3].replace(TRAILING_PUNCT, "");
-    if (!body || DIGITS_ONLY.test(body) || INVISIBLE.test(body) || countGraphemes(body) > TAG_MAX_GRAPHEMES) continue;
+    if (!body || DIGITS_ONLY.test(body) || INVISIBLE.test(body) || countGraphemes(body) > TAG_MAX_GRAPHEMES || utf8ByteLength(body) > TAG_MAX_BYTES) continue;
     if (/^\p{P}+$/u.test(body)) continue;
     const start = (m.index ?? 0) + m[1].length;
     found.push({ kind: "tag", start, end: start + m[2].length + body.length, tag: body });
@@ -198,7 +199,11 @@ export function buildFacets(text: string, dids: ReadonlyMap<string, string> = ne
   return out;
 }
 
-/** What the preview colours on Bluesky: links and tags (certain). A mention is not coloured: whether it is clickable depends on Bluesky knowing the account. */
+/**
+ * The links and tags of the post as it is sent (positions in the text). NOTE: no screen calls this yet (previewPieces, its only caller, is used by
+ * tests only), so the preview shows Bluesky text plain; what the screen does show is the note under the Bluesky editor. A mention is left out:
+ * whether it is clickable depends on Bluesky knowing the account.
+ */
 export function previewRanges(text: string): Array<{ start: number; end: number; kind: "link" | "tag" }> {
   const out: Array<{ start: number; end: number; kind: "link" | "tag" }> = [];
   for (const s of findSpans(prepareText(text))) if (s.kind !== "mention") out.push({ start: s.start, end: s.end, kind: s.kind });
