@@ -149,3 +149,64 @@ describe("the 'copied' log (S-130 D) is written only after the browser said the 
     expect(all).toHaveLength(1);
   });
 });
+
+// ---- S-131 F3: two gaps the Skeptic's mutations found (C9: the hint was never checked on the screen; C15: the key effect could keep stale state) ----
+
+describe("the keys hint is on the screen (S-131 C9)", () => {
+  const found: ts.JsxElement[] = [];
+  const visit = (n: ts.Node) => {
+    if (ts.isJsxElement(n)) {
+      const attrs = n.openingElement.attributes.properties.filter(ts.isJsxAttribute);
+      const val = (name: string) => {
+        const a = attrs.find((x) => ts.isIdentifier(x.name) && x.name.text === name);
+        return a?.initializer && ts.isStringLiteral(a.initializer) ? a.initializer.text : undefined;
+      };
+      if (n.openingElement.tagName.getText() === "p" && val("className") === "c3-keys" && val("data-testid") === "key-hint") found.push(n);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  it("exactly one <p className=\"c3-keys\" data-testid=\"key-hint\"> is drawn, and it shows the four KEY_HINT words in this order", () => {
+    expect(found).toHaveLength(1);
+    const inner = norm(found[0]).replace(/^<p[^>]*>/, "").replace(/<\/p>$/, "");
+    expect(inner).toBe("<b>{KEY_HINT.label}:</b> {KEY_HINT.schedule} {KEY_HINT.pick} {KEY_HINT.fallback}");
+  });
+  it("it is always drawn (no condition around it): the page must not move when the switch flips", () => {
+    for (let p: ts.Node | undefined = found[0]?.parent; p && !ts.isFunctionDeclaration(p); p = p.parent) {
+      expect(ts.isConditionalExpression(p), `${ts.SyntaxKind[p.kind]}`).toBe(false);
+      expect(ts.isIfStatement(p), `${ts.SyntaxKind[p.kind]}`).toBe(false);
+      if (ts.isBinaryExpression(p)) expect([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]).not.toContain(p.operatorToken.kind);
+    }
+  });
+});
+
+describe("the key effect always sees the screen's current state (S-131 C15: it is not registered once with the first render's values)", () => {
+  // the useEffect whose body adds the keydown listener
+  const effects: ts.CallExpression[] = [];
+  const visit = (n: ts.Node) => {
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "useEffect" && n.arguments[0] && n.arguments[0].getText().includes('addEventListener("keydown"')) effects.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  it("there is exactly one such effect", () => {
+    expect(effects).toHaveLength(1);
+  });
+  it("it has NO dependency list (it re-registers on every render), or a list that names everything onKey reads from the screen", () => {
+    const e = effects[0];
+    if (e.arguments.length === 1) return; // re-registered after every render: nothing can be stale
+    expect(e.arguments).toHaveLength(2);
+    const deps = e.arguments[1];
+    expect(ts.isArrayLiteralExpression(deps)).toBe(true);
+    const named = (deps as ts.ArrayLiteralExpression).elements.map((x) => x.getText());
+    // everything the handler reads or calls that comes from the screen: the facts it hands keyAction, the two things it does, the Escape rule
+    for (const need of ["nothingLeft", "busy", "on", "rowOrder", "go", "pick", "pkOpen"]) expect(named, need).toContain(need);
+  });
+  it("what the handler reads from the screen is a subset of what is listed above (so a new name added to onKey fails here, not in a browser)", () => {
+    const fn = e0Body();
+    const ids = new Set(identifiersIn(fn));
+    for (const need of ["nothingLeft", "busy", "on", "rowOrder", "go", "pick", "pkOpen"]) expect(ids.has(need), need).toBe(true);
+  });
+  function e0Body(): ts.Node {
+    return effects[0].arguments[0];
+  }
+});
