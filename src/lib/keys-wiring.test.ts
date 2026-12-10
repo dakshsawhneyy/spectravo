@@ -126,3 +126,26 @@ describe("what Schedule works from is the SAVED draft the server confirmed, neve
     expect(norm((go.body as ts.Block).statements[1])).toContain("going.current = true");
   });
 });
+
+describe("the 'copied' log (S-130 D) is written only after the browser said the copy worked", () => {
+  const copyText = findConstFn("copyText");
+  it("copyText waits for copyReport, says the message, returns before the log when ok is false, and logs the text that was put on the clipboard", () => {
+    const text = norm(copyText.body);
+    expect(calls(copyText, "copyReport")).toHaveLength(1);
+    expect(calls(copyText, "recordCopyAction")).toHaveLength(1);
+    // the order inside the callback: toast(message); if (!ok) return; ... recordCopyAction
+    const iToast = text.indexOf("toast(message);");
+    const iGuard = text.indexOf("if (!ok) return;");
+    const iRecord = text.indexOf("recordCopyAction(");
+    expect(iToast).toBeGreaterThan(-1);
+    expect(iGuard).toBeGreaterThan(iToast);
+    expect(iRecord).toBeGreaterThan(iGuard);
+    expect(norm(calls(copyText, "recordCopyAction")[0].arguments[0])).toBe("{ postId: id, platform: p, text: copied }");
+    expect(text).toContain("const copied = model.tabs[p].body;");
+    expect(norm(calls(copyText, "copyReport")[0].arguments[0])).toBe("copied");
+  });
+  it("it is the only place the screen calls recordCopyAction (the thread-part copy buttons do not log: a part is not the tab's text)", () => {
+    const all = calls(sf, "recordCopyAction");
+    expect(all).toHaveLength(1);
+  });
+});

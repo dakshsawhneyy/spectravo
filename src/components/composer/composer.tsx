@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { discardDraftAction, moveDraftAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
+import { discardDraftAction, moveDraftAction, recordCopyAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
 import { Buddy } from "@/components/sv/art";
 import { Autosave, type AutosaveSnapshot, type SavePayload, type WireDraft } from "@/lib/autosave";
 import {
@@ -11,7 +11,7 @@ import {
 } from "@/lib/composer-model";
 import { screenView } from "@/lib/composer-v3";
 import { fitAreaState } from "@/lib/fit-model";
-import { copyAndSay } from "@/lib/clipboard";
+import { copyReport } from "@/lib/clipboard";
 import { keyAction, KEY_HINT } from "@/lib/composer-keys";
 import {
   explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
@@ -343,7 +343,18 @@ export function Composer({ init }: { init: ComposerInit }) {
       box.select();
       return true;
     };
-    void copyAndSay(model.tabs[p].body, `Copied, not posted. Paste it into ${platformName(p)} yourself.`, select).then((msg) => toast(msg));
+    // "Copied" is said, and the copy written down in the log, only when the browser really wrote it (S-130 D). The log is best effort and silent: it never changes what the person sees.
+    const copied = model.tabs[p].body; // what went to the clipboard is what is logged, even if more was typed since
+    void copyReport(copied, `Copied, not posted. Paste it into ${platformName(p)} yourself.`, select).then(async ({ ok, message }) => {
+      toast(message);
+      if (!ok) return;
+      try {
+        const id = await ensurePostId();
+        if (id) await recordCopyAction({ postId: id, platform: p, text: copied });
+      } catch {
+        /* bookkeeping only */
+      }
+    });
   };
 
   // ---- Schedule / Post now ---------------------------------------------------------------------------------------
