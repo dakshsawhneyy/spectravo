@@ -61,7 +61,7 @@
 /* S-116 N1: under 500 px the hint under the box wraps to 2 lines in one state (ON: "Your main text. Each platform starts from it.") and 1 in the other:
    the row always has room for 2 lines there, so the switch never moves under the thumb when it is flipped */
 @media (max-width: 499px) { .sv .c3-main .c3-cnt { min-height: calc(2 * 1.5 * 13px); align-items: flex-start; } }
-.sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 12em; }  /* wide enough for the longest words ("Not saved, retrying"): when the badge text changes, the line next to it must not re-wrap (S-130, measured at 390 px) */
 .sv .c3-saved i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
 
 /* ---------- the switch ---------- */

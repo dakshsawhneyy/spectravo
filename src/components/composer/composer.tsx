@@ -587,7 +587,7 @@ export function Composer({ init }: { init: ComposerInit }) {
               readOnly={busy || mainLocked}
               onChange={onMainInput}
             />
-            <div className="c3-cnt"><span id="mainCount">{fmtN(mainChars)} characters</span><span id="cntHint">{view.words.hint}</span></div>
+            <div className="c3-cnt"><span id="mainCount">{fmtN(mainChars)} {mainChars === 1 ? "character" : "characters"}</span><span id="cntHint">{view.words.hint}</span></div>
           </div>
 
           <ToggleSwitch view={view} busy={busy} onChange={onToggle} />
