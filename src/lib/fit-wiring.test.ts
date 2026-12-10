@@ -111,6 +111,81 @@ describe("a suggestion is made only by a button press, and applied only by Accep
   });
 });
 
+// S-130 N1 and N2 (the Skeptic's mutations X14 and X19 survived): two bits of wiring that no other test could see.
+describe("the Undo message really pauses and the edits really survive Close (S-129 N1, N2)", () => {
+  const norm = (n: ts.Node) => n.getText().replace(/\s+/g, " ");
+  it("N1: composer.tsx hands <Toasts> the REAL hold and release from useToasts(), not a stand-in", () => {
+    const sf = trees.get("composer.tsx")!;
+    const toasts: ts.JsxSelfClosingElement[] = [];
+    let destructured = "";
+    const visit = (n: ts.Node) => {
+      if (ts.isJsxSelfClosingElement(n) && n.tagName.getText() === "Toasts") toasts.push(n);
+      if (ts.isVariableDeclaration(n) && n.initializer && ts.isCallExpression(n.initializer) && n.initializer.expression.getText() === "useToasts") destructured = norm(n.name);
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(toasts).toHaveLength(1);
+    const attr = (name: string) => {
+      const a = toasts[0].attributes.properties.filter(ts.isJsxAttribute).find((x) => x.name.getText() === name);
+      return a?.initializer && ts.isJsxExpression(a.initializer) && a.initializer.expression ? norm(a.initializer.expression) : "(missing)";
+    };
+    expect(destructured).toBe("{ toasts, toast, closeToast, hold: holdToast, release: releaseToast }");
+    expect(attr("onHold")).toBe("holdToast");
+    expect(attr("onRelease")).toBe("releaseToast");
+    expect(attr("toasts")).toBe("toasts");
+    // and nothing else is passed that could shadow them
+    expect(toasts[0].attributes.properties.filter(ts.isJsxSpreadAttribute)).toHaveLength(0);
+    expect(toasts[0].attributes.properties.filter(ts.isJsxAttribute).map((a) => a.name.getText()).sort()).toEqual(["onHold", "onRelease", "toasts"]);
+  });
+  it("N1b: toasts.tsx really calls onHold and onRelease from the message's hover and focus (the other half of the same chain)", () => {
+    const text = readFileSync(join(root, "toasts.tsx"), "utf8");
+    for (const reason of ["hover", "focus"]) {
+      expect(text).toMatch(new RegExp(`onHold\\(t\\.id, "${reason}"\\)`));
+      expect(text).toMatch(new RegExp(`onRelease\\(t\\.id, "${reason}"\\)`));
+    }
+  });
+  /** every `memory.current = <x>` in use-fit.ts, with the function it sits in */
+  const memoryWrites = () => {
+    const sf = trees.get("use-fit.ts")!;
+    const out: string[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && norm(n.left) === "memory.current") {
+        let enclosing = "render";
+        for (let a: ts.Node | undefined = n.parent; a; a = a.parent) if (isFn(a)) { enclosing = labelOf(a); break; }
+        out.push(`${enclosing}: ${norm(n.right)}`);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return out;
+  };
+  it("N2: the parts' edits are written to memory in exactly one place (dismiss, from rememberEdits(open)) and let go in exactly one (again)", () => {
+    expect(memoryWrites().sort()).toEqual(["again: null", "dismiss: rememberEdits(o)"]);
+  });
+  it("N2b: openFit hands that memory to openSuggestion (so a reopened panel shows the kept edits)", () => {
+    const calls = callsTo(["openSuggestion"]).filter((s) => s.file === "use-fit.ts" && s.enclosing === "openFit");
+    expect(calls).toHaveLength(1);
+    const sf = trees.get("use-fit.ts")!;
+    let args = "";
+    const visit = (n: ts.Node) => {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "openSuggestion" && labelOfEnclosing(n) === "openFit") args = n.arguments.map(norm).join(" | ");
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(args).toBe("env | platform | kind | ++counter.current | memory.current");
+  });
+  it("N2c: `again` (Ask again) is the one that throws edits away, and it does so BEFORE it opens the new suggestion", () => {
+    const text = readFileSync(join(root, "use-fit.ts"), "utf8").replace(/\s+/g, " ");
+    expect(text).toMatch(/const again = \(\) => \{[^}]*memory\.current = null;[^}]*setOpen\(openSuggestion\(/);
+  });
+});
+
+/** the name of the nearest function around a node */
+function labelOfEnclosing(n: ts.Node): string {
+  for (let a: ts.Node | undefined = n.parent; a; a = a.parent) if (isFn(a)) return labelOf(a);
+  return "render";
+}
+
 describe("what the composer hands the suggestion panel", () => {
   const sf = trees.get("composer.tsx")!;
   const fitAreas: ts.JsxSelfClosingElement[] = [];

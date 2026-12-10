@@ -115,6 +115,20 @@ describe("Accept", () => {
     expect(s.logs).toHaveLength(0);
     expect(o.base).toBe(LONG); // and the suggestion's own base was not quietly replaced
   });
+  it("S-130 N3: a suggestion whose `base` was changed to the current text is still refused (the Skeptic's UF1d): it was made from other text", () => {
+    const { s, env } = screen(model0(), "bluesky");
+    const o = openFitFor(env, "bluesky");
+    s.model = editTab(s.model, "bluesky", "A different first sentence. " + LONG).model; // typed meanwhile, at the START, so the rules now give another answer
+    const typed = s.model;
+    const forged = { ...o, base: typed.tabs.bluesky.body }; // what a code change that skipped the stale check would hand over
+    expect(acceptSuggestion(env, forged)).toBe(false);
+    expect(s.model).toBe(typed);
+    expect(s.toasts).toHaveLength(0);
+    expect(s.logs).toHaveLength(0);
+    // and the honest case still works: the same text, nothing typed
+    const fresh = screen(model0(), "bluesky");
+    expect(acceptSuggestion(fresh.env, openFitFor(fresh.env, "bluesky"))).toBe(true);
+  });
   it("refuses a thread preview, a 'nothing to suggest' answer and a platform that already left", () => {
     const { s, env } = screen(model0());
     expect(acceptSuggestion(env, openSuggestion(env, "bluesky", "thread", 1))).toBe(false);
