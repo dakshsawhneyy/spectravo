@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 const src = readFileSync("src/app/page.tsx", "utf8").replace(/\s+/g, " ");
 
 describe("the empty list of posts on the home page", () => {
-  it("asks emptyListWords with 'a Bluesky connection exists AND its status is active'", () => {
-    expect(src).toContain('emptyListWords(!!connection && connection.status === "active")');
-    expect(src).not.toMatch(/emptyListWords\((true|false|!!connection\))/);
+  it("asks emptyListWords with the three real facts: no connection, an active one, or one that needs reconnecting", () => {
+    expect(src).toContain('emptyListWords(!connection ? "none" : connection.status === "active" ? "active" : "reconnect")');
+    expect(src).not.toMatch(/emptyListWords\(("active"|"none"|"reconnect"|true|false)\)/);
   });
   it("draws the three parts of the words, with the first step as a link to the writing screen, inside the element the tests look for", () => {
     expect(src).toContain('data-testid="empty-list"');

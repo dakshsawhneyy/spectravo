@@ -99,7 +99,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     [user.workspaceId],
   );
   const connection = conn.rows[0] as { id: string; account_label: string; status: string } | undefined;
-  const listWords = emptyListWords(!!connection && connection.status === "active");
+  const listWords = emptyListWords(!connection ? "none" : connection.status === "active" ? "active" : "reconnect");
   const u = await pool.query("select display_name from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
   const list = await loadPostList(user.workspaceId, 10);
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
