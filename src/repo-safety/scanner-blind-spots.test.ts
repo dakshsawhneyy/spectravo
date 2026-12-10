@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { fontCoverage } from "./fonts";
 import { listRepoFiles } from "./repo";
 
 // gitleaks' own built-in config (the one `useDefault = true` extends) skips files by PATH, whatever our .gitleaks.toml says: a secret
 // inside any of these is never reported (S-092 R3 follow-up). Images are covered by the sha256 manifest (62e). Every package-lock.json,
 // in any folder (the root one and website/package-lock.json), is covered by scripts/scan-lockfile.mjs, which scans all of its committed
-// versions, so package-lock.json is deliberately NOT in this list (it may be committed). Every OTHER name below has no scan at all,
+// versions, so package-lock.json is deliberately NOT in this list (it may be committed). Fonts (.woff2 only) are covered by a sha256 manifest
+// plus a structure check and a PERSON's sign-off (docs/font-manifest.json, src/repo-safety/fonts.ts, S-122/S-126), the same way images are: a font is exempt below only
+// while it passes ALL of those checks, so this is not a path allow-list (change one byte, add a trailing byte or drop the licence file and the
+// font is a blind spot again; fonts.test.ts has the canaries). Every OTHER name below has no scan at all,
 // so it must simply not be committed. That includes npm-shrinkwrap.json and yarn.lock: this test only looks at HEAD, and a copy that was
 // committed and later deleted stays unscanned in the history (S-092 review notes, M8; the project uses npm only).
 // (Patterns copied from gitleaks v8.30.1 config/gitleaks.toml, `[allowlist] paths`.)
@@ -24,8 +28,9 @@ export const SCANNER_BLIND_SPOTS: RegExp[] = [
 ];
 
 describe("62a files the scanner can never see inside are not committed", () => {
-  it("no tracked file sits where gitleaks' default config would skip it (images and package-lock.json files are scanned another way)", () => {
-    const hidden = listRepoFiles().filter((f) => SCANNER_BLIND_SPOTS.some((re) => re.test(f)));
+  it("no tracked file sits where gitleaks' default config would skip it (images, package-lock.json files and the listed .woff2 fonts are covered another way)", () => {
+    const { covered } = fontCoverage();
+    const hidden = listRepoFiles().filter((f) => SCANNER_BLIND_SPOTS.some((re) => re.test(f)) && !covered.has(f));
     expect(hidden).toEqual([]);
   });
 

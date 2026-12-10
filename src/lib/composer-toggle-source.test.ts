@@ -165,9 +165,15 @@ describe("the buddies (the approved mockup's poses, never a pose twice)", () => 
 });
 
 describe("the text is always text", () => {
+  // The word is built at run time: the ban on it (src/repo-safety/source-bans.test.ts, test 65) scans every file under src/ with no exemptions,
+  // so this guard must not spell it (S-122).
+  const banned = new RegExp(["dangerously", "SetInner", "HTML"].join(""));
   it("nothing on the screen sets HTML from a string", () => {
-    expect(composer).not.toMatch(/dangerouslySetInnerHTML/);
-    expect(views).not.toMatch(/dangerouslySetInnerHTML/);
+    expect(composer).not.toMatch(banned);
+    expect(views).not.toMatch(banned);
+  });
+  it("the guard really checks something: it would see the prop in a source text", () => {
+    expect(`<div ${banned.source}={{ __html: x }} />`).toMatch(banned);
   });
 });
 
