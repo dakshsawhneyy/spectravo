@@ -3,7 +3,8 @@ import {
   cutAt, editTab, emptyModel, modelFromDraft, perPlatformOn, relink, rowState, setAllIncluded, setMain, toPayload, toggleIncluded, toggleStep, trimForPlatform,
   countersOf, ownTextTabs, type ComposerModel,
 } from "./composer-model";
-import { buddyPlan, connectionChip, goesTo, isLive, screenView, sleepNote, sleepers, STATUS_WORDS, trimHelper } from "./composer-v3";
+import { buddyPlan, connectionChip, goesTo, isLive, platformNotes, screenView, sleepNote, sleepers, STATUS_WORDS, trimHelper } from "./composer-v3";
+import { counterState } from "@/platforms/rules/counter";
 import type { Conns } from "./platform-status";
 import type { WireDraft } from "./autosave";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
@@ -352,5 +353,27 @@ describe("every state of the screen, walked", () => {
       expect(a + b).toBe(LONG);
     }
     expect(rowState(fresh(BSKY), "bluesky")).toBe("main");
+  });
+});
+
+// S-130 S4b: the Bluesky note under the preview used to say "Links are plain text on Bluesky for now". It is gone because it is no longer true
+// (links, #tags and resolvable @mentions are sent as facets: providers/bluesky.ts, rules/bluesky-facets.ts), and the new words are only said when they apply.
+describe("the Bluesky note under the preview (S4b)", () => {
+  const notes = (text: string) => platformNotes("bluesky", text, counterState("bluesky", text)).map((n) => n.text);
+  it("never says links are plain text", () => {
+    for (const t of ["see https://a.co/x", "#tag", "@alice.bsky.social", "nothing here", ""]) expect(notes(t).join(" ")).not.toMatch(/plain text|not be clickable|for now/i);
+  });
+  it("says links and #tags are clickable only when the post has one", () => {
+    expect(notes("see https://a.co/x")).toContain("Links and #tags are clickable on Bluesky.");
+    expect(notes("go #build")).toContain("Links and #tags are clickable on Bluesky.");
+    expect(notes("just words")).not.toContain("Links and #tags are clickable on Bluesky.");
+    expect(notes("hi @alice.bsky.social")).not.toContain("Links and #tags are clickable on Bluesky.");
+  });
+  it("says an @name is a link only if Bluesky finds the account, only when the post has one", () => {
+    expect(notes("hi @alice.bsky.social")).toContain("An @name is a link only if Bluesky finds that account when the post goes out.");
+    expect(notes("hi alice")).toEqual([]);
+  });
+  it("other platforms do not get the Bluesky note", () => {
+    expect(platformNotes("x", "see https://a.co/x", counterState("x", "see https://a.co/x")).map((n) => n.text).join(" ")).not.toMatch(/clickable on Bluesky/);
   });
 });

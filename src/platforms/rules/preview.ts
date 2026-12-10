@@ -5,9 +5,10 @@
 // React text child, so "<script>" in a post is shown as the characters "<script>" and nothing else.
 //
 // What gets coloured (approximate, like the whole preview; no link cards in v1, Spectravo fetches no pages):
-//   X, Threads  links and #tags      LinkedIn  links only      Bluesky  nothing yet (links stay plain text on
-//   Bluesky until facets exist, slice S4b, and the preview must not look better than what is actually sent).
+//   X, Threads  links and #tags      LinkedIn  links only      Bluesky  links and #tags, exactly the ones sent as facets (S4b; an @mention is
+//   not coloured: it is clickable only if Bluesky knows the account, which is looked up when the post goes out).
 import { extractHashtagsWithIndices, extractUrlsWithIndices } from "./twitter";
+import { previewRanges as blueskyRanges } from "./bluesky-facets";
 import { prepareText, type PlatformId } from "./common";
 
 export type PreviewPiece = { text: string; kind: "text" | "link" | "tag" };
@@ -20,12 +21,17 @@ type Range = { start: number; end: number; kind: "link" | "tag" };
 export function previewPieces(platform: PlatformId, text: string): PreviewPiece[] {
   const prepared = prepareText(text);
   if (!prepared) return [];
-  if (platform === "bluesky" || prepared.length > PREVIEW_MAX_CHARS) return [{ text: prepared, kind: "text" }];
+  if (prepared.length > PREVIEW_MAX_CHARS) return [{ text: prepared, kind: "text" }];
 
   const found: Range[] = [];
-  for (const u of extractUrlsWithIndices(prepared)) found.push({ start: u.indices[0], end: u.indices[1], kind: "link" });
-  if (platform === "x" || platform === "threads") {
-    for (const h of extractHashtagsWithIndices(prepared)) found.push({ start: h.indices[0], end: h.indices[1], kind: "tag" });
+  if (platform === "bluesky") {
+    // S4b: exactly the links and #tags Spectravo sends as facets (the same function the worker calls), so the preview never colours more than is sent.
+    for (const r of blueskyRanges(prepared)) found.push(r);
+  } else {
+    for (const u of extractUrlsWithIndices(prepared)) found.push({ start: u.indices[0], end: u.indices[1], kind: "link" });
+    if (platform === "x" || platform === "threads") {
+      for (const h of extractHashtagsWithIndices(prepared)) found.push({ start: h.indices[0], end: h.indices[1], kind: "tag" });
+    }
   }
   found.sort((a, b) => a.start - b.start || b.end - a.end);
 

@@ -7,9 +7,10 @@ import {
   cutAt, departed, isDraftTab, nameList, overBy, platformName, rowState, type ComposerModel, type Counters, type RowState,
 } from "@/lib/composer-model";
 import { CONNECTABLE_NOW, toggleWords, type Conns } from "@/lib/platform-status";
-import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules/common";
+import { PLATFORM_IDS, prepareText, type PlatformId } from "@/platforms/rules/common";
 import type { CounterState } from "@/platforms/rules/counter";
 import { xCost, xCostLines } from "@/platforms/rules";
+import { findSpans } from "@/platforms/rules/bluesky-facets";
 import { linksIn } from "@/platforms/rules/preview";
 
 /** Can Spectravo really send to this platform right now: it has an account and its login still works. */
@@ -209,7 +210,12 @@ export function platformNotes(p: PlatformId, text: string, c: CounterState): Arr
     const l = xCostLines(xCost(text));
     out.push({ text: l.price, bad: false }, { text: l.source, bad: false });
   }
-  if (p === "bluesky" && linksIn(text).length > 0) out.push({ text: "Links are plain text on Bluesky for now.", bad: false });
+  if (p === "bluesky") {
+    // S4b: true now. Links and #tags are sent as facets (providers/bluesky.ts) and the preview colours exactly those (rules/bluesky-facets.ts).
+    const spans = findSpans(prepareText(text));
+    if (spans.some((s) => s.kind !== "mention")) out.push({ text: "Links and #tags are clickable on Bluesky.", bad: false });
+    if (spans.some((s) => s.kind === "mention")) out.push({ text: "An @name is a link only if Bluesky finds that account when the post goes out.", bad: false });
+  }
   if (p === "linkedin") out.push({ text: "LinkedIn shows no link card for API posts.", bad: false });
   if (p === "threads" && linksIn(text).length > 0) out.push({ text: "The first link becomes the preview.", bad: false });
   return out;
