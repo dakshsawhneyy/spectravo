@@ -145,6 +145,21 @@ describe("break it: what must never produce a facet, or never a wrong one", () =
     expect(facetProblem({ text: t, facets: f })).toBeNull();
     expect(cut(t, f[0])).toBe("https://a.co/#frag");
   });
+  it("a mention that starts INSIDE an address ('(@name' after a slash) is not a second facet: the address stays whole", () => {
+    const t = "go https://a.co/x(@bob.example.com/y now";
+    const spans = findSpans(t);
+    expect(spans.map((s) => [s.kind, t.slice(s.start, s.end)])).toEqual([["link", "https://a.co/x(@bob.example.com/y"]]);
+    const f = buildFacets(t, new Map([["bob.example.com", "did:web:bob.example.com"]]));
+    expect(f).toHaveLength(1);
+    expect(cut(t, f[0])).toBe("https://a.co/x(@bob.example.com/y");
+    expect(facetProblem({ text: t, facets: f })).toBeNull();
+  });
+  it("an address longer than 2,048 characters is not made clickable (Spectravo's own cap, so one post's record stays small); one just under is", () => {
+    const ok = "https://a.co/" + "x".repeat(2000);
+    const tooLong = "https://a.co/" + "x".repeat(2040);
+    expect(findSpans(`see ${ok}`)).toHaveLength(1);
+    expect(findSpans(`see ${tooLong}`)).toEqual([]);
+  });
   it("adversarial text stays fast: 1,400 dotted pieces, a wall of hashes, a wall of at-signs", () => {
     for (const t of ["a.".repeat(1400), "#".repeat(2900), "@".repeat(2900), "(".repeat(2900), "#a ".repeat(900), "@a.b ".repeat(550), "https://".repeat(350), "x.y/".repeat(700)]) {
       const t0 = performance.now();

@@ -75,6 +75,8 @@ export class FakeBluesky {
   handles = new Map<string, string>();
   /** slow answer for resolveHandle */
   resolveDelayMs = 0;
+  /** when set, every resolveHandle answer is this status and body (e.g. 500 with a did in it: an error answer must not be trusted) */
+  resolveReply: { status: number; body: unknown } | null = null;
   requests: FakeRequest[] = [];
   createRecordBehavior: CreateRecordBehavior = "ok";
   /** slow answer for "ok" (so a test can look at the database while the call is in flight) */
@@ -152,6 +154,7 @@ export class FakeBluesky {
         // S4b: who is this @handle? Public, no login needed (the real one answers {did}; an unknown handle is HTTP 400 InvalidRequest "Unable to resolve handle").
         const handle = url.searchParams.get("handle") ?? "";
         const answer = () => {
+          if (this.resolveReply) return this.send(res, this.resolveReply.status, this.resolveReply.body);
           const did = this.handles.get(handle);
           if (!did) return this.send(res, 400, { error: "InvalidRequest", message: "Unable to resolve handle" });
           return this.send(res, 200, { did });

@@ -46,9 +46,13 @@ export type KeyAction =
   | { kind: "swallow" }
   | null;
 
-/** 1..9 from the physical key (so French and other layouts, where the digit needs Shift, still work), else from the character. */
+/**
+ * 1..9 from the physical key on the number row (so French and other layouts, where the digit needs Shift, still work), else from the character
+ * (the number pad with NumLock on types "1".."9"). NOT from the number pad's own code: with NumLock off that key is End / arrow keys, and Ctrl+End
+ * must stay "go to the end of the text".
+ */
 function digitOf(e: KeyLike): number | null {
-  const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+  const m = /^Digit([1-9])$/.exec(e.code);
   if (m) return Number(m[1]);
   return /^[1-9]$/.test(e.key) ? Number(e.key) : null;
 }

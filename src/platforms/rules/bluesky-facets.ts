@@ -103,7 +103,7 @@ function isHttp(uri: string): boolean {
 
 /**
  * Every link, mention and tag in `text` (which must already be `prepareText`d: it is the string that is sent). Sorted, never overlapping:
- * where two would overlap the one that starts first (then the longer) wins, and a link beats a mention or a tag at the same place.
+ * where two overlap (an "(@name.x" inside an address) the one that starts first wins.
  */
 export function findSpans(text: string): Span[] {
   if (!text || text.length > FACET_MAX_CHARS || LONE_SURROGATE.test(text)) return [];
@@ -138,8 +138,8 @@ export function findSpans(text: string): Span[] {
     found.push({ kind: "tag", start, end: start + m[2].length + body.length, tag: body });
   }
 
-  const rank = { link: 0, mention: 1, tag: 2 } as const;
-  found.sort((a, b) => a.start - b.start || b.end - a.end || rank[a.kind] - rank[b.kind]);
+  // Two spans can never start at the same place (a link starts with a letter or digit, a mention with "@", a tag with "#"), so sorting by start is enough.
+  found.sort((a, b) => a.start - b.start);
   const out: Span[] = [];
   let at = 0;
   for (const s of found) {

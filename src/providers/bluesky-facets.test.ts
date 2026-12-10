@@ -20,6 +20,7 @@ beforeEach(() => {
   fake.expiredAccess.clear();
   fake.handles.clear();
   fake.resolveDelayMs = 0;
+  fake.resolveReply = null;
 });
 
 const creds = (): Credentials => {
@@ -103,6 +104,13 @@ describe("@mentions are looked up, and a failed lookup never costs the post", ()
 
   it("an answer that is not a did is not trusted: that mention stays plain text", async () => {
     fake.handles.set("odd.example.com", "<script>alert(1)</script>");
+    const { outcome, record } = await send("hi @odd.example.com");
+    expect(outcome.outcome).toBe("succeeded");
+    expect(record!.facets).toBeUndefined();
+  });
+
+  it("an error answer is not trusted, even if its body happens to contain a did", async () => {
+    fake.resolveReply = { status: 500, body: { did: "did:plc:evil00000000000000000000", error: "InternalServerError" } };
     const { outcome, record } = await send("hi @odd.example.com");
     expect(outcome.outcome).toBe("succeeded");
     expect(record!.facets).toBeUndefined();

@@ -82,6 +82,13 @@ describe.skipIf(!url)("copied log (Postgres)", () => {
     expect(Number((await p.pool.query("select count(*)::int n from variant_copies where post_variant_id = $1", [bsky.rows[0].id])).rows[0].n)).toBe(0);
   });
 
+  it("a copy-only tab can only ever be a draft (the database refuses anything else), which is why recordCopy's 'status is draft' check is a second lock, not the only one", async () => {
+    const d = await p.draft("x");
+    await expect(
+      p.pool.query("update post_variants set status = 'scheduled', scheduled_at = now() where post_id = $1 and pending_platform = 'x'", [d.postId]),
+    ).rejects.toThrow(/post_variants_pending_only_draft|violates check constraint/);
+  });
+
   it("only this workspace: another workspace cannot log a copy on my draft", async () => {
     const d = await p.draft("mine");
     const ws2 = (await p.pool.query("insert into workspaces (name) values ('other') returning id")).rows[0].id as string;

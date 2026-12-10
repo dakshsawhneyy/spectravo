@@ -26,6 +26,9 @@ describe("Ctrl+Enter (Cmd+Enter on a Mac) schedules", () => {
     expect(keyAction(ctrlEnter({ isComposing: true }), ctx())).toBeNull();
     expect(keyAction(ctrlEnter({ keyCode: 229 }), ctx())).toBeNull(); // Safari: the Enter that ends a composition arrives with isComposing already false
     expect(keyAction(key({ key: "Process", code: "Enter", ctrlKey: true }), ctx())).toBeNull();
+    // the keyboard's own "Process" key (an IME is taking the key) on a digit: also not ours (this is the only rule that stops it)
+    expect(keyAction(key({ key: "Process", code: "Digit2", ctrlKey: true }), ctx())).toBeNull();
+    expect(keyAction(key({ key: "Process", code: "Digit2", altKey: true }), ctx())).toBeNull();
     expect(keyAction(digit(2, { ctrlKey: true, isComposing: true }), ctx())).toBeNull();
     expect(keyAction(digit(2, { altKey: true, keyCode: 229 }), ctx())).toBeNull();
     // the same key a moment later, composition over, does schedule
@@ -108,5 +111,26 @@ describe("the hint on screen (plain words, one small line)", () => {
       expect(keyAction(digit(n, { ctrlKey: true }), ctx())?.kind).toBe("pick");
       expect(keyAction(digit(n, { altKey: true }), ctx())?.kind).toBe("pick");
     }
+  });
+});
+
+describe("the number pad (S-130)", () => {
+  it("NumLock on: the pad types '1'..'4', so Ctrl+pad-1 picks platform 1", () => {
+    expect(keyAction(key({ key: "1", code: "Numpad1", ctrlKey: true }), ctx())).toEqual({ kind: "pick", platform: PLATFORM_IDS[0], via: "ctrl" });
+    expect(keyAction(key({ key: "4", code: "Numpad4", altKey: true }), ctx())).toEqual({ kind: "pick", platform: PLATFORM_IDS[3], via: "alt" });
+  });
+  it("NumLock off: that key is End / arrows. Ctrl+End must stay 'go to the end of the text', so it is NOT ours", () => {
+    expect(keyAction(key({ key: "End", code: "Numpad1", ctrlKey: true }), ctx())).toBeNull();
+    expect(keyAction(key({ key: "ArrowDown", code: "Numpad2", ctrlKey: true }), ctx())).toBeNull();
+    expect(keyAction(key({ key: "End", code: "End", ctrlKey: true }), ctx())).toBeNull();
+  });
+});
+
+describe("the words of the hint are exactly these (they are the promise made on screen)", () => {
+  it("one short sentence for each key, no promise that anything is posted", () => {
+    expect(KEY_HINT.schedule).toBe("Ctrl+Enter starts Schedule.");
+    expect(KEY_HINT.pick).toBe("Ctrl+1 to 4 picks a platform when each has its own text.");
+    expect(KEY_HINT.fallback).toBe("Alt+1 to 4 does the same if your browser keeps Ctrl+number.");
+    expect(KEY_HINT.label).toBe("Keys");
   });
 });
