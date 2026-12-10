@@ -3,7 +3,8 @@
 //   Ctrl+Enter (Cmd+Enter on a Mac) .... start "Schedule": the same as the Schedule button (save what is on screen, wait for the answer, show the
 //                                         saved text for review). It never posts by itself: the review window is still the last step.
 //   Ctrl+1 .. Ctrl+4 ................... pick the 1st..4th platform in the list, ONLY while "Write for individual platforms" is on.
-//   Alt+1 .. Alt+4 ..................... the same, for browsers that keep Ctrl+number for their own tabs (see work/builder/s130/keys.md).
+//   Alt+1 .. Alt+4 ..................... the same, for browsers that keep Ctrl+number for their own tabs (see work/builder/s130/keys.md). ONLY where Alt
+//                                         types nothing: on a Mac Option+digit types a symbol and Windows Alt-codes use the number pad, so neither is ours (S-131 F2).
 //
 // What it never does:
 //   - act while a letter is still being composed (Chinese, Japanese, Korean, Hindi ... keyboards): `isComposing`, or keyCode 229, which Safari
@@ -57,6 +58,19 @@ function digitOf(e: KeyLike): number | null {
   return /^[1-9]$/.test(e.key) ? Number(e.key) : null;
 }
 
+/**
+ * The digit for the ALT variant: stricter, because Alt (Option on a Mac) is a way to TYPE characters. Only when the key typed the digit itself
+ * (`key` is "3") AND it is the number row's own key (`code` is "Digit3"). So:
+ *   - Mac: Option+3 types "#" or "£" (key "#", code Digit3), Option+2 types "™": left to the keyboard, nothing is picked and nothing is stopped;
+ *   - Windows Alt-codes (hold Alt, type 0151 on the number pad): the pad keys have code Numpad1.. and are never a pick, so the code can be typed;
+ *   - the number pad's Alt+1 is therefore not a pick either (Ctrl+pad digit still is: see digitOf).
+ * (S-131 F2.)
+ */
+function altDigitOf(e: KeyLike): number | null {
+  const m = /^Digit([1-9])$/.exec(e.code);
+  return m && e.key === m[1] ? Number(m[1]) : null;
+}
+
 export function keyAction(e: KeyLike, ctx: KeyCtx): KeyAction {
   // a letter is still being composed (or this is the Enter that ends it): not ours, not the browser's to stop either
   if (e.isComposing || e.keyCode === 229 || e.key === "Process") return null;
@@ -72,7 +86,7 @@ export function keyAction(e: KeyLike, ctx: KeyCtx): KeyAction {
   // ---- Ctrl+1..N or Alt+1..N: pick a platform (only while each platform has its own box)
   if (ctx.perPlatformOn && !e.shiftKey && !e.metaKey) {
     const via = e.ctrlKey && !e.altKey ? "ctrl" : e.altKey && !e.ctrlKey ? "alt" : null;
-    const n = digitOf(e);
+    const n = via === "alt" ? altDigitOf(e) : via === "ctrl" ? digitOf(e) : null;
     if (via && n !== null && n <= ctx.platforms.length) {
       if (e.repeat) return { kind: "swallow" };
       return { kind: "pick", platform: ctx.platforms[n - 1], via };
@@ -90,5 +104,5 @@ export const KEY_HINT = {
   label: "Keys",
   schedule: "Ctrl+Enter starts Schedule.",
   pick: "Ctrl+1 to 4 picks a platform when each has its own text.",
-  fallback: "Alt+1 to 4 does the same if your browser keeps Ctrl+number.",
+  fallback: "Alt+1 to 4 does the same on Windows and Linux if your browser keeps Ctrl+number.",
 } as const;

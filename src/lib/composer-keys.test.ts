@@ -82,6 +82,21 @@ describe("Ctrl+1..4 and Alt+1..4 pick a platform, only while each platform has i
     expect(keyAction(key({ key: "1", code: "Numpad1", ctrlKey: true }), ctx())).toMatchObject({ kind: "pick", platform: PLATFORM_IDS[0] });
     expect(keyAction(key({ key: "2", code: "KeyQ", ctrlKey: true }), ctx())).toMatchObject({ kind: "pick", platform: PLATFORM_IDS[1] }); // no code: the character
   });
+  it("Option on a Mac and other Alt layouts TYPE a symbol with the digit key: the symbol is left to the keyboard, nothing is picked (S-131 F2)", () => {
+    expect(keyAction(key({ key: "#", code: "Digit3", altKey: true }), ctx())).toBeNull(); // UK Mac Option+3
+    expect(keyAction(key({ key: "™", code: "Digit2", altKey: true }), ctx())).toBeNull(); // US Mac Option+2
+    expect(keyAction(key({ key: "¡", code: "Digit1", altKey: true }), ctx())).toBeNull(); // US Mac Option+1
+    expect(keyAction(key({ key: "¢", code: "Digit4", altKey: true }), ctx())).toBeNull(); // US Mac Option+4
+    expect(keyAction(key({ key: "Dead", code: "Digit1", altKey: true }), ctx())).toBeNull();
+    expect(keyAction(key({ key: "&", code: "Digit1", altKey: true }), ctx())).toBeNull(); // French layout: Alt+the 1 key types "&" -> not ours (Ctrl still works)
+    // the number-row digit that IS the digit still picks
+    expect(keyAction(key({ key: "3", code: "Digit3", altKey: true }), ctx())).toMatchObject({ kind: "pick", platform: PLATFORM_IDS[2], via: "alt" });
+    // a key whose code is not the number row (a remapped or virtual key) is not an Alt pick, though its character is a digit
+    expect(keyAction(key({ key: "2", code: "KeyQ", altKey: true }), ctx())).toBeNull();
+    expect(keyAction(key({ key: "2", code: "", altKey: true }), ctx())).toBeNull();
+    // and the Ctrl variant keeps reading the physical key
+    expect(keyAction(key({ key: "#", code: "Digit3", ctrlKey: true }), ctx())).toMatchObject({ kind: "pick", platform: PLATFORM_IDS[2], via: "ctrl" });
+  });
   it("a letter is not a digit; a held-down key is swallowed once, not repeated", () => {
     expect(keyAction(key({ key: "a", code: "KeyA", ctrlKey: true }), ctx())).toBeNull();
     expect(keyAction(digit(1, { ctrlKey: true, repeat: true }), ctx())).toEqual({ kind: "swallow" });
@@ -98,11 +113,13 @@ describe("the hint on screen (plain words, one small line)", () => {
     expect(text).toContain("Ctrl+Enter");
     expect(text).toContain("Ctrl+1 to 4");
     expect(text).toContain("Alt+1 to 4");
-    // the numbers in the words are the real number of platforms
+    // the Alt words are only about Windows and Linux: on a Mac Option types symbols, so the hint must not promise Option+number
+    expect(text).toContain("Windows and Linux");
+    expect(text).not.toMatch(/option|\bmac\b|cmd/i);
     expect(text).toContain(`1 to ${PLATFORM_IDS.length}`);
   });
   it("is short and has no technical word", () => {
-    expect(text.length).toBeLessThanOrEqual(170);
+    expect(text.length).toBeLessThanOrEqual(180);
     expect(text).not.toMatch(/\b(shortcut|hotkey|keybinding|modifier|keydown|focus|shift\+|api|oauth)\b/i);
   });
   it("the words match what keyAction does: Ctrl+Enter schedules; Ctrl+1..N and Alt+1..N pick; nothing else is promised", () => {
@@ -115,9 +132,12 @@ describe("the hint on screen (plain words, one small line)", () => {
 });
 
 describe("the number pad (S-130)", () => {
-  it("NumLock on: the pad types '1'..'4', so Ctrl+pad-1 picks platform 1", () => {
+  it("NumLock on: the pad types '1'..'4', so Ctrl+pad-1 picks platform 1. Alt+pad is NEVER a pick (Windows Alt-codes are typed on the pad: S-131 F2)", () => {
     expect(keyAction(key({ key: "1", code: "Numpad1", ctrlKey: true }), ctx())).toEqual({ kind: "pick", platform: PLATFORM_IDS[0], via: "ctrl" });
-    expect(keyAction(key({ key: "4", code: "Numpad4", altKey: true }), ctx())).toEqual({ kind: "pick", platform: PLATFORM_IDS[3], via: "alt" });
+    for (let n = 1; n <= 9; n++) expect(keyAction(key({ key: String(n), code: `Numpad${n}`, altKey: true }), ctx()), `Alt+pad ${n}`).toBeNull();
+    expect(keyAction(key({ key: "0", code: "Numpad0", altKey: true }), ctx())).toBeNull();
+    // a whole Alt-code (em dash = Alt+0151) typed on the pad: no digit of it is taken
+    for (const c of ["Numpad0", "Numpad1", "Numpad5", "Numpad1"]) expect(keyAction(key({ key: c.slice(-1), code: c, altKey: true }), ctx()), c).toBeNull();
   });
   it("NumLock off: that key is End / arrows. Ctrl+End must stay 'go to the end of the text', so it is NOT ours", () => {
     expect(keyAction(key({ key: "End", code: "Numpad1", ctrlKey: true }), ctx())).toBeNull();
@@ -130,7 +150,7 @@ describe("the words of the hint are exactly these (they are the promise made on 
   it("one short sentence for each key, no promise that anything is posted", () => {
     expect(KEY_HINT.schedule).toBe("Ctrl+Enter starts Schedule.");
     expect(KEY_HINT.pick).toBe("Ctrl+1 to 4 picks a platform when each has its own text.");
-    expect(KEY_HINT.fallback).toBe("Alt+1 to 4 does the same if your browser keeps Ctrl+number.");
+    expect(KEY_HINT.fallback).toBe("Alt+1 to 4 does the same on Windows and Linux if your browser keeps Ctrl+number.");
     expect(KEY_HINT.label).toBe("Keys");
   });
 });
