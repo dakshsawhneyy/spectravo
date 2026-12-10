@@ -364,3 +364,43 @@ describe("S-116 F3: the controls call their callbacks with the platform they bel
     expect(onChange.mock.calls).toEqual([[true], [false]]);
   });
 });
+
+// S-130 S6: the empty states that teach, DRAWN. A tile or a preview with no text says where the post will appear and the ONE next step for that platform.
+describe("empty states (S6)", () => {
+  const empty = (c: Conns, on = false, picked: PlatformId | null = null) => draw(on ? asOn(fresh(c, "")) : fresh(c, ""), c, picked);
+  const words = (html: string) => [...html.matchAll(/data-testid="empty-words">([^<]+)</g)].map((m) => m[1]);
+  it("nothing connected, switch OFF: Bluesky says to connect it to send; X, LinkedIn, Threads say they can be copied", () => {
+    expect(words(empty(NONE))).toEqual([
+      "Your post appears here as you type. Connect Bluesky to send it.",
+      "Your post appears here as you type. You can copy it.",
+      "Your post appears here as you type. You can copy it.",
+      "Your post appears here as you type. You can copy it.",
+    ]);
+  });
+  it("Bluesky connected: its tile just says the post appears as you type (no next step to take)", () => {
+    expect(words(empty(BSKY))[0]).toBe("Your post appears here as you type.");
+  });
+  it("a Bluesky login that stopped: it says to reconnect to send", () => {
+    expect(words(empty({ ...NONE, bluesky: { label: "x", active: false } }))[0]).toBe("Your post appears here as you type. Reconnect Bluesky to send it.");
+  });
+  it("switch ON with a platform picked: the same words under its preview (and only there)", () => {
+    expect(words(empty(NONE, true, "bluesky"))).toEqual(["Your post appears here as you type. Connect Bluesky to send it."]);
+    expect(words(empty(BSKY, true, "bluesky"))).toEqual(["Your post appears here as you type."]);
+    expect(words(empty(BSKY, true, null))).toEqual([]); // nothing picked: the 'Which platform is this for?' words are the empty state
+  });
+  it("once there is text, the empty words are gone and the text is shown", () => {
+    const html = draw(fresh(NONE, "hello there"), NONE);
+    expect(words(html)).toEqual([]);
+    expect(html).toContain("hello there");
+  });
+  it("the words never say a preview needs an account (it does not), never use a technical word, and each is one or two short sentences", () => {
+    const all = new Set<string>();
+    for (const c of [NONE, BSKY, { ...NONE, bluesky: { label: "x", active: false } }]) for (const w of words(empty(c))) all.add(w);
+    expect(all.size).toBeGreaterThanOrEqual(4);
+    for (const w of all) {
+      expect(w, w).not.toMatch(/to see (your|the|a)[a-z ]*preview/i);
+      expect(w, w).not.toMatch(/\b(oauth|token|api|provider|facet|queue|worker|webhook|payload|credential|session|cache|endpoint|config)/i);
+      expect(w.length, w).toBeLessThanOrEqual(70);
+    }
+  });
+});

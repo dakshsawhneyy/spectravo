@@ -3,7 +3,7 @@ import {
   cutAt, editTab, emptyModel, modelFromDraft, perPlatformOn, relink, rowState, setAllIncluded, setMain, toPayload, toggleIncluded, toggleStep, trimForPlatform,
   countersOf, ownTextTabs, type ComposerModel,
 } from "./composer-model";
-import { buddyPlan, connectionChip, goesTo, isLive, platformNotes, screenView, sleepNote, sleepers, STATUS_WORDS, trimHelper } from "./composer-v3";
+import { buddyPlan, connectionChip, emptyWords, goesTo, isLive, platformNotes, screenView, sleepNote, sleepers, STATUS_WORDS, trimHelper } from "./composer-v3";
 import { counterState } from "@/platforms/rules/counter";
 import type { Conns } from "./platform-status";
 import type { WireDraft } from "./autosave";
@@ -375,5 +375,26 @@ describe("the Bluesky note under the preview (S4b)", () => {
   });
   it("other platforms do not get the Bluesky note", () => {
     expect(platformNotes("x", "see https://a.co/x", counterState("x", "see https://a.co/x")).map((n) => n.text).join(" ")).not.toMatch(/clickable on Bluesky/);
+  });
+});
+
+describe("emptyWords (S6)", () => {
+  const chip = (text: string, tone: "ok" | "soon" | "bad" | "off", action: "connect" | "reconnect" | null) => ({ text, tone, action });
+  it("says where the post appears, then the one next step for THAT platform", () => {
+    expect(emptyWords(chip("Connected", "ok", null))).toBe("Your post appears here as you type.");
+    expect(emptyWords(chip("Connect Bluesky", "bad", "connect"))).toBe("Your post appears here as you type. Connect Bluesky to send it.");
+    expect(emptyWords(chip("Reconnect Bluesky", "bad", "reconnect"))).toBe("Your post appears here as you type. Reconnect Bluesky to send it.");
+    expect(emptyWords(chip("Coming soon", "soon", null))).toBe("Your post appears here as you type. You can copy it.");
+    expect(emptyWords(chip("Already scheduled", "off", null))).toBe("Your post appears here as you type.");
+  });
+  it("screenView puts them on every tile and on the picked editor, from the real connection state", () => {
+    const m = fresh(NONE, "");
+    const v = screenView({ model: m, counters: countersOf(m), conns: NONE, picked: null, on: false });
+    expect(v.tiles.map((t) => t.empty)).toEqual([
+      "Your post appears here as you type. Connect Bluesky to send it.",
+      "Your post appears here as you type. You can copy it.",
+      "Your post appears here as you type. You can copy it.",
+      "Your post appears here as you type. You can copy it.",
+    ]);
   });
 });

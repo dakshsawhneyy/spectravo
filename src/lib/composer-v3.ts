@@ -87,6 +87,18 @@ export function sleepers(m: ComposerModel): PlatformId[] {
   return PLATFORM_IDS.filter((p) => isDraftTab(m.tabs[p]) && !m.tabs[p].connected && !CONNECTABLE_NOW[p]);
 }
 
+/**
+ * What an EMPTY tile or preview says (S6, "empty states that teach"): where the post will show up, and the one next step for THIS platform.
+ * Plain words, true for every state: the preview works without an account (it only shows your text), so it never says an account is needed to
+ * SEE the preview; what an account is needed for is SENDING, and that is what the second sentence says.
+ */
+export function emptyWords(chip: Chip): string {
+  const lead = "Your post appears here as you type.";
+  if (chip.action === "connect" || chip.action === "reconnect") return `${lead} ${chip.text} to send it.`;
+  if (chip.tone === "soon") return `${lead} You can copy it.`;
+  return lead;
+}
+
 export function sleepNote(names: PlatformId[]): { title: string; text: string } {
   return {
     title: `${nameList(names)} ${names.length > 1 ? "are" : "is"} asleep for now`,
@@ -155,6 +167,8 @@ export type Tile = {
   needs: string | null;
   /** nothing can be sent there: the tile offers to copy the text */
   copyable: boolean;
+  /** what the tile says while there is no text yet (emptyWords) */
+  empty: string;
 };
 
 export type Row = {
@@ -186,6 +200,8 @@ export type EditorView = {
   /** the preview: [the part that fits, the part past the limit] */
   preview: [string, string];
   copyable: boolean;
+  /** what the preview says while there is no text yet (emptyWords) */
+  empty: string;
   notes: Array<{ text: string; bad: boolean }>;
   gone: string | null;
 };
@@ -238,7 +254,7 @@ export function screenView(i: { model: ComposerModel; counters: Counters; conns:
       p, name: platformName(p), chip: chipOf(p), text: t.body, used: c.used, limit: c.limit, pct: c.limit ? Math.min(100, (c.used / c.limit) * 100) : 0, over,
       state: gone ? "gone" : t.included ? "main" : "off",
       canTrim: !gone && t.included && over > 0 && isLive(m, conns, p),
-      needs, copyable: !gone && !t.connected,
+      needs, copyable: !gone && !t.connected, empty: emptyWords(chipOf(p)),
     };
   });
   const rows: Row[] = PLATFORM_IDS.map((p) => {
@@ -261,7 +277,7 @@ export function screenView(i: { model: ComposerModel; counters: Counters; conns:
     editor = {
       p: picked, name: platformName(picked), chip: chipOf(picked), used: c.used, limit: c.limit, over,
       // the cut is only worked out when the counter says the text is too long (no counting work for every keystroke)
-      own: !gone && !t.linked && t.body !== m.main, readOnly: gone, preview: over > 0 ? cutAt(picked, t.body) : [t.body, ""], copyable: !gone && !t.connected,
+      own: !gone && !t.linked && t.body !== m.main, readOnly: gone, preview: over > 0 ? cutAt(picked, t.body) : [t.body, ""], copyable: !gone && !t.connected, empty: emptyWords(chipOf(picked)),
       notes: platformNotes(picked, t.body, c), gone: gone ? (STATUS_WORDS[t.status] ?? t.status) : null,
     };
   }

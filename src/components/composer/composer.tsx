@@ -12,6 +12,7 @@ import {
 import { screenView } from "@/lib/composer-v3";
 import { fitAreaState } from "@/lib/fit-model";
 import { copyAndSay } from "@/lib/clipboard";
+import { keyAction, KEY_HINT } from "@/lib/composer-keys";
 import {
   explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
 } from "@/lib/platform-status";
@@ -134,6 +135,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const mainRef = useRef<HTMLTextAreaElement>(null);
   const tabRef = useRef<HTMLTextAreaElement>(null);
   const leaving = useRef(false);
+  const going = useRef(false);
 
   const browserTz = useSyncExternalStore(noSub, browserZone, () => "");
   const zone = browserTz && isValidTimeZone(browserTz) ? browserTz : init.defaultTimeZone;
@@ -346,7 +348,8 @@ export function Composer({ init }: { init: ComposerInit }) {
 
   // ---- Schedule / Post now ---------------------------------------------------------------------------------------
   const go = async (kind: "now" | "later") => {
-    if (busy || review) return;
+    if (busy || review || going.current) return;
+    going.current = true; // a second press in the same instant (before the screen has re-drawn as busy) must not start a second one
     setBusy(true);
     setDockNote("");
     try {
@@ -407,6 +410,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       }
       setReview({ kind, saved, when });
     } finally {
+      going.current = false;
       setBusy(false);
     }
   };
@@ -471,14 +475,17 @@ export function Composer({ init }: { init: ComposerInit }) {
   };
 
   // ---- keys --------------------------------------------------------------------------------------------------------
+  // What each key does, and when it does nothing, is decided by keyAction (src/lib/composer-keys.ts: a plain function with its own tests).
+  // This effect only asks it and acts on the answer. A key it answers `null` for is left alone, so the browser keeps its own shortcuts.
+  const rowOrder = useMemo(() => view.rows.map((r) => r.p), [view.rows]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const open = !!document.querySelector("dialog[open]");
       if (e.key === "Escape" && pkOpen) setPkOpen(false);
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && !open && !nothingLeft) {
-        e.preventDefault();
-        void go("later");
-      }
+      const a = keyAction(e, { dialogOpen: !!document.querySelector("dialog[open]"), nothingLeft, busy, perPlatformOn: on, platforms: rowOrder });
+      if (!a) return;
+      e.preventDefault();
+      if (a.kind === "schedule") void go("later");
+      else if (a.kind === "pick") pick(a.platform);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -589,6 +596,8 @@ export function Composer({ init }: { init: ComposerInit }) {
               );
             })()}
           </div>
+          {/* S6: the keys, in plain words. Always the same text (the switch does not change it), so nothing moves when the switch is flipped. */}
+          <p className="c3-keys" id="keyHint" data-testid="key-hint"><b>{KEY_HINT.label}:</b> {KEY_HINT.schedule} {KEY_HINT.pick} {KEY_HINT.fallback}</p>
         </section>
 
         {/* ============ RIGHT: where it goes ============ */}

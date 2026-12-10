@@ -78,7 +78,7 @@ function TileView({ t, conn, onTrim, onSend, onCopy, onSuggest }: { t: Tile; con
         <span className="c3-sp" />
         <ChipView chip={t.chip} {...conn} />
       </div>
-      <div className="c3-ex">{t.text ? t.text : <i>Your post appears here</i>}</div>
+      <div className="c3-ex">{t.text ? t.text : <i data-testid="empty-words">{t.empty}</i>}</div>
       <div className={`c3-meter${t.over > 0 && t.state === "main" ? " bad" : ""}`} aria-hidden="true"><i style={{ width: `${t.pct}%` }} /></div>
       <div className={`c3-ln${t.needs && t.over === 0 && t.state === "main" ? " bad" : ""}`}>{line}</div>
     </article>
@@ -146,7 +146,7 @@ function Editor({ e, who, value, taRef, conn, fit, onChange, onUseMain, onCopy }
           {e.copyable ? <span className="c3-chip soon">copy only for now</span> : null}
         </div>
         <p>
-          {e.preview[0] || e.preview[1] ? <>{e.preview[0]}{e.preview[1] ? <span className="cut" data-testid="cut">{e.preview[1]}</span> : null}</> : <i>Your post appears here</i>}
+          {e.preview[0] || e.preview[1] ? <>{e.preview[0]}{e.preview[1] ? <span className="cut" data-testid="cut">{e.preview[1]}</span> : null}</> : <i data-testid="empty-words">{e.empty}</i>}
         </p>
       </div>
       {e.notes.length ? <ul className="c3-notes">{e.notes.map((n) => <li key={n.text} className={n.bad ? "bad" : undefined}>{n.text}</li>)}</ul> : null}

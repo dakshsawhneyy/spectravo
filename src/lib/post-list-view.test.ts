@@ -106,3 +106,14 @@ describe("the title is never text that did not go out (S-063 R3)", () => {
     expect(s.title).toBe("Fresh main");
   });
 });
+
+import { emptyListWords } from "./post-list-view";
+describe("the empty list says what to do next (S-130 S6)", () => {
+  it("teaches the first step in plain words and, with no account connected, the second", () => {
+    const sent = emptyListWords(true);
+    const not = emptyListWords(false);
+    expect(`${sent.lead} ${sent.link}${sent.after}`).toBe("No posts yet. Write your first post: you see how it looks on each platform before anything is sent.");
+    expect(`${not.lead} ${not.link}${not.after}`).toBe("No posts yet. Write your first post: you see how it looks on each platform before anything is sent. To send it, connect Bluesky above.");
+    for (const w of [sent, not]) expect(`${w.lead}${w.link}${w.after}`).not.toMatch(/\b(oauth|token|api|provider|queue|worker|payload|draft state)\b/i);
+  });
+});

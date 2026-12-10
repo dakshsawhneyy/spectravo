@@ -99,3 +99,17 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
           : null;
   return { postId: item.postId, title: rowTitle(item), state, when, href: item.allDraft ? `/compose/${item.postId}` : `/posts/${item.postId}`, chips };
 }
+
+/**
+ * What the empty list of posts says (S6, "empty states that teach"): what a first post is for, the one next step, and, when no account is
+ * connected, the second step. Plain words. `lead` is followed by a link "Write your first post" and then `after`.
+ */
+export function emptyListWords(connected: boolean): { lead: string; link: string; after: string } {
+  return {
+    lead: "No posts yet.",
+    link: "Write your first post",
+    after: connected
+      ? ": you see how it looks on each platform before anything is sent."
+      : ": you see how it looks on each platform before anything is sent. To send it, connect Bluesky above.",
+  };
+}

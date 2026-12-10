@@ -6,7 +6,7 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
-import { summarizePost } from "@/lib/post-list-view";
+import { emptyListWords, summarizePost } from "@/lib/post-list-view";
 import { loadPostList } from "@/lib/post-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
@@ -99,6 +99,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     [user.workspaceId],
   );
   const connection = conn.rows[0] as { id: string; account_label: string; status: string } | undefined;
+  const listWords = emptyListWords(!!connection && connection.status === "active");
   const u = await pool.query("select display_name from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
   const list = await loadPostList(user.workspaceId, 10);
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
@@ -182,7 +183,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           <p className="sec-sub">One row per post. Each platform has its own chip, so you can see where a post went and where it did not.</p>
         </div>
         {rows.length === 0 ? (
-          <p className="empty">Nothing written yet. <Link className="link-btn" href="/compose">Write your first post</Link>.</p>
+          <p className="empty" data-testid="empty-list">{listWords.lead} <Link className="link-btn" href="/compose">{listWords.link}</Link>{listWords.after}</p>
         ) : (
           <ul className="plist" data-testid="post-list">
             {rows.map((r) => (
