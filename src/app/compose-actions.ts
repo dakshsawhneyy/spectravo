@@ -11,6 +11,7 @@ import type { SavePayload, SendRequest, SendResult } from "@/lib/autosave";
 import { copyIntoNewPost } from "@/lib/copy-post";
 import { discardDraft, getDraft, saveDraft } from "@/lib/drafts";
 import { moveToScheduled } from "@/lib/move-to-scheduled";
+import { recordSuggestion, resolveSuggestion, type RecordResult, type ResolveResult } from "@/lib/suggestions";
 import { switchToSameEverywhere } from "@/lib/text-mode";
 
 const SIGNED_OUT = { ok: false as const, code: "signed_out" as const, message: "You were signed out. Reload the page and sign in again; your text is still on this screen." };
@@ -110,4 +111,20 @@ export async function copyIntoNewPostAction(form: FormData) {
   const r = await copyIntoNewPost({ workspaceId: user.workspaceId, userId: user.userId, postId });
   if (!r.ok) redirect(`/?p=${r.code === "not_found" ? "not_found" : "bad_request"}`);
   redirect(`/compose/${r.postId}`);
+}
+
+/** The suggestion log (S5b): the person opened a suggestion. The server makes the same suggestion again from the text and stores that (src/lib/suggestions.ts). */
+export async function recordSuggestionAction(req: { postId: string; platform: string; kind: string; baseText: string }): Promise<RecordResult | typeof SIGNED_OUT> {
+  const user = await getCurrentUser();
+  if (!user) return SIGNED_OUT;
+  if (!isRecord(req)) return BAD;
+  return recordSuggestion({ workspaceId: user.workspaceId, postId: String(req.postId), platform: String(req.platform), kind: String(req.kind), baseText: typeof req.baseText === "string" ? req.baseText : "" });
+}
+
+/** The person pressed Accept / Dismiss (or Undo after an Accept: "shown" again) on a suggestion. */
+export async function resolveSuggestionAction(req: { id: string; status: string }): Promise<ResolveResult | typeof SIGNED_OUT> {
+  const user = await getCurrentUser();
+  if (!user) return SIGNED_OUT;
+  if (!isRecord(req)) return BAD;
+  return resolveSuggestion({ workspaceId: user.workspaceId, id: String(req.id), status: String(req.status) });
 }

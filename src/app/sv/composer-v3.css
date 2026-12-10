@@ -157,6 +157,29 @@
 .sv .c3-notes li.bad { color: var(--c3-bad); font-weight: 600; }
 .sv .c3-ed-acts { display: flex; gap: 12px; margin-top: 10px; font-size: 13.5px; }
 
+/* ---------- Suggest a fit + thread preview (S5b), inside the picked platform's own box ---------- */
+.sv .c3-fit-wrap { margin-top: 10px; }
+.sv .c3-fit-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
+.sv .c3-fit-hint { color: var(--muted); font-size: 13px; }
+.sv .c3-fit { margin-top: 10px; padding: 14px; border-radius: 14px; background: var(--subtle); box-shadow: 0 0 0 1px var(--line); animation: c3-rise .25s var(--ease-out); }
+.sv .c3-fit:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.sv .c3-fit h4 { margin: 0 0 6px; font-family: var(--font-head); font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.sv .c3-fit-msg { margin: 0 0 6px; font-size: 14px; }
+.sv .c3-fit-fine { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.sv .c3-fit .c3-notes { margin: 6px 0 8px; }
+.sv .c3-diff { margin: 8px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); white-space: pre-wrap; word-break: break-word; }
+.sv .c3-diff del, .sv .c3-diff-key del { padding: 0 2px; border-radius: 3px; background: var(--c3-bad-soft); color: var(--c3-bad); text-decoration: line-through; }
+.sv .c3-diff ins, .sv .c3-diff-key ins { padding: 0 2px; border-radius: 3px; background: var(--accent-soft); color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.sv .c3-diff-key { margin: 0; color: var(--muted); font-size: 12.5px; }
+.sv .c3-fit-count { margin: 8px 0 0; font-size: 13.5px; }
+.sv .c3-fit-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sv .c3-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.sv .c3-parts li { min-width: 0; }
+.sv .c3-parts label { display: block; margin-bottom: 4px; font-size: 13.5px; font-weight: 700; }
+/* S-128 F1: with `field-sizing: content` a box is as wide as its longest unbreakable run (a normal long link) and pushed the page wider than a
+   phone. The column may shrink (minmax(0, 1fr)) and the box takes the column's width, never more; its HEIGHT still follows its text. */
+.sv .c3-parts textarea { width: 100%; min-width: 0; min-height: 84px; max-height: 16em; field-sizing: content; } /* grows with the text where the browser can; the rows are the fallback */
+
 /* ---------- the bottom bar ---------- */
 .sv .c3-dock { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 28px; background: color-mix(in oklab, var(--surface) 92%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); }
 .sv .c3-dock.shake { animation: c3-shake .36s var(--ease-out); }
