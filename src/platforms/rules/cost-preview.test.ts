@@ -66,7 +66,7 @@ describe("preview pieces (S4a): text stays text", () => {
     }
   });
 
-  it("X and Threads colour links and #tags; LinkedIn links only; Bluesky links and #tags (S4b: the ones it sends as facets)", () => {
+  it("previewPieces (tests only, no screen uses it yet): X and Threads link and #tag pieces; LinkedIn links only; Bluesky links and #tags (S4b: the ones it sends as facets)", () => {
     const t = "ship it spectravo.dev #buildinpublic done";
     const kinds = (id: "bluesky" | "x" | "linkedin" | "threads") => previewPieces(id, t).filter((p) => p.kind !== "text").map((p) => `${p.kind}:${p.text}`);
     expect(kinds("x")).toEqual(["link:spectravo.dev", "tag:#buildinpublic"]);

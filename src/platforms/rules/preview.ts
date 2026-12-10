@@ -4,7 +4,8 @@
 // card can colour them; it returns plain strings and never any markup. The screen puts each piece in a <span> as a
 // React text child, so "<script>" in a post is shown as the characters "<script>" and nothing else.
 //
-// What gets coloured (approximate, like the whole preview; no link cards in v1, Spectravo fetches no pages):
+// What gets coloured (approximate, like the whole preview; no link cards in v1, Spectravo fetches no pages). NOTE: no screen calls previewPieces yet (S-131
+// I1): today only tests do, so on the screen nothing is coloured. This is what it WILL colour once a screen uses it.
 //   X, Threads  links and #tags      LinkedIn  links only      Bluesky  links and #tags, exactly the ones sent as facets (S4b; an @mention is
 //   not coloured: it is clickable only if Bluesky knows the account, which is looked up when the post goes out).
 import { extractHashtagsWithIndices, extractUrlsWithIndices } from "./twitter";
@@ -25,7 +26,8 @@ export function previewPieces(platform: PlatformId, text: string): PreviewPiece[
 
   const found: Range[] = [];
   if (platform === "bluesky") {
-    // S4b: exactly the links and #tags Spectravo sends as facets (the same function the worker calls), so the preview never colours more than is sent.
+    // S4b: exactly the links and #tags Spectravo sends as facets (the same function the worker calls), so these ranges never cover more than is sent.
+    // NOTE: no screen calls previewPieces yet, so the Bluesky preview card shows plain text today; only tests call this.
     for (const r of blueskyRanges(prepared)) found.push(r);
   } else {
     for (const u of extractUrlsWithIndices(prepared)) found.push({ start: u.indices[0], end: u.indices[1], kind: "link" });

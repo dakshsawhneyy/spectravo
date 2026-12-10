@@ -227,7 +227,7 @@ export function platformNotes(p: PlatformId, text: string, c: CounterState): Arr
     out.push({ text: l.price, bad: false }, { text: l.source, bad: false });
   }
   if (p === "bluesky") {
-    // S4b: true now. Links and #tags are sent as facets (providers/bluesky.ts) and the preview colours exactly those (rules/bluesky-facets.ts).
+    // S4b: true now. Links and #tags are sent as facets (providers/bluesky.ts) (rules/bluesky-facets.ts). The preview card does not colour them yet (previewPieces has no screen caller); this note is what the screen says.
     const spans = findSpans(prepareText(text));
     if (spans.some((s) => s.kind !== "mention")) out.push({ text: "Links and #tags are clickable on Bluesky.", bad: false });
     if (spans.some((s) => s.kind === "mention")) out.push({ text: "An @name is a link only if Bluesky finds that account when the post goes out.", bad: false });
