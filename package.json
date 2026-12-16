@@ -39,7 +39,7 @@
     "undici": "^6.29.1"
   },
   "devDependencies": {
-    "@tailwindcss/turbopack": "4.3.3",
+    "@tailwindcss/turbopack": "4.3.5",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
