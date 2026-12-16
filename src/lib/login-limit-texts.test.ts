@@ -95,7 +95,10 @@ describe("S-139 the texts say what happens WITHOUT a proxy, and WITH one", () =>
     expect(iKeeps).toBeGreaterThan(iWith);
     expect(iKeeps).toBeLessThan(iWithout);
     expect(iNot).toBeGreaterThan(iWithout);
-    expect(header).toContain("known-browser cookie");
+    // the paragraph that says "WITHOUT a proxy" also says what the owner's own browser can do about it
+    expect(header.slice(iWithout)).toContain("The way out for the owner's own browser is the known-browser cookie (src/lib/known-browser.ts)");
+    expect(header.slice(iWithout)).toContain("A browser that never signed in");
+    expect(header.slice(iWithout)).toContain("CAN be kept out by a stranger");
   });
 });
 
