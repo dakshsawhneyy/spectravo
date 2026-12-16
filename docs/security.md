@@ -158,3 +158,19 @@ Run the OSV scan yourself (needs Docker; nothing is installed, the lockfile is m
 docker run --name osv-scan -v "$PWD/package-lock.json:/work/package-lock.json:ro" ghcr.io/google/osv-scanner:latest scan source -L /work/package-lock.json
 docker rm osv-scan
 ```
+
+## Secrets: encryption binding and "never logged" (re-verified 16 Dec 2026, after M3-M4)
+
+* **Encrypted at rest, bound to row and column.** Platform tokens are AES-256-GCM with the AAD `connection:<row id>:access` / `:refresh`
+  (`src/lib/connections.ts`, the only code that calls `encrypt`/`decrypt` on tokens). Tests against a real database
+  (`src/lib/secrets-reverify.int.test.ts`) check: no plaintext token anywhere in the row; a ciphertext moved to another row, or from the access
+  column to the refresh column, or decrypted with no context, a wrong context or a wrong key version, does not decrypt; one flipped bit is detected;
+  every `encrypt`/`decrypt` call site in the shipped code passes a context.
+* **Never logged.** Every `console.*` call in shipped code is listed with its reason in `src/repo-safety/log-scan.test.ts`; a new one fails the test
+  until it is reviewed. Real flows with fake credentials (connect with wrong/right passwords, publishing, platform errors that echo our tokens, a token
+  refresh, a lost answer, alerts, sign-in, lockout, session, logout) run with all output captured, and then **every table of the database**, the alert
+  bodies and the connect redirects are searched for every secret of the run (app password, tokens, session token, Spectravo password, `ENCRYPTION_KEY`,
+  database password, webhook token). The database driver's errors were checked to carry no credentials, because two places print a whole error object.
+* **Found and fixed:** the platform's own error text (up to 200 characters, quoted so the person sees *why* a post was refused) was stored unscrubbed in
+  `publish_attempts.error_message`. A platform answer that echoes a token we sent would have put the token in the database, on the post page and in alerts.
+  It is now scrubbed of token, Bearer and webhook shapes first (the same scrub the alerts use).
