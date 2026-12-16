@@ -5,7 +5,7 @@
 // by a plain POST, so EVERY action below checks the session itself.
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, signIn, startSession } from "@/lib/auth";
+import { checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, presentedKnownCookie, signIn, startSession } from "@/lib/auth";
 import { clientAddress, waitMinutes } from "@/lib/login-limit";
 import { connectAndReturn } from "@/lib/connect-flow";
 import { getPool } from "@/lib/db";
@@ -36,7 +36,7 @@ export async function setupAction(form: FormData) {
 
 export async function loginAction(form: FormData) {
   const address = clientAddress(await headers());
-  const r = await signIn(text(form, "email"), text(form, "password"), address, text(form, "code"));
+  const r = await signIn(text(form, "email"), text(form, "password"), address, text(form, "code"), await presentedKnownCookie());
   // One sentence for every refusal, whatever the cause: no such email and a wrong password look the same. A lockout says how long to wait.
   if (r.kind === "locked") redirect(`/?e=locked&w=${waitMinutes(r.retryAfterSeconds)}`);
   if (r.kind === "bad") redirect("/?e=bad_login");

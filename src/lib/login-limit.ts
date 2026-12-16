@@ -28,15 +28,19 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { getPool } from "@/lib/db";
+import type { KnownBrowser } from "@/lib/known-browser";
 
 export const LOGIN_LIMITS = {
   windowMinutes: 15,
   pair: 5,
   account: 20,
   ip: 30,
+  /** A browser that holds a valid known-browser cookie (src/lib/known-browser.ts): its own bucket, keyed by that cookie. */
+  known: 10,
 } as const;
 
-export type LoginBucket = "pair" | "account" | "ip";
+export type LoginBucket = "pair" | "account" | "ip" | "known";
+/** The three SHARED buckets every attempt without a known-browser cookie is counted in. */
 export const LOGIN_BUCKETS: readonly LoginBucket[] = ["pair", "account", "ip"];
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -46,7 +50,7 @@ export function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase().slice(0, 320);
 }
 
-export function bucketKeys(email: string, address: string): Record<LoginBucket, string> {
+export function bucketKeys(email: string, address: string): Record<"pair" | "account" | "ip", string> {
   const e = normalizeEmail(email);
   return {
     pair: sha256(`pair\n${e}\n${address}`),
@@ -54,6 +58,9 @@ export function bucketKeys(email: string, address: string): Record<LoginBucket, 
     ip: sha256(`ip\n${address}`),
   };
 }
+
+/** The key of a known browser's own bucket: derived from the hash of its cookie, so it is the same on every attempt of that browser and nobody else's. */
+export const knownBucketKey = (k: KnownBrowser): string => sha256(`known\n${k.tokenHash}`);
 
 // ---- the client address ------------------------------------------------------------------------------------------------
 
@@ -104,35 +111,39 @@ export function clientAddress(h: { get(name: string): string | null }, hops: num
 
 // ---- the buckets ---------------------------------------------------------------------------------------------------------
 
-export type Ticket = { ids: string[]; email: string; address: string };
+export type Ticket = { ids: string[]; email: string; address: string; /** set when the attempt was counted in a known browser's own bucket */ knownKey?: string };
 export type Reservation = { ok: true; ticket: Ticket } | { ok: false; retryAfterSeconds: number };
 
 const WINDOW = `${LOGIN_LIMITS.windowMinutes} minutes`;
 
 /**
- * Asks for one attempt. Either the attempt is let through (and counted in all three buckets, as a failure until proven otherwise)
- * or it is refused with the number of seconds until the fullest bucket has room.
+ * Asks for one attempt. Either the attempt is let through (and counted, as a failure until proven otherwise) or it is refused with the number
+ * of seconds until the fullest bucket has room.
+ *   * Without `known`: counted in the three shared buckets (pair, account, ip); the fullest one decides.
+ *   * With `known` (a valid known-browser cookie for this email, src/lib/known-browser.ts): counted ONLY in that browser's own bucket.
+ *     The shared buckets are neither looked at nor filled, so strangers filling them cannot refuse this browser.
  */
-export async function reserveLoginAttempt(email: string, address: string): Promise<Reservation> {
+export async function reserveLoginAttempt(email: string, address: string, known?: KnownBrowser | null): Promise<Reservation> {
   const keys = bucketKeys(email, address);
+  const plan: { bucket: LoginBucket; key: string }[] = known ? [{ bucket: "known", key: knownBucketKey(known) }] : LOGIN_BUCKETS.map((b) => ({ bucket: b, key: keys[b as "pair" | "account" | "ip"] }));
   const client = await getPool().connect();
   try {
     await client.query("begin");
-    for (const lockKey of LOGIN_BUCKETS.map((b) => `${b}:${keys[b]}`).sort()) {
+    for (const lockKey of plan.map((p) => `${p.bucket}:${p.key}`).sort()) {
       await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`spectravo-login:${lockKey}`]);
     }
     // Housekeeping: nothing older than an hour is ever looked at again (the window is 15 minutes).
     await client.query("delete from login_attempts where at < now() - interval '1 hour'");
 
     let wait = 0;
-    for (const b of LOGIN_BUCKETS) {
+    for (const { bucket: b, key } of plan) {
       const cap = LOGIN_LIMITS[b];
       const r = await client.query(
         `select greatest(0, ceil(extract(epoch from (at + interval '${WINDOW}' - now()))))::int as seconds
            from login_attempts
           where bucket = $1 and key_hash = $2 and at > now() - interval '${WINDOW}'
           order by at asc`,
-        [b, keys[b]],
+        [b, key],
       );
       // n rows in the window, cap allowed: room again when the (n - cap + 1)-th oldest has left the window.
       if (r.rowCount !== null && r.rowCount >= cap) wait = Math.max(wait, Number(r.rows[r.rowCount - cap].seconds));
@@ -142,12 +153,12 @@ export async function reserveLoginAttempt(email: string, address: string): Promi
       return { ok: false, retryAfterSeconds: Math.max(1, wait) };
     }
     const ids: string[] = [];
-    for (const b of LOGIN_BUCKETS) {
-      const ins = await client.query("insert into login_attempts (bucket, key_hash) values ($1, $2) returning id", [b, keys[b]]);
+    for (const { bucket: b, key } of plan) {
+      const ins = await client.query("insert into login_attempts (bucket, key_hash) values ($1, $2) returning id", [b, key]);
       ids.push(ins.rows[0].id as string);
     }
     await client.query("commit");
-    return { ok: true, ticket: { ids, email: normalizeEmail(email), address } };
+    return { ok: true, ticket: { ids, email: normalizeEmail(email), address, ...(known ? { knownKey: knownBucketKey(known) } : {}) } };
   } catch (err) {
     await client.query("rollback").catch(() => {});
     throw err;
@@ -156,15 +167,19 @@ export async function reserveLoginAttempt(email: string, address: string): Promi
   }
 }
 
-/** The password was right: this email's pair and account failures are forgotten, and the attempt gives its place in the ip bucket back. */
+/**
+ * The password was right: this email's pair and account failures are forgotten, and the attempt gives its place back (in the ip bucket, or in the
+ * known browser's own bucket, whose earlier failures are forgotten too).
+ */
 export async function clearAfterSuccess(ticket: Ticket): Promise<void> {
   const keys = bucketKeys(ticket.email, ticket.address);
   await getPool().query(
     `delete from login_attempts
       where (bucket = 'pair' and key_hash = $1)
          or (bucket = 'account' and key_hash = $2)
+         or (bucket = 'known' and key_hash = $4)
          or id = any($3::uuid[])`,
-    [keys.pair, keys.account, ticket.ids],
+    [keys.pair, keys.account, ticket.ids, ticket.knownKey ?? null],
   );
 }
 

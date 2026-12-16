@@ -34,11 +34,12 @@ describe("S-136 every way into a session goes through startSession / endSession 
     expect(setup).toContain("startSession(");
     expect(logout).toContain("endSession()");
   });
-  it("only src/lib/auth.ts writes to the sessions table or sets the session cookie", () => {
+  it("only src/lib/auth.ts writes to the sessions table or sets the session cookie (src/lib/two-factor.ts may only DELETE sessions: it ends the other ones when 2FA goes on or off)", () => {
     const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(`${d}/${n}`).isDirectory() ? walk(`${d}/${n}`) : [`${d}/${n}`]));
-    const offenders = walk("src")
-      .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.ts$/.test(f) && f !== "src/lib/auth.ts" && f !== "src/db/schema.ts")
-      .filter((f) => /insert into sessions|delete from sessions|SESSION_COOKIE,\s*\w+,\s*\{|\.set\(\s*["']spectravo_session/.test(readFileSync(f, "utf8")));
+    const src = walk("src").filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.ts$/.test(f) && f !== "src/db/schema.ts");
+    const offenders = src
+      .filter((f) => f !== "src/lib/auth.ts")
+      .filter((f) => /insert into sessions|update sessions|SESSION_COOKIE,\s*\w+,\s*\{|\.set\(\s*["']spectravo_session/.test(readFileSync(f, "utf8")) || (f !== "src/lib/two-factor.ts" && /delete from sessions/.test(readFileSync(f, "utf8"))));
     expect(offenders).toEqual([]);
   });
 });
@@ -60,7 +61,7 @@ describe("S-136 step 7: two-factor wiring", () => {
   it("switching 2FA on asks for the password again; switching it off asks for the password AND a code, in one counted attempt", () => {
     expect(part("confirmTwoFactorAction").split("export async function")[1]).toContain("confirmPassword(");
     const off = part("disableTwoFactorAction");
-    expect(off).toMatch(/confirmPassword\([^\n]*text\(form, "code"\)\)/);
+    expect(off).toMatch(/confirmPassword\([^\n]*text\(form, "code"\)[^\n]*\)/);
   });
   it("every 2FA action checks the session first", () => {
     for (const n of ["startTwoFactorAction", "cancelTwoFactorSetupAction", "confirmTwoFactorAction", "disableTwoFactorAction"]) {

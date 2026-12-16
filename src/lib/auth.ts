@@ -17,6 +17,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { cookies, headers } from "next/headers";
 import { getPool } from "@/lib/db";
 import { clearAfterSuccess, normalizeEmail, reserveLoginAttempt } from "@/lib/login-limit";
+import { KNOWN_COOKIE, KNOWN_LENGTH_MS, findKnownBrowser, newKnownToken, replaceKnownBrowser } from "@/lib/known-browser";
 import { verifySecondFactor } from "@/lib/two-factor";
 
 export const SESSION_COOKIE = "spectravo_session";
@@ -124,9 +125,11 @@ export type SignIn =
  * "bad" is the same answer for "no such email" and "wrong password". ("need_code" is only ever said after a CORRECT password: the one
  * thing it tells a stranger is that a password they already know is right.)
  */
-export async function signIn(email: string, password: string, address: string, code = ""): Promise<SignIn> {
+export async function signIn(email: string, password: string, address: string, code = "", knownCookie?: string): Promise<SignIn> {
   const typed = normalizeEmail(email);
-  const slot = await reserveLoginAttempt(typed, address);
+  // A valid known-browser cookie FOR THIS EMAIL moves the attempt out of the shared buckets into the browser's own small one (known-browser.ts).
+  const known = await findKnownBrowser(knownCookie, typed);
+  const slot = await reserveLoginAttempt(typed, address, known);
   if (!slot.ok) return { kind: "locked", retryAfterSeconds: slot.retryAfterSeconds };
   const who = await checkLogin(typed, password);
   if (!who) return { kind: "bad" };
@@ -148,8 +151,11 @@ export async function confirmPassword(
   password: string,
   address: string,
   code?: string,
+  knownCookie?: string,
 ): Promise<{ ok: true } | { ok: false; why: "locked" | "wrong_password" | "bad_code" }> {
-  const slot = await reserveLoginAttempt(email, address);
+  // The signed-in owner switching 2FA on/off must not be kept out by a stranger who filled the shared buckets: same known-browser rule as sign-in.
+  const known = await findKnownBrowser(knownCookie, normalizeEmail(email));
+  const slot = await reserveLoginAttempt(email, address, known);
   if (!slot.ok) return { ok: false, why: "locked" };
   const who = await checkLogin(normalizeEmail(email), password);
   if (!who) return { ok: false, why: "wrong_password" };
@@ -181,11 +187,15 @@ export async function startSession(userId: string, workspaceId: string): Promise
   const presented = jar.get(SESSION_COOKIE)?.value;
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_LENGTH_MS);
+  // The known-browser cookie (src/lib/known-browser.ts) is renewed with every sign-in: the presented one is retired, a new one is stored.
+  const knownToken = newKnownToken();
+  const knownExpires = new Date(Date.now() + KNOWN_LENGTH_MS);
   const client = await getPool().connect();
   try {
     await client.query("begin");
     await client.query("delete from sessions where expires_at < now() or token_hash = $1", [presented ? sha256(presented) : null]);
     await client.query("insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)", [workspaceId, userId, sha256(token), expiresAt]);
+    await replaceKnownBrowser(client, { userId, workspaceId }, jar.get(KNOWN_COOKIE)?.value, knownToken, knownExpires);
     await client.query("commit");
   } catch (err) {
     await client.query("rollback").catch(() => {});
@@ -194,13 +204,21 @@ export async function startSession(userId: string, workspaceId: string): Promise
     client.release();
   }
   const h = await headers();
+  const secure = cookieIsSecure(process.env, h.get("x-forwarded-proto")); // plain http://localhost must keep working for self-hosters
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true, // JavaScript on the page cannot read it (an XSS bug cannot steal the session)
     sameSite: "lax", // not sent on cross-site POSTs; Lax (not Strict) so a link to the app from an alert still arrives signed in
-    secure: cookieIsSecure(process.env, h.get("x-forwarded-proto")), // plain http://localhost must keep working for self-hosters
+    secure,
     path: "/",
     expires: expiresAt,
   });
+  // Same flags as the session cookie, on purpose; it outlives the session (90 days) and survives a plain log out.
+  jar.set(KNOWN_COOKIE, knownToken, { httpOnly: true, sameSite: "lax", secure, path: "/", expires: knownExpires });
+}
+
+/** The known-browser cookie this request carries (a raw value; src/lib/known-browser.ts decides whether it is valid for the typed email). */
+export async function presentedKnownCookie(): Promise<string | undefined> {
+  return (await cookies()).get(KNOWN_COOKIE)?.value;
 }
 
 export type CurrentUser = { userId: string; workspaceId: string; email: string };

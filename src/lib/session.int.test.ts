@@ -36,7 +36,9 @@ describe.skipIf(!url)("S-136 sessions: rotation on login, cookie flags, logout (
   let userId: string;
   const sha = (s: string) => createHash("sha256").update(s).digest("hex");
   const cookieNow = () => browser.jar.get(auth.SESSION_COOKIE);
-  const lastSet = () => browser.sets[browser.sets.length - 1];
+  /** The last time the SESSION cookie was set (the known-browser cookie is set right after it). */
+  const lastSet = () => browser.sets.filter((s) => s.name === "spectravo_session").at(-1)!;
+  const lastKnownSet = () => browser.sets.filter((s) => s.name === "spectravo_known").at(-1)!;
   const rowFor = async (token: string) => (await pool.query("select * from sessions where token_hash = $1", [sha(token)])).rows[0];
 
   beforeAll(async () => {
@@ -54,6 +56,7 @@ describe.skipIf(!url)("S-136 sessions: rotation on login, cookie flags, logout (
     browser.requestHeaders = {};
     delete process.env.APP_BASE_URL;
     await pool.query("delete from sessions where workspace_id = $1", [workspaceId]);
+    await pool.query("delete from known_browsers where workspace_id = $1", [workspaceId]);
   });
 
   afterAll(async () => {
@@ -181,6 +184,108 @@ describe.skipIf(!url)("S-136 sessions: rotation on login, cookie flags, logout (
     browser.jar.clear();
     await auth.endSession();
     expect(await rowFor(mine)).toBeDefined();
+  });
+
+  describe("S-139 the known-browser cookie (F1)", () => {
+    const knownRow = async (token: string) => (await pool.query("select * from known_browsers where token_hash = $1", [sha(token)])).rows[0];
+    const knownCount = async () => Number((await pool.query("select count(*) from known_browsers where user_id = $1", [userId])).rows[0].count);
+
+    it("every sign-in sets spectravo_known: 43 random characters, only its SHA-256 in the database, a different value from the session token", async () => {
+      await auth.startSession(userId, workspaceId);
+      const k = lastKnownSet();
+      expect(k.name).toBe("spectravo_known");
+      expect(k.value).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      expect(k.value).not.toBe(cookieNow());
+      const row = await knownRow(k.value);
+      expect(row.token_hash).toBe(sha(k.value));
+      expect(row.user_id).toBe(userId);
+      expect(JSON.stringify(row)).not.toContain(k.value);
+    });
+
+    it("flags like the session cookie: HttpOnly, SameSite=Lax, path /, 90 days; the row and the cookie agree on the end date", async () => {
+      await auth.startSession(userId, workspaceId);
+      const k = lastKnownSet();
+      expect(k.options.httpOnly).toBe(true);
+      expect(k.options.sameSite).toBe("lax");
+      expect(k.options.path).toBe("/");
+      const days = (k.options.expires!.getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(89.9);
+      expect(days).toBeLessThanOrEqual(90);
+      expect(Math.abs(new Date((await knownRow(k.value)).expires_at).getTime() - k.options.expires!.getTime())).toBeLessThan(2000);
+    });
+
+    it("Secure follows the SAME rule as the session cookie: off on plain http, on when the proxy says https, on when APP_BASE_URL is https", async () => {
+      const both = () => [lastSet().options.secure, lastKnownSet().options.secure];
+      await auth.startSession(userId, workspaceId);
+      expect(both()).toEqual([false, false]);
+      browser.requestHeaders["x-forwarded-proto"] = "https";
+      await auth.startSession(userId, workspaceId);
+      expect(both()).toEqual([true, true]);
+      browser.requestHeaders["x-forwarded-proto"] = "http";
+      process.env.APP_BASE_URL = "https://spectravo.example.test";
+      await auth.startSession(userId, workspaceId);
+      expect(both()).toEqual([true, true]);
+    });
+
+    it("ROTATION: signing in again swaps the cookie the browser held for a new one; the old value is no longer a known browser", async () => {
+      await auth.startSession(userId, workspaceId);
+      const first = lastKnownSet().value;
+      await auth.startSession(userId, workspaceId);
+      const second = lastKnownSet().value;
+      expect(second).not.toBe(first);
+      expect(await knownRow(first)).toBeUndefined();
+      expect(await knownRow(second)).toBeDefined();
+      expect(await knownCount()).toBe(1);
+    });
+
+    it("another browser's known cookie is left alone by this browser's sign-in", async () => {
+      await auth.startSession(userId, workspaceId);
+      const phone = lastKnownSet().value;
+      browser.jar.clear();
+      await auth.startSession(userId, workspaceId); // a laptop with no cookies
+      expect(await knownRow(phone)).toBeDefined();
+      expect(await knownCount()).toBe(2);
+    });
+
+    it("an ordinary log out keeps the known-browser cookie (the browser is still the owner's), a log out everywhere does not (see security-actions tests)", async () => {
+      await auth.startSession(userId, workspaceId);
+      const k = lastKnownSet().value;
+      await auth.endSession();
+      expect(browser.deletes).not.toContain("spectravo_known");
+      expect(await knownRow(k)).toBeDefined();
+    });
+
+    it("expired rows are swept at the next sign-in", async () => {
+      await auth.startSession(userId, workspaceId);
+      const old = lastKnownSet().value;
+      await pool.query("update known_browsers set expires_at = now() - interval '1 minute' where token_hash = $1", [sha(old)]);
+      browser.jar.clear();
+      await auth.startSession(userId, workspaceId);
+      expect(await knownRow(old)).toBeUndefined();
+    });
+
+    it("a changed password hash deletes every known-browser row of that person (database trigger, so a hand-made reset counts too); an unchanged hash does not", async () => {
+      await auth.startSession(userId, workspaceId);
+      browser.jar.clear();
+      await auth.startSession(userId, workspaceId);
+      expect(await knownCount()).toBe(2);
+      await pool.query("update users set password_hash = password_hash where id = $1", [userId]);
+      expect(await knownCount()).toBe(2);
+      await pool.query("update users set display_name = 'x' where id = $1", [userId]);
+      expect(await knownCount()).toBe(2);
+      await pool.query("update users set password_hash = $2 where id = $1", [userId, await auth.hashPassword("another-password-1")]);
+      expect(await knownCount()).toBe(0);
+    });
+
+    it("another person's rows survive this person's password change", async () => {
+      const otherUser = (await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [workspaceId, `sess2-${randomUUID()}@example.test`])).rows[0].id as string;
+      await auth.startSession(userId, workspaceId);
+      browser.jar.clear();
+      await auth.startSession(otherUser, workspaceId);
+      await pool.query("update users set password_hash = $2 where id = $1", [userId, await auth.hashPassword("another-password-2")]);
+      expect(await knownCount()).toBe(0);
+      expect(Number((await pool.query("select count(*) from known_browsers where user_id = $1", [otherUser])).rows[0].count)).toBe(1);
+    });
   });
 
   it("no session, a made-up token, or a token of another workspace's user: not signed in", async () => {

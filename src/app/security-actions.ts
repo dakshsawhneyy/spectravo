@@ -5,7 +5,7 @@
 // or switch the protection off); a wrong password here is counted in the same buckets as a wrong password at sign-in. Answers are fixed
 // sentences (src/lib/security-panel.ts).
 import { headers } from "next/headers";
-import { confirmPassword, currentSessionHash, getCurrentUser } from "@/lib/auth";
+import { confirmPassword, currentSessionHash, getCurrentUser, presentedKnownCookie } from "@/lib/auth";
 import { clientAddress } from "@/lib/login-limit";
 import { PANEL_MESSAGES, type PanelState } from "@/lib/security-panel";
 import { beginSetup, cancelSetup, confirmSetup, pendingSetup, turnOff, twoFactorState, unusedRecoveryCodes } from "@/lib/two-factor";
@@ -44,7 +44,7 @@ export async function confirmTwoFactorAction(_prev: PanelState, form: FormData):
   const pending = await pendingSetup(s.who);
   if (!pending) return say(await twoFactorState(s.who.userId, s.who.workspaceId), "not_pending");
   const keep = { secret: pending.secret, uri: pending.uri };
-  const pw = await confirmPassword(s.who.email, text(form, "password"), s.address);
+  const pw = await confirmPassword(s.who.email, text(form, "password"), s.address, undefined, await presentedKnownCookie());
   if (!pw.ok) return say("pending", pw.why === "locked" ? "locked" : "wrong_password", keep);
   const r = await confirmSetup(s.who, text(form, "code"), await currentSessionHash());
   if (!r.ok) return say(r.reason === "no_pending" ? "off" : "pending", r.reason === "no_pending" ? "not_pending" : "bad_code", r.reason === "no_pending" ? {} : keep);
@@ -59,7 +59,7 @@ export async function disableTwoFactorAction(_prev: PanelState, form: FormData):
   const state = await twoFactorState(s.who.userId, s.who.workspaceId);
   if (state !== "on") return say(state, "not_pending");
   const unused = await unusedRecoveryCodes(s.who.userId, s.who.workspaceId);
-  const pw = await confirmPassword(s.who.email, text(form, "password"), s.address, text(form, "code"));
+  const pw = await confirmPassword(s.who.email, text(form, "password"), s.address, text(form, "code"), await presentedKnownCookie());
   if (!pw.ok) return say("on", pw.why === "locked" ? "locked" : pw.why === "bad_code" ? "bad_code" : "wrong_password", { unused });
   await turnOff(s.who, await currentSessionHash());
   return { state: "off", message: PANEL_MESSAGES.turned_off, ok: true };

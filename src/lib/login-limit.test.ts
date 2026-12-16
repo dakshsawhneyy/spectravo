@@ -6,7 +6,7 @@ const headers = (xff?: string) => ({ get: (n: string) => (n.toLowerCase() === "x
 
 describe("S-136 login limits: the numbers", () => {
   it("are the documented ones (docs/security.md quotes these)", () => {
-    expect(LOGIN_LIMITS).toEqual({ windowMinutes: 15, pair: 5, account: 20, ip: 30 });
+    expect(LOGIN_LIMITS).toEqual({ windowMinutes: 15, pair: 5, account: 20, ip: 30, known: 10 });
   });
   it("the narrow bucket is the smallest and the global ones are larger (so an attacker cannot lock the owner's own address with a few guesses)", () => {
     expect(LOGIN_LIMITS.pair).toBeLessThan(LOGIN_LIMITS.account);

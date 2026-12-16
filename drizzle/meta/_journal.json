@@ -43,6 +43,13 @@
       "when": 1797403097611,
       "tag": "0006_s136_totp",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797434402012,
+      "tag": "0007_s139_known_browsers",
+      "breakpoints": true
     }
   ]
 }

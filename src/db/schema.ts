@@ -197,14 +197,43 @@ export const loginAttempts = pgTable(
   "login_attempts",
   {
     id: id(),
-    // "pair" = this email from this address, "account" = this email from anywhere, "ip" = this address for any email.
+    // "pair" = this email from this address, "account" = this email from anywhere, "ip" = this address for any email,
+    // "known" = a browser that holds a valid known-browser cookie (src/lib/known-browser.ts; keyed by the hash of its cookie).
     bucket: text("bucket").notNull(),
     keyHash: text("key_hash").notNull(),
     at: timestamptz("at").notNull().defaultNow(),
   },
   (t) => [
     index("login_attempts_bucket_key_at_idx").on(t.bucket, t.keyHash, t.at),
-    check("login_attempts_bucket_known", oneOf(t.bucket, ["pair", "account", "ip"])),
+    check("login_attempts_bucket_known", oneOf(t.bucket, ["pair", "account", "ip", "known"])),
+  ],
+);
+
+// ---- known browsers (S-139, answer to S-137 F1) -----------------------------
+
+// After a successful sign-in the browser gets a second random cookie ("spectravo_known"). Only its SHA-256 is stored here, like the session
+// token. A sign-in attempt that carries a valid one for the typed email is counted in its OWN small bucket and is not refused by the
+// shared account/ip buckets, so a stranger who fills those cannot keep the owner's own browser out. It is NOT a login: it grants nothing
+// by itself (the password, and the 2FA code when on, are still checked). Rows end with "sign out everywhere" and with a password change
+// (a trigger, migration 0007), and expire after 90 days.
+export const knownBrowsers = pgTable(
+  "known_browsers",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "known_browsers_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
   ],
 );
 
