@@ -47,6 +47,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "src/lib/alerts.ts": { count: 1, why: "a fixed phrase naming WHICH setting is wrong, never its value (the comment on the line says so)" },
   "src/lib/db.ts": { count: 1, why: "err.message of an idle pool connection" },
   "src/lib/drafts.ts": { count: 1, why: "err.message of a database client" },
+  "src/lib/login-limit.ts": { count: 1, why: "one fixed sentence, once per process, naming the configured TRUSTED_PROXY_HOPS number (no header value, no address) when a request carries fewer X-Forwarded-For entries than that" },
   "src/lib/move-to-scheduled.ts": { count: 1, why: "err.message of a database client" },
   "src/lib/queue.ts": { count: 1, why: "err.message of pg-boss" },
   "src/lib/text-mode.ts": { count: 1, why: "err.message of a database client" },

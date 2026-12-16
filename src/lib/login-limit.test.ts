@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { LOGIN_LIMITS, bucketKeys, clientAddress, normalizeEmail, trustedProxyHops, waitMinutes } from "./login-limit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LOGIN_LIMITS, bucketKeys, clientAddress, normalizeEmail, resetProxyWarning, trustedProxyHops, waitMinutes } from "./login-limit";
 import { lockedMessage } from "./login-messages";
 
 const headers = (xff?: string) => ({ get: (n: string) => (n.toLowerCase() === "x-forwarded-for" ? (xff ?? null) : null) });
@@ -87,5 +87,48 @@ describe("S-136 the words on screen", () => {
   it("the lockout sentence does not say which rule fired or whether the email exists", () => {
     const m = lockedMessage("5").toLowerCase();
     for (const word of ["no such", "unknown", "does not exist", "not found", "account is", "your ip", "address"]) expect(m).not.toContain(word);
+  });
+});
+
+// S-137 F5: with TRUSTED_PROXY_HOPS=1 and the app port also reachable directly (or a proxy that does not add X-Forwarded-For), requests arrive
+// with fewer entries than declared and share the address "unknown": the per-address limits quietly stop working. The app says so, once.
+describe("S-137 F5: one warning when requests carry fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    resetProxyWarning();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    resetProxyWarning();
+  });
+
+  it("warns ONCE, however many such requests come (a flood must not flood the log)", () => {
+    for (let i = 0; i < 5; i++) expect(clientAddress(headers(), 1)).toBe("unknown");
+    expect(clientAddress(headers("198.51.100.7"), 2)).toBe("unknown");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("the sentence names the setting and the declared number and contains no header value and no address", () => {
+    clientAddress(headers("198.51.100.7, not-an-address-xyz"), 3);
+    const text = String(warn.mock.calls[0][0]);
+    expect(text).toContain("TRUSTED_PROXY_HOPS is 3");
+    expect(text).toContain("X-Forwarded-For");
+    expect(text).not.toContain("198.51.100.7");
+    expect(text).not.toContain("not-an-address-xyz");
+  });
+
+  it("is silent when nothing is wrong: no proxy declared (spoofed headers are simply ignored), or enough entries", () => {
+    clientAddress(headers(), 0);
+    clientAddress(headers("198.51.100.7"), 0);
+    clientAddress(headers("198.51.100.7"), 1);
+    clientAddress(headers("6.6.6.6, 198.51.100.7"), 1);
+    clientAddress(headers("6.6.6.6, 198.51.100.7"), 2);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("garbage in a PRESENT entry is not 'too few entries': no warning (it is the proxy's value, not a missing one)", () => {
+    expect(clientAddress(headers("not-an-address"), 1)).toBe("unknown");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

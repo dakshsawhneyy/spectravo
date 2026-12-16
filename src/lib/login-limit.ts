@@ -99,6 +99,20 @@ function normalizeAddress(raw: string): string | null {
     .join(":")}::/64`;
 }
 
+/** The first time a request arrives with fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS says there should be, say so once (S-137 F5). */
+let warnedFewEntries = false;
+export function resetProxyWarning(): void {
+  warnedFewEntries = false;
+}
+function warnOnceFewEntries(hops: number): void {
+  if (warnedFewEntries) return;
+  warnedFewEntries = true;
+  // A fixed sentence and the configured number: never a header value, never an address.
+  console.warn(
+    `login-limit: TRUSTED_PROXY_HOPS is ${hops} but a visitor arrived with fewer X-Forwarded-For entries than that. Such visitors share the address "unknown", so the per-address limits do not work for them. Check that the reverse proxy adds X-Forwarded-For and that the app is not reachable except through it.`,
+  );
+}
+
 /**
  * Which address a request counts against.
  *
@@ -114,7 +128,10 @@ export function clientAddress(h: { get(name: string): string | null }, hops: num
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  if (entries.length < hops) return "unknown";
+  if (entries.length < hops) {
+    warnOnceFewEntries(hops);
+    return "unknown";
+  }
   return normalizeAddress(entries[entries.length - hops]) ?? "unknown";
 }
 
