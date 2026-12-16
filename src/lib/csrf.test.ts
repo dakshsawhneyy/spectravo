@@ -156,6 +156,14 @@ describe("S-137 F2: the Origin's scheme must be the app's scheme", () => {
     const ok = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
     expect(ok.status).not.toBe(403);
   });
+
+  it("through the proxy: the scheme the request ITSELF arrived with counts (an https request with an http Origin is refused, with an https Origin it passes)", () => {
+    const wrong = proxy(new NextRequest("https://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
+    expect(wrong.status).toBe(403);
+    expect(wrong.headers.get("x-spectravo-refused")).toBe("origin_scheme");
+    const right = proxy(new NextRequest("https://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
+    expect(right.status).not.toBe(403);
+  });
 });
 
 // S-137 F4 / K3: the proxy's matcher could skip /security (`(?!_next/static|_next/image|security)`) and no test failed. A Server Action can be
