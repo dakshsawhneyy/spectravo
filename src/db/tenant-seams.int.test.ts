@@ -98,6 +98,20 @@ describe.skipIf(!url)("61 tenant isolation (seam level)", () => {
     await pool.query("insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key) values ($1, $2, 'connection_expired', 'discord', $3)", [a, connA, `k-${randomUUID()}`]);
   });
 
+  it("a state hash can exist only once (oauth_states_state_hash_unique): the same hash twice is refused", async () => {
+    const a = await workspace();
+    const ua = await user(a);
+    const hash = randomBytes(32).toString("hex");
+    const ins = () =>
+      pool.query(
+        `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at)
+         values ($1, $2, 'x', $3, 'http://127.0.0.1:3000/api/oauth/x/callback', 'connect', now() + interval '10 minutes')`,
+        [a, ua, hash],
+      );
+    await ins();
+    await expect(ins()).rejects.toMatchObject({ code: "23505", constraint: "oauth_states_state_hash_unique" });
+  });
+
   it("an alert is about a post OR an account, never both and never neither (alerts_one_subject)", async () => {
     const a = await workspace();
     const ua = await user(a);
