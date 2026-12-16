@@ -36,10 +36,12 @@ export async function setupAction(form: FormData) {
 
 export async function loginAction(form: FormData) {
   const address = clientAddress(await headers());
-  const r = await signIn(text(form, "email"), text(form, "password"), address);
+  const r = await signIn(text(form, "email"), text(form, "password"), address, text(form, "code"));
   // One sentence for every refusal, whatever the cause: no such email and a wrong password look the same. A lockout says how long to wait.
   if (r.kind === "locked") redirect(`/?e=locked&w=${waitMinutes(r.retryAfterSeconds)}`);
   if (r.kind === "bad") redirect("/?e=bad_login");
+  if (r.kind === "need_code") redirect("/?e=need_code"); // said only after a CORRECT password, and only for an account that turned 2FA on
+  if (r.kind === "bad_code") redirect("/?e=bad_code");
   await startSession(r.userId, r.workspaceId);
   redirect("/");
 }

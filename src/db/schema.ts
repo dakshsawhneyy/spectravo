@@ -29,6 +29,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { PLATFORM_IDS } from "../platforms/rules/common";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -112,6 +113,15 @@ export const users = pgTable(
     // scrypt hash ("scrypt$N$r$p$salt$hash", see src/lib/auth.ts). Never the password.
     // Nullable only so adding the column cannot fail on a database that already has rows.
     passwordHash: text("password_hash"),
+    // Optional 2FA (S-136 step 7, src/lib/two-factor.ts). All four are NULL while 2FA was never set up.
+    //   totp_secret_enc  the authenticator secret, AES-256-GCM, bound to THIS row and column (AAD "user:<id>:totp_secret"), like the tokens
+    //   totp_key_version which ENCRYPTION_KEY produced it
+    //   totp_enabled_at  NULL while setup is half done (secret saved, first code not yet confirmed): login does not ask for a code yet
+    //   totp_last_step   the 30-second step of the last code accepted: a code is good once (replay protection)
+    totpSecretEnc: text("totp_secret_enc"),
+    totpKeyVersion: integer("totp_key_version"),
+    totpEnabledAt: timestamptz("totp_enabled_at"),
+    totpLastStep: bigint("totp_last_step", { mode: "number" }),
     displayName: text("display_name"),
     // IANA timezone name. Used to show and schedule times in the user's own clock.
     timezone: text("timezone").notNull().default("UTC"),
@@ -144,6 +154,32 @@ export const sessions = pgTable(
   (t) => [
     foreignKey({
       name: "sessions_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+// ---- 2FA recovery codes (S-136 step 7) --------------------------------------
+
+// Ten one-time codes shown once when 2FA is switched on. Only the SHA-256 of each is stored (the codes carry 80 random bits, so a
+// stolen table cannot be searched). used_at is set in the same statement that accepts a code, so a code works once.
+export const recoveryCodes = pgTable(
+  "recovery_codes",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamptz("used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("recovery_codes_user_hash_unique").on(t.userId, t.codeHash),
+    foreignKey({
+      name: "recovery_codes_user_fk",
       columns: [t.workspaceId, t.userId],
       foreignColumns: [users.workspaceId, users.id],
     }).onDelete("cascade"),

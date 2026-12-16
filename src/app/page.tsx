@@ -28,6 +28,8 @@ const MESSAGES: Record<string, string> = {
   weak_password: "Use a password of at least 10 characters.",
   already_set_up: "This Spectravo already has an account. Sign in instead.",
   bad_login: "That email and password do not match.",
+  need_code: "Your password is right. This account also needs the 6-digit code from your authenticator app (or a recovery code): type it in the last box and sign in again.",
+  bad_code: "That code did not work. Type the newest 6-digit code from your authenticator app, or one of your recovery codes.",
   no_connection: "Connect Bluesky first.",
   not_discardable: "That post was scheduled or sent at some point, so it cannot be discarded. Cancel it instead.",
   ...SCHEDULE_MESSAGES,
@@ -87,6 +89,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           <form action={loginAction} className="flex flex-col gap-3">
             <input name="email" aria-label="Email" type="email" required placeholder="Email" autoComplete="username" className={field} />
             <input name="password" aria-label="Password" type="password" required placeholder="Password" autoComplete="current-password" className={field} />
+            <input name="code" aria-label="2FA code (only if you turned two-factor sign-in on)" inputMode="text" placeholder="2FA code (only if you turned it on)" autoComplete="one-time-code" className={field} />
             <Button type="submit">Sign in</Button>
           </form>
         )}

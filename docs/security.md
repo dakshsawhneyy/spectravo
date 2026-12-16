@@ -86,6 +86,10 @@ Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), s
 | `compose-actions.ts#recordSuggestionAction` | Server Action | suggestion log | yes | covered: proxy + Next Origin check |
 | `compose-actions.ts#recordCopyAction` | Server Action | "copied" log | yes | covered: proxy + Next Origin check |
 | `compose-actions.ts#resolveSuggestionAction` | Server Action | suggestion status | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#startTwoFactorAction` | Server Action | saves a pending 2FA secret (encrypted) | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#cancelTwoFactorSetupAction` | Server Action | drops a pending 2FA secret | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#confirmTwoFactorAction` | Server Action | switches 2FA on (needs the password) | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#disableTwoFactorAction` | Server Action | switches 2FA off (needs password and a code) | yes | covered: proxy + Next Origin check |
 | `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
 | `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
 | `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
@@ -174,3 +178,39 @@ docker rm osv-scan
 * **Found and fixed:** the platform's own error text (up to 200 characters, quoted so the person sees *why* a post was refused) was stored unscrubbed in
   `publish_attempts.error_message`. A platform answer that echoes a token we sent would have put the token in the database, on the post page and in alerts.
   It is now scrubbed of token, Bearer and webhook shapes first (the same scrub the alerts use).
+
+## Two-factor sign-in (optional, off by default)
+
+Open **Security** in the top bar (`/security`) and switch it on. Nothing changes for you until you do.
+
+1. **Turn on:** the page shows a setup key (this is the only time it is shown in plain text). Add it to an authenticator app (1Password, Authy,
+   Google Authenticator, ...) with "enter a setup key". There is no QR code (that would need an extra library); the page also has an `otpauth://` link
+   that opens apps on the same device.
+2. **Confirm:** type your password and the 6-digit code the app shows. Only then is 2FA on, and you are shown **10 recovery codes, once**. Save them.
+3. **Signing in** then needs the password **and** the code (the sign-in form has an optional "2FA code" box; if you leave it empty for an account with
+   2FA you are told so, after the password was right). A **recovery code** works instead of the code, once each.
+4. **Turn off:** password and a code (or a recovery code) on the same page.
+
+What is built, and what protects it:
+
+* RFC 6238 (HMAC-SHA1, 6 digits, 30 seconds) written with `node:crypto`, no new dependency; tested against the RFC 4226 and RFC 6238 published vectors.
+  A code from the step before or after is accepted (a clock a little off). **A code works once** (the step of the last accepted code is remembered, and
+  two sign-ins with the same code at the same moment cannot both win).
+* The secret is **AES-256-GCM encrypted, bound to its own row and column** (`user:<id>:totp_secret`), the same rule as the platform tokens; moved to another
+  user or column it does not decrypt, and then sign-in refuses (it does not let anyone in). It is never logged and never shown again after setup.
+* Recovery codes carry 80 random bits; only their SHA-256 is stored; each is used up by the statement that accepts it.
+* Wrong codes are counted in the **same three buckets as wrong passwords** (also at the "turn off" form), so codes cannot be guessed for free.
+* Switching 2FA on or off needs the password again, so a stolen browser session alone cannot lock you out with its own authenticator or switch it off.
+* "Your password is right, this account also needs a code" is said only after a **correct** password; an email that does not exist still gets the
+  ordinary "do not match".
+
+**Lost phone and lost recovery codes:** the sign-in cannot be completed from the browser. On the box, switch it off for your account (this forgets the
+secret and the codes; you can set it up again afterwards):
+
+```sh
+docker compose exec postgres psql -U spectravo -d spectravo -c "update users set totp_secret_enc = null, totp_key_version = null, totp_enabled_at = null, totp_last_step = null where email = 'you@example.com'"
+docker compose exec postgres psql -U spectravo -d spectravo -c "delete from recovery_codes where user_id in (select id from users where email = 'you@example.com')"
+```
+
+Not built: a QR code, "remember this device", WebAuthn/passkeys, and 2FA that is on by default for a hosted plan (the checklist says "ideally on by default
+for the hosted plan"; hosted mode is out of scope here).

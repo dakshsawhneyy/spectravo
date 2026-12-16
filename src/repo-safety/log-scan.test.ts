@@ -50,6 +50,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "src/lib/move-to-scheduled.ts": { count: 1, why: "err.message of a database client" },
   "src/lib/queue.ts": { count: 1, why: "err.message of pg-boss" },
   "src/lib/text-mode.ts": { count: 1, why: "err.message of a database client" },
+  "src/lib/two-factor.ts": { count: 1, why: "a fixed phrase when the saved authenticator key cannot be decrypted (no value in it)" },
   "src/worker/index.ts": { count: 6, why: "fixed phrases, job names, err.message; the start failure prints the error object (driver errors carry no credentials: checked below)" },
   "src/worker/jobs/hello.ts": { count: 1, why: "a job id" },
   "src/worker/jobs/publish.ts": { count: 3, why: "variant ids, attempt number, the outcome word, err.message (provider errors are fixed sentences, tested in the integration half)" },

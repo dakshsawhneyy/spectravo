@@ -53,8 +53,8 @@ describe("S-136 CSRF route inventory", () => {
   const found = scan();
   const rows = table();
 
-  it("finds the entry points (the scan itself works: 15 Server Actions, 3 route handlers today)", () => {
-    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(15);
+  it("finds the entry points (the scan itself works: 19 Server Actions, 3 route handlers today)", () => {
+    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(19);
     expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(3);
   });
 

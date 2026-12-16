@@ -17,6 +17,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { cookies, headers } from "next/headers";
 import { getPool } from "@/lib/db";
 import { clearAfterSuccess, normalizeEmail, reserveLoginAttempt } from "@/lib/login-limit";
+import { verifySecondFactor } from "@/lib/two-factor";
 
 export const SESSION_COOKIE = "spectravo_session";
 const SESSION_DAYS = 30;
@@ -95,36 +96,66 @@ export async function createFirstUser(
 export async function checkLogin(
   email: string,
   password: string,
-): Promise<{ userId: string; workspaceId: string } | null> {
+): Promise<{ userId: string; workspaceId: string; twoFactor: boolean } | null> {
   const r = await getPool().query(
-    "select id, workspace_id, password_hash from users where email = $1",
+    "select id, workspace_id, password_hash, (totp_secret_enc is not null and totp_enabled_at is not null) as two_factor from users where email = $1",
     [email],
   );
-  const row = r.rows[0] as { id: string; workspace_id: string; password_hash: string | null } | undefined;
+  const row = r.rows[0] as { id: string; workspace_id: string; password_hash: string | null; two_factor: boolean } | undefined;
   const ok = await verifyPassword(password, row?.password_hash ?? null);
-  return row && ok ? { userId: row.id, workspaceId: row.workspace_id } : null;
+  return row && ok ? { userId: row.id, workspaceId: row.workspace_id, twoFactor: row.two_factor } : null;
 }
 
 export type SignIn =
   | { kind: "ok"; userId: string; workspaceId: string }
   | { kind: "bad" }
+  | { kind: "need_code" }
+  | { kind: "bad_code" }
   | { kind: "locked"; retryAfterSeconds: number };
 
 /**
  * The rate-limited sign-in (S-136; the rules are in src/lib/login-limit.ts). Order matters:
  *   1. ask for an attempt: a full bucket refuses BEFORE the password is looked at (a lockout is never a password oracle);
  *   2. check the password (checkLogin does the same scrypt work whether or not the email exists);
- *   3. only a correct password clears the failure counts.
- * "bad" is the same answer for "no such email" and "wrong password".
+ *   3. if the person turned 2FA on: the password alone is not enough. No code typed -> "need_code"; a wrong or used code -> "bad_code".
+ *      Both leave the attempt counted as a failure (a guessed password must not be able to try codes for free), so code guessing is
+ *      limited by the same three buckets as password guessing;
+ *   4. only a complete sign-in clears the failure counts.
+ * "bad" is the same answer for "no such email" and "wrong password". ("need_code" is only ever said after a CORRECT password: the one
+ * thing it tells a stranger is that a password they already know is right.)
  */
-export async function signIn(email: string, password: string, address: string): Promise<SignIn> {
+export async function signIn(email: string, password: string, address: string, code = ""): Promise<SignIn> {
   const typed = normalizeEmail(email);
   const slot = await reserveLoginAttempt(typed, address);
   if (!slot.ok) return { kind: "locked", retryAfterSeconds: slot.retryAfterSeconds };
   const who = await checkLogin(typed, password);
   if (!who) return { kind: "bad" };
+  if (who.twoFactor) {
+    if (code.trim() === "") return { kind: "need_code" };
+    if (!(await verifySecondFactor(who.userId, who.workspaceId, code))) return { kind: "bad_code" };
+  }
   await clearAfterSuccess(slot.ticket);
-  return { kind: "ok", ...who };
+  return { kind: "ok", userId: who.userId, workspaceId: who.workspaceId };
+}
+
+/**
+ * "Type your password again" for the settings that guard the account (switching 2FA on or off). Counted in the same buckets as a sign-in,
+ * so a hijacked session cannot guess the password here for free. With `code` (switching 2FA OFF) the code is checked in the same
+ * attempt and the failure counts are cleared only when both are right, so codes cannot be guessed for free either.
+ */
+export async function confirmPassword(
+  email: string,
+  password: string,
+  address: string,
+  code?: string,
+): Promise<{ ok: true } | { ok: false; why: "locked" | "wrong_password" | "bad_code" }> {
+  const slot = await reserveLoginAttempt(email, address);
+  if (!slot.ok) return { ok: false, why: "locked" };
+  const who = await checkLogin(normalizeEmail(email), password);
+  if (!who) return { ok: false, why: "wrong_password" };
+  if (code !== undefined && !(await verifySecondFactor(who.userId, who.workspaceId, code))) return { ok: false, why: "bad_code" };
+  await clearAfterSuccess(slot.ticket);
+  return { ok: true };
 }
 
 // ---- sessions ------------------------------------------------------------------------------

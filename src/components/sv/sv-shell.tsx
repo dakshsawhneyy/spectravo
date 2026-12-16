@@ -13,7 +13,7 @@ export function SvShell({
   children,
   footnote,
 }: {
-  active: "write" | "posts" | null;
+  active: "write" | "posts" | "security" | null;
   user: { name: string; initials: string };
   children: React.ReactNode;
   footnote?: React.ReactNode;
@@ -31,6 +31,7 @@ export function SvShell({
           <nav className="nav" aria-label="Main">
             <Link href="/compose" aria-current={active === "write" ? "page" : undefined}>Write</Link>
             <Link href="/" aria-current={active === "posts" ? "page" : undefined}>Posts</Link>
+            <Link href="/security" aria-current={active === "security" ? "page" : undefined}>Security</Link>
           </nav>
           <span className="sp" />
           <ThemeToggle />
