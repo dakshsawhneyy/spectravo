@@ -111,8 +111,10 @@ describe.skipIf(!url)("migration 0003 on a database that already has data", () =
     expect((await pool.query("update post_variants set status = 'cancelled', retry_at = null where id = $1 and status = 'scheduled' returning id", [vScheduled])).rowCount).toBe(1);
     expect((await pool.query("delete from posts where id = $1", [pCancelled])).rowCount).toBe(1);
 
-    // and running the migration again is a no-op
+    // and running the migration again is a no-op (every migration in the journal is recorded once; the journal is read, not counted by hand,
+    // so adding a migration does not break this test)
+    const journalNow = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: unknown[] };
     await migrate(drizzle(pool), { migrationsFolder: "drizzle" });
-    expect((await pool.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(4);
+    expect((await pool.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(journalNow.entries.length);
   }, 120_000);
 });

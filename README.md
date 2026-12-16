@@ -4,7 +4,7 @@
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
 > worker with retries and alerts. The composer (one idea, a version per platform), X and LinkedIn are next.
-> Failed sign-ins are rate limited (see [docs/security.md](docs/security.md)); Optional two-factor sign-in is built (off by default); a password reset is not, so keep it on your own machine.
+> Failed sign-ins are rate limited (see [docs/security.md](docs/security.md)); optional two-factor sign-in is built (off by default); a password reset is not, so keep it on your own machine.
 
 ## Run it
 
