@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { assertNoSecrets, captureOutput } from "@/test-support/no-secrets";
 import { base32Decode, hashRecoveryCode, normalizeRecoveryCode, totp } from "@/lib/totp";
@@ -36,7 +36,7 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
   async function enable(who: { userId: string; workspaceId: string; email: string }) {
     const began = await tf.beginSetup(who);
     if (!began.ok) throw new Error("begin refused");
-    const done = await tf.confirmSetup(who, totp(began.secret, now()));
+    const done = await tf.confirmSetup(who, totp(began.secret, now()), null);
     if (!done.ok) throw new Error("confirm refused");
     return { secret: began.secret, recoveryCodes: done.recoveryCodes };
   }
@@ -78,7 +78,7 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     expect((await auth.signIn(who.email, password, addr())).kind).toBe("ok");
     const shown = await tf.pendingSetup(who);
     expect(shown?.secret).toBe(began.ok ? began.secret : "");
-    await tf.turnOff(who);
+    await tf.cancelSetup(who);
     expect(await tf.twoFactorState(who.userId, workspaceId)).toBe("off");
     expect(await tf.pendingSetup(who)).toBeNull();
   });
@@ -89,17 +89,17 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     const b = await tf.beginSetup(who);
     if (!a.ok || !b.ok) throw new Error("begin refused");
     expect(a.secret).not.toBe(b.secret);
-    expect((await tf.confirmSetup(who, totp(a.secret, now()))).ok).toBe(false);
-    expect((await tf.confirmSetup(who, totp(b.secret, now()))).ok).toBe(true);
+    expect((await tf.confirmSetup(who, totp(a.secret, now()), null)).ok).toBe(false);
+    expect((await tf.confirmSetup(who, totp(b.secret, now()), null)).ok).toBe(true);
   });
 
   it("confirming needs a RIGHT code: a wrong one leaves it pending; the right one switches it on and returns 10 recovery codes once", async () => {
     const who = await newUser();
     const began = await tf.beginSetup(who);
     if (!began.ok) throw new Error("begin refused");
-    expect(await tf.confirmSetup(who, notThisCode(began.secret))).toEqual({ ok: false, reason: "bad_code" });
+    expect(await tf.confirmSetup(who, notThisCode(began.secret), null)).toEqual({ ok: false, reason: "bad_code" });
     expect(await tf.twoFactorState(who.userId, workspaceId)).toBe("pending");
-    const done = await tf.confirmSetup(who, totp(began.secret, now()));
+    const done = await tf.confirmSetup(who, totp(began.secret, now()), null);
     expect(done.ok).toBe(true);
     if (!done.ok) return;
     expect(done.recoveryCodes).toHaveLength(10);
@@ -107,7 +107,7 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     expect(await tf.twoFactorState(who.userId, workspaceId)).toBe("on");
     expect(await tf.unusedRecoveryCodes(who.userId, workspaceId)).toBe(10);
     // confirming a second time is refused (nothing pending), and the secret cannot be fetched again
-    expect(await tf.confirmSetup(who, totp(began.secret, now()))).toEqual({ ok: false, reason: "no_pending" });
+    expect(await tf.confirmSetup(who, totp(began.secret, now()), null)).toEqual({ ok: false, reason: "no_pending" });
     expect(await tf.pendingSetup(who)).toBeNull();
   });
 
@@ -125,7 +125,7 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     const began = await tf.beginSetup(who);
     if (!began.ok) throw new Error("begin refused");
     const confirmCode = totp(began.secret, now());
-    await tf.confirmSetup(who, confirmCode);
+    await tf.confirmSetup(who, confirmCode, null);
     expect((await auth.signIn(who.email, password, addr(), confirmCode)).kind).toBe("bad_code"); // the confirm code, replayed
     const next = totp(began.secret, now() + 30);
     expect((await auth.signIn(who.email, password, addr(), next)).kind).toBe("ok");
@@ -233,7 +233,7 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     expect(await auth.confirmPassword(who.email, "nope", a, totp(secret, now() + 30))).toEqual({ ok: false, why: "wrong_password" });
     expect(await auth.confirmPassword(who.email, password, a, "123456")).toEqual({ ok: false, why: "bad_code" });
     expect(await auth.confirmPassword(who.email, password, a, recoveryCodes[0])).toEqual({ ok: true });
-    await tf.turnOff(who);
+    await tf.turnOff(who, null);
     const r = await row(who.userId);
     expect([r.totp_secret_enc, r.totp_enabled_at, r.totp_last_step]).toEqual([null, null, null]);
     expect(await tf.unusedRecoveryCodes(who.userId, workspaceId)).toBe(0);
@@ -267,6 +267,70 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
     }
   });
 
+  // S-137 F3: turning 2FA on (or off) ends every OTHER session, in the same transaction.
+  describe("S-137 F3: switching 2FA on or off signs out every other session", () => {
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    async function sessionsOf(who: { userId: string }, tokens: string[]) {
+      const out: string[] = [];
+      for (const t of tokens) if ((await pool.query("select 1 from sessions where token_hash = $1 and user_id = $2", [sha(t), who.userId])).rowCount === 1) out.push(t);
+      return out;
+    }
+    async function giveSessions(who: { userId: string; workspaceId: string }, count: number) {
+      const tokens = Array.from({ length: count }, () => randomBytes(32).toString("base64url"));
+      for (const t of tokens) await pool.query("insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '30 days')", [who.workspaceId, who.userId, sha(t)]);
+      return tokens;
+    }
+
+    it("confirming setup ends all other sessions of this person, keeps the one that did it, and leaves another person's sessions alone", async () => {
+      const who = await newUser();
+      const other = await newUser();
+      const [mine, stolen1, stolen2] = await giveSessions(who, 3);
+      const [theirs] = await giveSessions(other, 1);
+      const began = await tf.beginSetup(who);
+      if (!began.ok) throw new Error("begin refused");
+      expect((await tf.confirmSetup(who, totp(began.secret, now()), sha(mine))).ok).toBe(true);
+      expect(await sessionsOf(who, [mine, stolen1, stolen2])).toEqual([mine]);
+      expect(await sessionsOf(other, [theirs])).toEqual([theirs]);
+    });
+
+    it("a wrong code changes nothing: nobody is signed out when 2FA did not go on", async () => {
+      const who = await newUser();
+      const tokens = await giveSessions(who, 3);
+      const began = await tf.beginSetup(who);
+      if (!began.ok) throw new Error("begin refused");
+      expect((await tf.confirmSetup(who, notThisCode(began.secret), sha(tokens[0]))).ok).toBe(false);
+      expect(await sessionsOf(who, tokens)).toEqual(tokens);
+    });
+
+    it("switching 2FA off ends all other sessions too, and keeps the one that did it", async () => {
+      const who = await newUser();
+      await enable(who);
+      const [mine, stolen] = await giveSessions(who, 2);
+      await tf.turnOff(who, sha(mine));
+      expect(await sessionsOf(who, [mine, stolen])).toEqual([mine]);
+    });
+
+    it("with no session to keep (null) every session of the person ends", async () => {
+      const who = await newUser();
+      await enable(who);
+      const tokens = await giveSessions(who, 2);
+      await tf.turnOff(who, null);
+      expect(await sessionsOf(who, tokens)).toEqual([]);
+    });
+
+    it("abandoning a setup that was never confirmed signs nobody out (nothing was switched on) and does not touch a working 2FA", async () => {
+      const who = await newUser();
+      const tokens = await giveSessions(who, 2);
+      expect((await tf.beginSetup(who)).ok).toBe(true);
+      await tf.cancelSetup(who);
+      expect(await tf.twoFactorState(who.userId, workspaceId)).toBe("off");
+      expect(await sessionsOf(who, tokens)).toEqual(tokens);
+      await enable(who);
+      await tf.cancelSetup(who); // 2FA is ON: this must not switch it off
+      expect(await tf.twoFactorState(who.userId, workspaceId)).toBe("on");
+    });
+  });
+
   it("NEVER LOGGED, never in plain text: a whole set-up and sign-in with the output captured, then the whole database searched", async () => {
     const who = await newUser();
     const cap = captureOutput();
@@ -276,14 +340,14 @@ describe.skipIf(!url)("S-136 two-factor sign-in (real Postgres)", () => {
       const began = await tf.beginSetup(who);
       if (!began.ok) throw new Error("begin refused");
       secret = began.secret;
-      const done = await tf.confirmSetup(who, totp(secret, now()));
+      const done = await tf.confirmSetup(who, totp(secret, now()), null);
       if (!done.ok) throw new Error("confirm refused");
       codes = done.recoveryCodes;
       await auth.signIn(who.email, password, addr());
       await auth.signIn(who.email, password, addr(), "999999");
       await auth.signIn(who.email, password, addr(), totp(secret, now() + 30));
       await auth.signIn(who.email, password, addr(), codes[0]);
-      await tf.turnOff(who);
+      await tf.turnOff(who, null);
     } finally {
       cap.restore();
     }

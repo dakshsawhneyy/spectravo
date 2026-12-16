@@ -5,10 +5,10 @@
 // or switch the protection off); a wrong password here is counted in the same buckets as a wrong password at sign-in. Answers are fixed
 // sentences (src/lib/security-panel.ts).
 import { headers } from "next/headers";
-import { confirmPassword, getCurrentUser } from "@/lib/auth";
+import { confirmPassword, currentSessionHash, getCurrentUser } from "@/lib/auth";
 import { clientAddress } from "@/lib/login-limit";
 import { PANEL_MESSAGES, type PanelState } from "@/lib/security-panel";
-import { beginSetup, confirmSetup, pendingSetup, turnOff, twoFactorState, unusedRecoveryCodes } from "@/lib/two-factor";
+import { beginSetup, cancelSetup, confirmSetup, pendingSetup, turnOff, twoFactorState, unusedRecoveryCodes } from "@/lib/two-factor";
 
 const text = (f: FormData, name: string) => String(f.get(name) ?? "");
 const say = (state: PanelState["state"], message: keyof typeof PANEL_MESSAGES, extra: Partial<PanelState> = {}): PanelState => ({ state, message: PANEL_MESSAGES[message], ok: false, ...extra });
@@ -32,7 +32,7 @@ export async function cancelTwoFactorSetupAction(): Promise<PanelState> {
   const user = await getCurrentUser();
   const s = user ? await context(user) : null;
   if (!s) return say("off", "signed_out");
-  if ((await twoFactorState(s.who.userId, s.who.workspaceId)) === "pending") await turnOff(s.who);
+  if ((await twoFactorState(s.who.userId, s.who.workspaceId)) === "pending") await cancelSetup(s.who);
   return { state: "off", ok: true };
 }
 
@@ -46,7 +46,7 @@ export async function confirmTwoFactorAction(_prev: PanelState, form: FormData):
   const keep = { secret: pending.secret, uri: pending.uri };
   const pw = await confirmPassword(s.who.email, text(form, "password"), s.address);
   if (!pw.ok) return say("pending", pw.why === "locked" ? "locked" : "wrong_password", keep);
-  const r = await confirmSetup(s.who, text(form, "code"));
+  const r = await confirmSetup(s.who, text(form, "code"), await currentSessionHash());
   if (!r.ok) return say(r.reason === "no_pending" ? "off" : "pending", r.reason === "no_pending" ? "not_pending" : "bad_code", r.reason === "no_pending" ? {} : keep);
   return { state: "on", recoveryCodes: r.recoveryCodes, unused: r.recoveryCodes.length, ok: true };
 }
@@ -61,6 +61,6 @@ export async function disableTwoFactorAction(_prev: PanelState, form: FormData):
   const unused = await unusedRecoveryCodes(s.who.userId, s.who.workspaceId);
   const pw = await confirmPassword(s.who.email, text(form, "password"), s.address, text(form, "code"));
   if (!pw.ok) return say("on", pw.why === "locked" ? "locked" : pw.why === "bad_code" ? "bad_code" : "wrong_password", { unused });
-  await turnOff(s.who);
+  await turnOff(s.who, await currentSessionHash());
   return { state: "off", message: PANEL_MESSAGES.turned_off, ok: true };
 }

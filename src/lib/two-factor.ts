@@ -71,8 +71,12 @@ export async function pendingSetup(who: Who): Promise<{ secret: string; uri: str
 /**
  * Confirms setup with the first code from the app and switches 2FA on. Returns the recovery codes: they are shown ONCE, only hashes are kept.
  * (The caller has already checked the password.)
+ *
+ * S-137 F3: turning 2FA on is the usual answer to "someone may have my password", so in the SAME transaction every OTHER session of this
+ * person is ended (`keepSessionHash` = the SHA-256 of the session cookie of the browser that is doing this, null = keep none). A session
+ * somebody stole before this moment must not keep working for the rest of its 30 days.
  */
-export async function confirmSetup(who: Who, typedCode: string, nowSeconds = Date.now() / 1000): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "no_pending" | "bad_code" }> {
+export async function confirmSetup(who: Who, typedCode: string, keepSessionHash: string | null, nowSeconds = Date.now() / 1000): Promise<{ ok: true; recoveryCodes: string[] } | { ok: false; reason: "no_pending" | "bad_code" }> {
   const row = await loadRow(who.userId, who.workspaceId);
   if (stateOf(row) !== "pending") return { ok: false, reason: "no_pending" };
   const step = verifyTotp(secretOf(who.userId, row!), typedCode, nowSeconds, null);
@@ -95,6 +99,7 @@ export async function confirmSetup(who: Who, typedCode: string, nowSeconds = Dat
     for (const c of codes) {
       await client.query("insert into recovery_codes (workspace_id, user_id, code_hash) values ($1, $2, $3)", [who.workspaceId, who.userId, hashRecoveryCode(normalizeRecoveryCode(c)!)]);
     }
+    await endOtherSessions(client, who, keepSessionHash);
     await client.query("commit");
   } catch (err) {
     await client.query("rollback").catch(() => {});
@@ -105,13 +110,22 @@ export async function confirmSetup(who: Who, typedCode: string, nowSeconds = Dat
   return { ok: true, recoveryCodes: codes };
 }
 
-/** Switches 2FA off and forgets the secret and every recovery code. (The caller has checked the password and a code.) */
-export async function turnOff(who: Pick<Who, "userId" | "workspaceId">): Promise<void> {
+/** Ends every session of this person except the one with this token hash (null = none is kept). Runs inside the caller's transaction. */
+async function endOtherSessions(client: { query: (sql: string, params: unknown[]) => Promise<unknown> }, who: Pick<Who, "userId" | "workspaceId">, keepSessionHash: string | null): Promise<void> {
+  await client.query("delete from sessions where user_id = $1 and workspace_id = $2 and ($3::text is null or token_hash <> $3)", [who.userId, who.workspaceId, keepSessionHash]);
+}
+
+/**
+ * Switches 2FA off and forgets the secret and every recovery code. (The caller has checked the password and a code.)
+ * S-137 F3: like switching it on, this ends every OTHER session of this person in the same transaction (`keepSessionHash` as in confirmSetup).
+ */
+export async function turnOff(who: Pick<Who, "userId" | "workspaceId">, keepSessionHash: string | null): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query("begin");
     await client.query("update users set totp_secret_enc = null, totp_key_version = null, totp_enabled_at = null, totp_last_step = null where id = $1 and workspace_id = $2", [who.userId, who.workspaceId]);
     await client.query("delete from recovery_codes where user_id = $1 and workspace_id = $2", [who.userId, who.workspaceId]);
+    await endOtherSessions(client, who, keepSessionHash);
     await client.query("commit");
   } catch (err) {
     await client.query("rollback").catch(() => {});
@@ -119,6 +133,11 @@ export async function turnOff(who: Pick<Who, "userId" | "workspaceId">): Promise
   } finally {
     client.release();
   }
+}
+
+/** Abandons a setup that was never confirmed (nothing was switched on, so nobody is signed out). Does nothing when 2FA is on. */
+export async function cancelSetup(who: Pick<Who, "userId" | "workspaceId">): Promise<void> {
+  await getPool().query("update users set totp_secret_enc = null, totp_key_version = null, totp_last_step = null where id = $1 and workspace_id = $2 and totp_enabled_at is null", [who.userId, who.workspaceId]);
 }
 
 export async function unusedRecoveryCodes(userId: string, workspaceId: string): Promise<number> {

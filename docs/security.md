@@ -207,6 +207,9 @@ What is built, and what protects it:
 * Recovery codes carry 80 random bits; only their SHA-256 is stored; each is used up by the statement that accepts it.
 * Wrong codes are counted in the **same three buckets as wrong passwords** (also at the "turn off" form), so codes cannot be guessed for free.
 * Switching 2FA on or off needs the password again, so a stolen browser session alone cannot lock you out with its own authenticator or switch it off.
+* **Switching 2FA on or off signs out every other browser** (every other session of your account, in the same database transaction; the browser you
+  did it in stays signed in). Turning 2FA on after a suspected break-in therefore also ends a session somebody stole earlier. Abandoning a setup you
+  never confirmed signs nobody out.
 * "Your password is right, this account also needs a code" is said only after a **correct** password; an email that does not exist still gets the
   ordinary "do not match".
 

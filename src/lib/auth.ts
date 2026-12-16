@@ -219,6 +219,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   return row ? { userId: row.user_id, workspaceId: row.workspace_id, email: row.email } : null;
 }
 
+/** The SHA-256 of this browser's session cookie, as stored in `sessions.token_hash` (null when there is no cookie). */
+export async function currentSessionHash(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? sha256(token) : null;
+}
+
 export async function endSession(): Promise<void> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
