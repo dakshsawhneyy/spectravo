@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { TwoFactorPanel } from "@/components/security/two-factor-panel";
+import { signOutEverywhereAction } from "@/app/security-actions";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
@@ -31,6 +32,16 @@ export default async function SecurityPage() {
         <h1 className="mid">Account <em>security.</em></h1>
       </section>
       <TwoFactorPanel initial={initial} />
+      <section className="card pad stack-gap" aria-labelledby="soH" data-testid="sign-out-everywhere" style={{ marginTop: 16 }}>
+        <h2 className="sec" id="soH">Sign out everywhere</h2>
+        <p className="sec-sub">
+          Ends every sign-in of your account on every browser, this one included, and makes each browser forget that it was ever &quot;known&quot;. Everyone then has to sign in again with the
+          password (and the 2FA code, if it is on). Use it if you think someone else has had access to your account, a lost laptop, or after you changed the password by hand.
+        </p>
+        <form action={signOutEverywhereAction}>
+          <button type="submit" className="btn btn-primary">Sign out everywhere</button>
+        </form>
+      </section>
       <p className="note-line" style={{ marginTop: 24 }}>
         Wrong passwords are limited. A browser you have signed in with before has {LOGIN_LIMITS.known} tries of its own per {LOGIN_LIMITS.windowMinutes} minutes, which a stranger cannot use up.
         Any other browser shares its tries with everyone who types the same email: {LOGIN_LIMITS.pair} wrong tries from one address, and without a reverse proxy in front of Spectravo

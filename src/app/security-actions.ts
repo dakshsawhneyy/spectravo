@@ -5,7 +5,8 @@
 // or switch the protection off); a wrong password here is counted in the same buckets as a wrong password at sign-in. Answers are fixed
 // sentences (src/lib/security-panel.ts).
 import { headers } from "next/headers";
-import { confirmPassword, currentSessionHash, getCurrentUser, presentedKnownCookie } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { confirmPassword, currentSessionHash, getCurrentUser, presentedKnownCookie, signOutEverywhere } from "@/lib/auth";
 import { clientAddress } from "@/lib/login-limit";
 import { PANEL_MESSAGES, type PanelState } from "@/lib/security-panel";
 import { beginSetup, cancelSetup, confirmSetup, pendingSetup, turnOff, twoFactorState, unusedRecoveryCodes } from "@/lib/two-factor";
@@ -63,4 +64,16 @@ export async function disableTwoFactorAction(_prev: PanelState, form: FormData):
   if (!pw.ok) return say("on", pw.why === "locked" ? "locked" : pw.why === "bad_code" ? "bad_code" : "wrong_password", { unused });
   await turnOff(s.who, await currentSessionHash());
   return { state: "off", message: PANEL_MESSAGES.turned_off, ok: true };
+}
+
+/**
+ * "Sign out everywhere": ends every session of the signed-in person (this browser's too) and every known-browser cookie, then goes to the sign-in
+ * screen. No password is asked: it only ever makes the account SAFER (everybody, the owner included, signs in again), and a hijacked session that
+ * uses it only signs itself out as well. Called by a plain form, so the proxy's CSRF check (src/proxy.ts) is what keeps another site from posting it.
+ */
+export async function signOutEverywhereAction(): Promise<void> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/");
+  await signOutEverywhere({ userId: user.userId, workspaceId: user.workspaceId });
+  redirect("/");
 }

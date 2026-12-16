@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { readFileSync } from "node:fs";
 import { totp } from "@/lib/totp";
 
 // S-137 (F3, F4/T3), against a REAL Postgres (TEST_DATABASE_URL; skipped without it): the Server Actions behind /security, called the way the
@@ -76,6 +77,7 @@ describe.skipIf(!url)("S-137 the /security actions (real Postgres)", () => {
     browser.requestHeaders = {};
     await pool.query("delete from login_attempts");
     await pool.query("delete from sessions where workspace_id = $1", [workspaceId]);
+    await pool.query("delete from known_browsers where workspace_id = $1", [workspaceId]);
     await tf.cancelSetup({ userId, workspaceId });
     if ((await tf.twoFactorState(userId, workspaceId)) === "on") await tf.turnOff({ userId, workspaceId }, null);
   }
@@ -145,6 +147,74 @@ describe.skipIf(!url)("S-137 the /security actions (real Postgres)", () => {
       await act.startTwoFactorAction();
       expect(await act.cancelTwoFactorSetupAction()).toMatchObject({ state: "off", ok: true });
       expect(await alive([mine, elsewhere])).toEqual([mine, elsewhere]);
+    });
+  });
+
+  describe("F3: 'Sign out everywhere'", () => {
+    const knownRows = async () => Number((await pool.query("select count(*) from known_browsers where user_id = $1", [userId])).rows[0].count);
+    async function redirectOf(fn: () => Promise<unknown>): Promise<string> {
+      try {
+        await fn();
+      } catch (e) {
+        const m = /^NEXT_REDIRECT (.*)$/.exec((e as Error).message);
+        if (m) return m[1];
+        throw e;
+      }
+      throw new Error("no redirect");
+    }
+
+    it("ends every session of the person (this browser's too), every known-browser cookie, and removes both cookies from this browser; then goes to the sign-in screen", async () => {
+      const mine = await signedIn(); // also gives this browser a known-browser cookie
+      const elsewhere = [await otherBrowser(), await otherBrowser()];
+      await pool.query("insert into known_browsers (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '1 day')", [workspaceId, userId, sha(randomUUID())]);
+      expect(await knownRows()).toBe(2);
+      expect(await redirectOf(() => act.signOutEverywhereAction())).toBe("/");
+      expect(await alive([mine, ...elsewhere])).toEqual([]);
+      expect(await knownRows()).toBe(0);
+      expect(browser.jar.has(auth.SESSION_COOKIE)).toBe(false);
+      expect(browser.jar.has("spectravo_known")).toBe(false);
+      expect(browser.deletes).toEqual(expect.arrayContaining([auth.SESSION_COOKIE, "spectravo_known"]));
+      expect(await auth.getCurrentUser()).toBeNull();
+    });
+
+    it("another person's sessions and known browsers are left alone", async () => {
+      const otherUser = (await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [workspaceId, `sec2-${randomUUID()}@example.test`])).rows[0].id as string;
+      const theirs = randomBytes(32).toString("base64url");
+      await pool.query("insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '30 days')", [workspaceId, otherUser, sha(theirs)]);
+      await pool.query("insert into known_browsers (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '1 day')", [workspaceId, otherUser, sha(randomUUID())]);
+      await signedIn();
+      await redirectOf(() => act.signOutEverywhereAction());
+      expect(await alive([theirs])).toEqual([theirs]);
+      expect(Number((await pool.query("select count(*) from known_browsers where user_id = $1", [otherUser])).rows[0].count)).toBe(1);
+    });
+
+    it("without a session it does nothing at all (a stranger cannot sign the owner out by calling the action)", async () => {
+      const elsewhere = await otherBrowser();
+      await pool.query("insert into known_browsers (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '1 day')", [workspaceId, userId, sha(randomUUID())]);
+      browser.jar.clear();
+      expect(await redirectOf(() => act.signOutEverywhereAction())).toBe("/");
+      expect(await alive([elsewhere])).toEqual([elsewhere]);
+      expect(await knownRows()).toBe(1);
+      // a made-up session cookie is no session either
+      browser.jar.set(auth.SESSION_COOKIE, randomBytes(32).toString("base64url"));
+      await redirectOf(() => act.signOutEverywhereAction());
+      expect(await alive([elsewhere])).toEqual([elsewhere]);
+    });
+
+    it("afterwards a browser that was 'known' has lost its exemption: with the shared buckets full, its right password is refused", async () => {
+      const oldCookie = (await (async () => { await signedIn(); return browser.jar.get("spectravo_known")!; })());
+      const limit = await import("@/lib/login-limit");
+      for (let i = 0; i < limit.LOGIN_LIMITS.pair; i++) await pool.query("insert into login_attempts (bucket, key_hash) values ('pair', $1)", [limit.bucketKeys(email, "unknown").pair]);
+      expect((await auth.signIn(email, password, "unknown", "", oldCookie)).kind).toBe("ok"); // known: not refused by the full pair bucket
+      for (let i = 0; i < limit.LOGIN_LIMITS.pair; i++) await pool.query("insert into login_attempts (bucket, key_hash) values ('pair', $1)", [limit.bucketKeys(email, "unknown").pair]);
+      await redirectOf(() => act.signOutEverywhereAction());
+      expect((await auth.signIn(email, password, "unknown", "", oldCookie)).kind).toBe("locked"); // revoked: counted in the shared buckets again
+    }, 60_000);
+
+    it("the page's button posts this very action (a form whose action is signOutEverywhereAction) and says what it does", () => {
+      const page = readFileSync("src/app/security/page.tsx", "utf8");
+      expect(page).toMatch(/<form action=\{signOutEverywhereAction\}>\s*<button type="submit"[^>]*>Sign out everywhere<\/button>/);
+      expect(page).toContain('from "@/app/security-actions"');
     });
   });
 

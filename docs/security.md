@@ -122,8 +122,9 @@ Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), s
 | `compose-actions.ts#resolveSuggestionAction` | Server Action | suggestion status | yes | covered: proxy + Next Origin check |
 | `security-actions.ts#startTwoFactorAction` | Server Action | saves a pending 2FA secret (encrypted) | yes | covered: proxy + Next Origin check |
 | `security-actions.ts#cancelTwoFactorSetupAction` | Server Action | drops a pending 2FA secret | yes | covered: proxy + Next Origin check |
-| `security-actions.ts#confirmTwoFactorAction` | Server Action | switches 2FA on (needs the password) | yes | covered: proxy + Next Origin check |
-| `security-actions.ts#disableTwoFactorAction` | Server Action | switches 2FA off (needs password and a code) | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#confirmTwoFactorAction` | Server Action | switches 2FA on (needs the password), signs out the other browsers | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#disableTwoFactorAction` | Server Action | switches 2FA off (needs password and a code), signs out the other browsers | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#signOutEverywhereAction` | Server Action | deletes every session and known-browser cookie of the account, this browser's too | yes | covered: proxy + Next Origin check |
 | `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
 | `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
 | `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
@@ -147,6 +148,10 @@ Fix when the smoke test moves to `/api/health` plus a real flow: delete the rout
   not work otherwise). Behind an https proxy, set `APP_BASE_URL=https://your.domain` so the flag never depends on a header.
 * **Storage:** the database keeps only the SHA-256 of the token. A copy of the database cannot sign anyone in.
 * **Logout** deletes the session row on the server, so a copied cookie value stops working at once (not only the browser's copy).
+* **Sign out everywhere** (button on `/security`, a Server Action covered by the CSRF check like every other): in one transaction it deletes **every**
+  session of the account (this browser's too) and every known-browser cookie of the account, and removes both cookies from this browser. Every
+  browser then signs in again with the password (and the 2FA code). No password is asked: it only makes the account safer. Switching 2FA on or off
+  does the same for every *other* session and keeps the browser you are in (see "Two-factor sign-in").
 
 ## Security headers (production build)
 

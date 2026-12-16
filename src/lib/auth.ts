@@ -17,7 +17,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { cookies, headers } from "next/headers";
 import { getPool } from "@/lib/db";
 import { clearAfterSuccess, normalizeEmail, reserveLoginAttempt } from "@/lib/login-limit";
-import { KNOWN_COOKIE, KNOWN_LENGTH_MS, findKnownBrowser, newKnownToken, replaceKnownBrowser } from "@/lib/known-browser";
+import { KNOWN_COOKIE, KNOWN_LENGTH_MS, findKnownBrowser, forgetKnownBrowsers, newKnownToken, replaceKnownBrowser } from "@/lib/known-browser";
 import { verifySecondFactor } from "@/lib/two-factor";
 
 export const SESSION_COOKIE = "spectravo_session";
@@ -248,4 +248,27 @@ export async function endSession(): Promise<void> {
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) await getPool().query("delete from sessions where token_hash = $1", [sha256(token)]);
   jar.delete(SESSION_COOKIE);
+}
+
+/**
+ * "Sign out everywhere" (S-139, S-137 F3): in one transaction EVERY session of this person is deleted (this browser's too) and every known-browser
+ * cookie of this person stops being known (src/lib/known-browser.ts), then both cookies are removed from this browser. After it, every browser
+ * has to sign in again with the password (and the 2FA code), and no browser has an exemption from the shared sign-in limits any more.
+ */
+export async function signOutEverywhere(who: { userId: string; workspaceId: string }): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    await client.query("delete from sessions where user_id = $1 and workspace_id = $2", [who.userId, who.workspaceId]);
+    await forgetKnownBrowsers(who, client);
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  const jar = await cookies();
+  jar.delete(SESSION_COOKIE);
+  jar.delete(KNOWN_COOKIE);
 }
