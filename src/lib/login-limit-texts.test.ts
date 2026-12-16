@@ -10,7 +10,13 @@ const docs = readFileSync("docs/security.md", "utf8");
 const page = readFileSync("src/app/security/page.tsx", "utf8");
 const limitSrc = readFileSync("src/lib/login-limit.ts", "utf8");
 const header = limitSrc.slice(0, limitSrc.indexOf("import { createHash }"));
-const section = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to));
+const section = (text: string, from: string, to: string) => {
+  const start = text.indexOf(from);
+  expect(start, `"${from}" is in the text`).toBeGreaterThan(-1);
+  const end = text.indexOf(to, start + from.length);
+  expect(end, `"${to}" follows "${from}"`).toBeGreaterThan(start);
+  return text.slice(start, end);
+};
 const rateDocs = section(docs, "## Login rate limiting", "## Forgot the password");
 
 describe("S-139 the numbers in the texts are the numbers in the code", () => {
