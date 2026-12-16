@@ -128,3 +128,33 @@ the headers off the wire in CI.
 Because the nonce must be new for every page view, **every page is rendered per request** (`export const dynamic = "force-dynamic"` in
 `src/app/layout.tsx`) and Spectravo has its own `src/app/not-found.tsx` (Next's built-in 404 page has an un-nonced inline `<style>`).
 A reverse proxy in front may add headers of its own; if it also sends a CSP, the browser applies both (the stricter wins).
+
+## Dependency audit
+
+Checked 16 Dec 2026 on branch `m8-security` (lockfile as on `main` 0252f84, 756 packages):
+
+| Tool | Result |
+|---|---|
+| `npm run check:audit` (`npm audit --omit=dev`, the CI gate) | **0 vulnerabilities**, gate PASS |
+| `npm audit` (all dependencies, dev included) | 0 vulnerabilities |
+| `osv-scanner` 2.x (`ghcr.io/google/osv-scanner`, the OSV database), `package-lock.json` | **0 critical, 0 high, 1 medium, 0 low**: `GHSA-67mh-4wv8-2f99`, `esbuild 0.18.20` (CVSS 5.3) |
+
+The one OSV finding is **dev-only and not exploitable here**: it comes in through `drizzle-kit` -> `@esbuild-kit/core-utils` -> `esbuild 0.18.20`, a
+build-time tool that is not in the shipped app, and the advisory is about esbuild's **dev server** (`esbuild --serve`), which Spectravo never starts
+(`scripts/build-worker.mjs` uses esbuild's build API, from the separate top-level `esbuild 0.28`). No exception was written, because the gate does not
+fail on it (medium, dev). It goes away when `drizzle-kit` drops the old `@esbuild-kit` packages; Dependabot (weekly) will offer that.
+
+**Plan for a HIGH or CRITICAL advisory:**
+
+1. In a shipped dependency, CI fails (`audit` job). Update the package (or the one that depends on it) in the same pull request.
+2. No fix yet, or it does not affect how Spectravo uses the package: a row in `docs/security-exceptions.md` with the advisory id, a real reason and an expiry of at most 90 days.
+   When the date passes the build fails again until someone looks. **No exception has been added by this work** (the table is still empty).
+3. In a dev-only dependency the gate does not fail (it is not in the app), but it is still read: run the OSV scan below and treat a high/critical there as a
+   to-do for the next Dependabot round, written in the pull request.
+
+Run the OSV scan yourself (needs Docker; nothing is installed, the lockfile is mounted read-only):
+
+```sh
+docker run --name osv-scan -v "$PWD/package-lock.json:/work/package-lock.json:ro" ghcr.io/google/osv-scanner:latest scan source -L /work/package-lock.json
+docker rm osv-scan
+```
