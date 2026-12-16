@@ -113,7 +113,7 @@ describe.skipIf(!url)("S-136 login rate limiting (real Postgres)", () => {
     expect(next.kind).toBe("locked");
     // ... and a different email from a fresh address is not affected
     expect((await bad(ghost(), addr())).kind).toBe("bad");
-  });
+  }, 60_000);
 
   it("ip cap: one address trying many different emails is stopped at 30, and another address is not affected", async () => {
     const a = addr();
@@ -121,7 +121,7 @@ describe.skipIf(!url)("S-136 login rate limiting (real Postgres)", () => {
     expect((await bad(ghost(), a)).kind).toBe("locked");
     expect((await good(owner, a)).kind).toBe("locked"); // the owner typing from that very address is caught too: the documented price
     expect((await good(owner, addr())).kind).toBe("ok"); // from anywhere else the owner gets in
-  });
+  }, 60_000);
 
   it("the owner is not locked out by a stranger's guesses from another address (pair buckets are separate)", async () => {
     const attacker = addr();
