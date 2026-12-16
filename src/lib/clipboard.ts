@@ -25,10 +25,15 @@ export async function writeClipboard(text: string, clip: ClipboardLike = typeof 
  * screen (it returns true when there was a box to select it in) and the message says that nothing was copied, and what to do. To say
  * "no clipboard" in a test, pass `clip: null` (leaving it out means the browser's own).
  */
-export async function copyAndSay(text: string, okMessage: string, select: () => boolean, opts: { clip?: ClipboardLike; selectedHint?: string } = {}): Promise<string> {
+export async function copyReport(text: string, okMessage: string, select: () => boolean, opts: { clip?: ClipboardLike; selectedHint?: string } = {}): Promise<{ ok: boolean; message: string }> {
   const r = await writeClipboard(text, opts.clip);
-  if (r.ok) return okMessage;
+  if (r.ok) return { ok: true, message: okMessage };
   const selected = select();
   const why = r.reason === "unavailable" ? "This browser does not allow copying on this page." : "The browser did not allow it.";
-  return `Not copied. ${why} ${selected ? (opts.selectedHint ?? "The text is selected: press Ctrl+C to copy it.") : "Select the text yourself and press Ctrl+C."}`;
+  return { ok: false, message: `Not copied. ${why} ${selected ? (opts.selectedHint ?? "The text is selected: press Ctrl+C to copy it.") : "Select the text yourself and press Ctrl+C."}` };
+}
+
+/** Same as copyReport, for callers that only want the sentence. */
+export async function copyAndSay(text: string, okMessage: string, select: () => boolean, opts: { clip?: ClipboardLike; selectedHint?: string } = {}): Promise<string> {
+  return (await copyReport(text, okMessage, select, opts)).message;
 }

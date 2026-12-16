@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { saveResultToWire, moveResultToWire, switchResultToWire, type MoveWire, type SwitchWire } from "@/lib/composer-wire";
 import type { SavePayload, SendRequest, SendResult } from "@/lib/autosave";
 import { copyIntoNewPost } from "@/lib/copy-post";
+import { recordCopy, type CopyResult } from "@/lib/copies";
 import { discardDraft, getDraft, saveDraft } from "@/lib/drafts";
 import { moveToScheduled } from "@/lib/move-to-scheduled";
 import { recordSuggestion, resolveSuggestion, type RecordResult, type ResolveResult } from "@/lib/suggestions";
@@ -119,6 +120,14 @@ export async function recordSuggestionAction(req: { postId: string; platform: st
   if (!user) return SIGNED_OUT;
   if (!isRecord(req)) return BAD;
   return recordSuggestion({ workspaceId: user.workspaceId, postId: String(req.postId), platform: String(req.platform), kind: String(req.kind), baseText: typeof req.baseText === "string" ? req.baseText : "" });
+}
+
+/** The person copied the text of a platform Spectravo cannot send to: write it down as "copied" (src/lib/copies.ts). The screen calls this only after the browser said the copy worked. */
+export async function recordCopyAction(req: { postId: string; platform: string; text: string }): Promise<CopyResult | typeof SIGNED_OUT> {
+  const user = await getCurrentUser();
+  if (!user) return SIGNED_OUT;
+  if (!isRecord(req)) return BAD;
+  return recordCopy({ workspaceId: user.workspaceId, postId: String(req.postId), platform: String(req.platform), text: typeof req.text === "string" ? req.text : "" });
 }
 
 /** The person pressed Accept / Dismiss (or Undo after an Accept: "shown" again) on a suggestion. */

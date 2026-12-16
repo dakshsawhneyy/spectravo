@@ -61,7 +61,7 @@
 /* S-116 N1: under 500 px the hint under the box wraps to 2 lines in one state (ON: "Your main text. Each platform starts from it.") and 1 in the other:
    the row always has room for 2 lines there, so the switch never moves under the thumb when it is flipped */
 @media (max-width: 499px) { .sv .c3-main .c3-cnt { min-height: calc(2 * 1.5 * 13px); align-items: flex-start; } }
-.sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.sv .c3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; min-width: 12em; }  /* wide enough for the longest words ("Not saved, retrying"): when the badge text changes, the line next to it must not re-wrap (S-130, measured at 390 px) */
 .sv .c3-saved i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
 
 /* ---------- the switch ---------- */
@@ -80,6 +80,9 @@
 .sv .c3-discard { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 13px; }
 .sv .c3-discard .c3-fine { flex: 1; min-width: 14em; }
 .sv .c3-discard .link-btn { margin-left: auto; }
+/* S6: the small line with the keys. Same text in both switch states, so it never changes height; muted text colour is the same one the other small lines use (contrast checked in the report). */
+.sv .c3-keys { margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.sv .c3-keys b { font-weight: 650; }
 
 /* ---------- chips ---------- */
 .sv .c3-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 99px; background: var(--subtle); color: var(--muted); font-size: 12.5px; font-weight: 650; white-space: nowrap; text-decoration: none; }

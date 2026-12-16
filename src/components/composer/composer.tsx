@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { discardDraftAction, moveDraftAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
+import { discardDraftAction, moveDraftAction, recordCopyAction, saveDraftAction, switchSameAction } from "@/app/compose-actions";
 import { Buddy } from "@/components/sv/art";
 import { Autosave, type AutosaveSnapshot, type SavePayload, type WireDraft } from "@/lib/autosave";
 import {
@@ -11,7 +11,8 @@ import {
 } from "@/lib/composer-model";
 import { screenView } from "@/lib/composer-v3";
 import { fitAreaState } from "@/lib/fit-model";
-import { copyAndSay } from "@/lib/clipboard";
+import { copyReport } from "@/lib/clipboard";
+import { keyAction, KEY_HINT } from "@/lib/composer-keys";
 import {
   explainNothingToSend, TOGGLE_WORDS, needsReconnect, oneTextQuestion, reconnectBlocked, type Blocked,
 } from "@/lib/platform-status";
@@ -134,6 +135,7 @@ export function Composer({ init }: { init: ComposerInit }) {
   const mainRef = useRef<HTMLTextAreaElement>(null);
   const tabRef = useRef<HTMLTextAreaElement>(null);
   const leaving = useRef(false);
+  const going = useRef(false);
 
   const browserTz = useSyncExternalStore(noSub, browserZone, () => "");
   const zone = browserTz && isValidTimeZone(browserTz) ? browserTz : init.defaultTimeZone;
@@ -341,12 +343,24 @@ export function Composer({ init }: { init: ComposerInit }) {
       box.select();
       return true;
     };
-    void copyAndSay(model.tabs[p].body, `Copied, not posted. Paste it into ${platformName(p)} yourself.`, select).then((msg) => toast(msg));
+    // "Copied" is said, and the copy written down in the log, only when the browser really wrote it (S-130 D). The log is best effort and silent: it never changes what the person sees.
+    const copied = model.tabs[p].body; // what went to the clipboard is what is logged, even if more was typed since
+    void copyReport(copied, `Copied, not posted. Paste it into ${platformName(p)} yourself.`, select).then(async ({ ok, message }) => {
+      toast(message);
+      if (!ok) return;
+      try {
+        const id = await ensurePostId();
+        if (id) await recordCopyAction({ postId: id, platform: p, text: copied });
+      } catch {
+        /* bookkeeping only */
+      }
+    });
   };
 
   // ---- Schedule / Post now ---------------------------------------------------------------------------------------
   const go = async (kind: "now" | "later") => {
-    if (busy || review) return;
+    if (busy || review || going.current) return;
+    going.current = true; // a second press in the same instant (before the screen has re-drawn as busy) must not start a second one
     setBusy(true);
     setDockNote("");
     try {
@@ -407,6 +421,7 @@ export function Composer({ init }: { init: ComposerInit }) {
       }
       setReview({ kind, saved, when });
     } finally {
+      going.current = false;
       setBusy(false);
     }
   };
@@ -471,14 +486,17 @@ export function Composer({ init }: { init: ComposerInit }) {
   };
 
   // ---- keys --------------------------------------------------------------------------------------------------------
+  // What each key does, and when it does nothing, is decided by keyAction (src/lib/composer-keys.ts: a plain function with its own tests).
+  // This effect only asks it and acts on the answer. A key it answers `null` for is left alone, so the browser keeps its own shortcuts.
+  const rowOrder = useMemo(() => view.rows.map((r) => r.p), [view.rows]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const open = !!document.querySelector("dialog[open]");
       if (e.key === "Escape" && pkOpen) setPkOpen(false);
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.isComposing && !open && !nothingLeft) {
-        e.preventDefault();
-        void go("later");
-      }
+      const a = keyAction(e, { dialogOpen: !!document.querySelector("dialog[open]"), nothingLeft, busy, perPlatformOn: on, platforms: rowOrder });
+      if (!a) return;
+      e.preventDefault();
+      if (a.kind === "schedule") void go("later");
+      else if (a.kind === "pick") pick(a.platform);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -569,7 +587,7 @@ export function Composer({ init }: { init: ComposerInit }) {
               readOnly={busy || mainLocked}
               onChange={onMainInput}
             />
-            <div className="c3-cnt"><span id="mainCount">{fmtN(mainChars)} characters</span><span id="cntHint">{view.words.hint}</span></div>
+            <div className="c3-cnt"><span id="mainCount">{fmtN(mainChars)} {mainChars === 1 ? "character" : "characters"}</span><span id="cntHint">{view.words.hint}</span></div>
           </div>
 
           <ToggleSwitch view={view} busy={busy} onChange={onToggle} />
@@ -589,6 +607,8 @@ export function Composer({ init }: { init: ComposerInit }) {
               );
             })()}
           </div>
+          {/* S6: the keys, in plain words. Always the same text (the switch does not change it), so nothing moves when the switch is flipped. */}
+          <p className="c3-keys" id="keyHint" data-testid="key-hint"><b>{KEY_HINT.label}:</b> {KEY_HINT.schedule} {KEY_HINT.pick} {KEY_HINT.fallback}</p>
         </section>
 
         {/* ============ RIGHT: where it goes ============ */}

@@ -21,6 +21,46 @@ export type CreateRecordBehavior =
 export type FakeRequest = { method: string; path: string; authorization: string | null; body: unknown };
 
 const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+
+/**
+ * Why a record's facets are not acceptable, or null. Checked the way the docs describe them (https://docs.bsky.app/docs/advanced-guides/post-richtext):
+ * numbers are UTF-8 byte offsets (start included, end excluded), inside the text, not overlapping; known feature types with their one field.
+ */
+export function facetProblem(record: { text: string; facets?: unknown }): string | null {
+  if (record.facets === undefined) return null;
+  if (!Array.isArray(record.facets) || record.facets.length === 0) return "facets must be a non-empty array when present";
+  const bytes = Buffer.from(record.text, "utf8");
+  let lastEnd = 0;
+  for (const f of record.facets as Array<{ index?: { byteStart?: unknown; byteEnd?: unknown }; features?: Array<Record<string, unknown>> }>) {
+    const s = f?.index?.byteStart;
+    const e = f?.index?.byteEnd;
+    if (!Number.isInteger(s) || !Number.isInteger(e)) return "facet index must be two integers";
+    if ((s as number) < lastEnd) return "facets overlap or are out of order";
+    if ((e as number) <= (s as number) || (e as number) > bytes.length) return `facet range ${s}-${e} is outside the ${bytes.length} bytes of text`;
+    // the range must start and end on a character boundary: a continuation byte (10xxxxxx) at either edge means the offset cuts a character in half
+    if ((bytes[s as number] & 0xc0) === 0x80 || (((e as number) < bytes.length) && (bytes[e as number] & 0xc0) === 0x80)) return `facet range ${s}-${e} cuts a character in half`;
+    if (!Array.isArray(f.features) || f.features.length === 0) return "facet needs features";
+    for (const ft of f.features) {
+      if (ft.$type === "app.bsky.richtext.facet#link") {
+        try {
+          const u = new URL(String(ft.uri));
+          if (u.protocol !== "http:" && u.protocol !== "https:") return "link uri must be http(s)";
+        } catch {
+          return "link uri is not a uri";
+        }
+      } else if (ft.$type === "app.bsky.richtext.facet#mention") {
+        if (!/^did:[a-z]+:\S+$/.test(String(ft.did))) return "mention did is not a did";
+      } else if (ft.$type === "app.bsky.richtext.facet#tag") {
+        if (typeof ft.tag !== "string" || ft.tag.length === 0 || ft.tag.startsWith("#")) return "tag must be text without the #";
+        // lexicon facet#tag: maxLength 640 (UTF-8 BYTES) AND maxGraphemes 64, and the real PDS validates known records. Counted here with Buffer / Intl.Segmenter, no app code.
+        if (Buffer.byteLength(ft.tag, "utf8") > 640) return "Record/facets/0/features/0/tag must not be longer than 640 bytes";
+        if ([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(ft.tag)].length > 64) return "Record/facets/0/features/0/tag must not be longer than 64 graphemes";
+      } else return `unknown facet feature ${String(ft.$type)}`;
+    }
+    lastEnd = e as number;
+  }
+  return null;
+}
 export const fakeJwt = (scope: string, tag: string) => `${b64({ alg: "none" })}.${b64({ scope, tag })}.sig`;
 
 export class FakeBluesky {
@@ -32,6 +72,14 @@ export class FakeBluesky {
   mainPassword = "the-main-password";
   /** records saved, by rkey */
   records = new Map<string, string>();
+  /** the whole record as received (text, facets, createdAt ...), by rkey (S4b) */
+  recordObjects = new Map<string, Record<string, unknown>>();
+  /** @handle -> did, for com.atproto.identity.resolveHandle (S4b). A handle not in here is "Unable to resolve handle". */
+  handles = new Map<string, string>();
+  /** slow answer for resolveHandle */
+  resolveDelayMs = 0;
+  /** when set, every resolveHandle answer is this status and body (e.g. 500 with a did in it: an error answer must not be trusted) */
+  resolveReply: { status: number; body: unknown } | null = null;
   requests: FakeRequest[] = [];
   createRecordBehavior: CreateRecordBehavior = "ok";
   /** slow answer for "ok" (so a test can look at the database while the call is in flight) */
@@ -105,6 +153,18 @@ export class FakeBluesky {
         if (!this.validRefresh.has(token)) return this.send(res, 400, { error: "InvalidToken", message: "Token could not be verified" });
         return this.send(res, 200, this.newTokens());
       }
+      case "/xrpc/com.atproto.identity.resolveHandle": {
+        // S4b: who is this @handle? Public, no login needed (the real one answers {did}; an unknown handle is HTTP 400 InvalidRequest "Unable to resolve handle").
+        const handle = url.searchParams.get("handle") ?? "";
+        const answer = () => {
+          if (this.resolveReply) return this.send(res, this.resolveReply.status, this.resolveReply.body);
+          const did = this.handles.get(handle);
+          if (!did) return this.send(res, 400, { error: "InvalidRequest", message: "Unable to resolve handle" });
+          return this.send(res, 200, { did });
+        };
+        if (this.resolveDelayMs > 0) return void setTimeout(answer, this.resolveDelayMs);
+        return answer();
+      }
       case "/xrpc/com.atproto.repo.createRecord":
         return this.createRecord(res, authorization, body as { rkey: string; record: { text: string } });
       case "/xrpc/com.atproto.repo.getRecord": {
@@ -141,10 +201,15 @@ export class FakeBluesky {
     if (Buffer.byteLength(body.record.text, "utf8") > 3000) {
       return this.send(res, 400, { error: "InvalidRequest", message: "Record/text must not be longer than 3000 bytes" });
     }
+    // S4b: the fake's OWN sanity check of facets (the real PDS validates the record against the lexicon, tag length in bytes and graphemes included; the app only ignores a facet that points at nothing). It is
+    // deliberately strict, so a wrong byte offset in our code fails a test instead of being silently ignored. Measured with Buffer.
+    const bad = facetProblem(body.record as { text: string; facets?: unknown });
+    if (bad) return this.send(res, 400, { error: "InvalidRequest", message: `Invalid app.bsky.feed.post record: ${bad}` });
     const behavior = this.createRecordBehavior;
     const store = () => {
       if (this.records.has(body.rkey)) return false;
       this.records.set(body.rkey, body.record.text);
+      this.recordObjects.set(body.rkey, body.record as Record<string, unknown>);
       return true;
     };
     const ok = () =>

@@ -63,3 +63,17 @@ describe("copyAndSay", () => {
     expect(said).toMatch(/^Not copied/);
   });
 });
+
+import { copyReport } from "./clipboard";
+describe("copyReport (S-130 D: the caller also needs to know whether it worked)", () => {
+  it("ok: true with the message when the write succeeded; ok: false with the 'Not copied' message and the text selected when it did not", async () => {
+    const select = vi.fn(() => true);
+    expect(await copyReport("hi", OK, select, { clip: yes() })).toEqual({ ok: true, message: OK });
+    expect(select).not.toHaveBeenCalled();
+    const r = await copyReport("hi", OK, select, { clip: no() });
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/^Not copied\./);
+    expect(select).toHaveBeenCalledTimes(1);
+    expect((await copyReport("hi", OK, () => false, { clip: null })).ok).toBe(false);
+  });
+});

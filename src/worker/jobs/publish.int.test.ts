@@ -164,6 +164,21 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     expect(v.external_url).toBe(`https://bsky.app/profile/${fake.handle}/post/${a.platform_key}`);
   });
 
+  it("S4b: a post with a link, a #tag, an @mention, an emoji and Japanese goes out WITH facets through the whole pipeline; the stored text is untouched", async () => {
+    fake.handles.set("alice.bsky.social", "did:plc:alice0000000000000000000");
+    const text = "🚀 日本語 (docs: https://example.com/docs) #build with @alice.bsky.social";
+    const { variantId } = await newPost(text);
+    expect(await mod.publishVariant(variantId)).toBe("claimed-and-finished");
+    const [a] = await attempts(variantId);
+    const rec = fake.recordObjects.get(a.platform_key) as { text: string; facets: Array<{ index: { byteStart: number; byteEnd: number }; features: Array<Record<string, string>> }> };
+    expect(rec.text).toBe(text);
+    const bytes = Buffer.from(text, "utf8");
+    expect(rec.facets.map((f) => bytes.subarray(f.index.byteStart, f.index.byteEnd).toString("utf8"))).toEqual(["https://example.com/docs", "#build", "@alice.bsky.social"]);
+    expect(rec.facets[2].features[0].did).toBe("did:plc:alice0000000000000000000");
+    // the body in OUR database is the text as written; only the record sent to Bluesky carries the extra
+    expect((await mod.pool.query("select body from post_variants where id = $1", [variantId])).rows[0].body).toBe(text);
+  });
+
   it("the same job delivered twice, at the same moment, posts ONCE", async () => {
     const { variantId } = await newPost("delivered twice");
     const before = fake.count("/xrpc/com.atproto.repo.createRecord");

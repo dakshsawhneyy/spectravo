@@ -17,6 +17,7 @@ import { PROVIDER_HTTP_TIMEOUT_MS, ProviderTimeoutError, providerFetch } from "@
 import { newTid } from "@/lib/tid";
 // ONE grapheme counter for the whole app (M4 S1): the same function the composer and the server rules use.
 import { check as checkBluesky, LIMIT as BLUESKY_LIMIT } from "@/platforms/rules/bluesky";
+import { buildFacets, findSpans, mentionHandles, type Facet } from "@/platforms/rules/bluesky-facets";
 import { countGraphemes, prepareText } from "@/platforms/rules/common";
 import { explainRefusal, explainUnsure } from "./bluesky-errors";
 import type {
@@ -195,10 +196,49 @@ type CreateRecordInput = {
   did: string;
   rkey: string;
   text: string;
+  /** links, @mentions and #tags as Bluesky wants them (S4b). Empty = the record is exactly what it was before facets existed. */
+  facets?: Facet[];
 };
 
+/** How long Spectravo waits for Bluesky to say who an @handle is. Short on purpose: a slow answer must never hold a post back (the mention is then plain text). */
+export const MENTION_LOOKUP_MS = 3000;
+const DID = /^did:(plc|web):[a-zA-Z0-9._:%-]{1,512}$/;
+
+/** Ask Bluesky which account an @handle is. null = could not tell (unknown handle, no answer, odd answer): the mention stays plain text. */
+async function lookUpHandle(handle: string): Promise<string | null> {
+  try {
+    const res = await providerFetch(
+      `${blueskyServiceUrl()}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`,
+      { headers: { accept: "application/json" } },
+      MENTION_LOOKUP_MS,
+    );
+    if (res.status !== 200) return null;
+    const did = asObject(await readJson(res)).did;
+    return typeof did === "string" && DID.test(did) ? did : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The facets for the text that is about to be sent (`text` is already prepareText'd: the same string the record carries).
+ * Links and #tags need nothing from Bluesky. An @mention needs the account's did, so each different handle is looked up (at most 8, all at
+ * once, 3 s each). Anything that goes wrong here costs the mention its link and nothing else: the post is still sent, with the same text.
+ */
+export async function facetsFor(text: string): Promise<Facet[]> {
+  try {
+    const handles = mentionHandles(findSpans(text));
+    const found = await Promise.all(handles.map(async (h) => [h, await lookUpHandle(h)] as const));
+    const dids = new Map<string, string>();
+    for (const [h, did] of found) if (did) dids.set(h, did);
+    return buildFacets(text, dids);
+  } catch {
+    return [];
+  }
+}
+
 /** One createRecord call. Returns the HTTP response, or throws on timeout/network error. */
-function createRecordCall({ accessToken, did, rkey, text }: CreateRecordInput): Promise<Response> {
+function createRecordCall({ accessToken, did, rkey, text, facets }: CreateRecordInput): Promise<Response> {
   return providerFetch(
     `${blueskyServiceUrl()}/xrpc/com.atproto.repo.createRecord`,
     json(
@@ -206,7 +246,7 @@ function createRecordCall({ accessToken, did, rkey, text }: CreateRecordInput): 
         repo: did,
         collection: COLLECTION,
         rkey,
-        record: { $type: COLLECTION, text, createdAt: new Date().toISOString() },
+        record: { $type: COLLECTION, text, ...(facets && facets.length > 0 ? { facets } : {}), createdAt: new Date().toISOString() },
       },
       { authorization: `Bearer ${accessToken}` },
     ),
@@ -342,6 +382,9 @@ async function publish(input: Parameters<Provider["publish"]>[0]): Promise<Publi
   }
 
   let renewed = false;
+  // Links, #tags and @mentions become clickable (S4b). Worked out ONCE, before the first send, from the exact text that is sent; a re-send
+  // after a token renewal carries the same facets. It cannot fail the post (see facetsFor).
+  const facets = await facetsFor(text);
   for (;;) {
     let res: Response;
     try {
@@ -350,6 +393,7 @@ async function publish(input: Parameters<Provider["publish"]>[0]): Promise<Publi
         did: credentials.accountId,
         rkey,
         text,
+        facets,
       });
     } catch (err) {
       return classifyThrown(err);

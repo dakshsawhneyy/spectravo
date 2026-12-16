@@ -69,6 +69,10 @@ export function acceptSuggestion(env: FitEnv, o: OpenSuggestion): boolean {
   if (o.kind !== "fit" || o.result.kind !== "suggestion") return false;
   const p = o.platform;
   if (env.model().tabs[p].body !== o.base) return false; // the text changed after the suggestion was made: Accept would be a different change
+  // S-130 N3 (defence in depth): do not trust `o.base` alone. The rules give the same answer for the same text, so ask them again about the
+  // text that is in the box NOW; if that is not the suggestion in front of the person, it was made from other text and is not applied.
+  const now = fit(env.model().tabs[p].body, p);
+  if (now.kind !== "suggestion" || now.text !== o.result.text) return false;
   const a = acceptFit(env.model(), p, o.result.text);
   if (!a) return false;
   env.update(a.model);
