@@ -11,7 +11,7 @@
 //   node scripts/check-callback-logging.mjs            the built server (CI)
 //   node scripts/check-callback-logging.mjs --dev      `next dev`: must ALSO print nothing (next.config.ts `logging.incomingRequests` ignores /api/oauth/)
 //   node scripts/check-callback-logging.mjs --canary   a stub server that DOES print every request address: proves this check can see a leak
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -35,8 +35,16 @@ const isWin = process.platform === "win32";
 
 function killTree(child) {
   if (child.exitCode !== null) return;
-  if (isWin) spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
-  else child.kill("SIGKILL");
+  // Wait for taskkill to finish (spawnSync): the script ends right after, and a taskkill that has not run yet leaves `next dev` listening.
+  // On Linux/macOS the child leads its own process group (see start()), so one signal to the group ends npx and the server under it.
+  if (isWin) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+  else {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
+  }
 }
 
 function start(p, extraEnv = {}) {
@@ -44,11 +52,11 @@ function start(p, extraEnv = {}) {
   let child;
   if (canary) {
     const code = `require("http").createServer((q,r)=>{console.log("GET "+q.url);r.statusCode=303;r.setHeader("location","/connect/x?e=login");r.end()}).listen(${p},"127.0.0.1")`;
-    child = spawn(process.execPath, ["-e", code], { cwd: root, env });
+    child = spawn(process.execPath, ["-e", code], { cwd: root, env, detached: !isWin });
   } else if (dev) {
-    child = spawn(isWin ? "npx.cmd" : "npx", ["next", "dev", "-H", "127.0.0.1", "-p", String(p)], { cwd: root, env, shell: isWin });
+    child = spawn(isWin ? "npx.cmd" : "npx", ["next", "dev", "-H", "127.0.0.1", "-p", String(p)], { cwd: root, env, shell: isWin, detached: !isWin });
   } else {
-    child = spawn(process.execPath, [server], { cwd: root, env });
+    child = spawn(process.execPath, [server], { cwd: root, env, detached: !isWin });
   }
   const box = { child, out: "", exited: false, code: null };
   child.stdout.on("data", (d) => (box.out += d));
