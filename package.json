@@ -19,6 +19,8 @@
     "hooks:install": "git config core.hooksPath .githooks",
     "check:canary": "node scripts/secret-scan-canary.mjs",
     "check:built-app": "node scripts/check-built-app.mjs",
+    "check:hosted-gate": "node scripts/check-hosted-gate.mjs",
+    "check:callback-logging": "node scripts/check-callback-logging.mjs",
     "check:audit": "node scripts/audit-gate.mjs"
   },
   "dependencies": {

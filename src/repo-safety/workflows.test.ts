@@ -3,7 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { listRepoFiles, readRepoFile, repoRoot } from "./repo";
-import { lintSecretScanWorkflow, lintWorkflow } from "./workflows";
+import { lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow } from "./workflows";
 
 const SHA = "11d5960a326750d5838078e36cf38b85af677262";
 
@@ -163,5 +163,42 @@ describe("67 install from the lockfile only", () => {
       expect(s).not.toMatch(/^\s*(RUN|run:|-\s*run:)?\s*npm (install|i)\b/m);
     }
     expect(readRepoFile("Dockerfile")).toMatch(/RUN npm ci/);
+  });
+});
+
+describe("S-135 F4: the M5 built-server gates (tests 58, 60, 64) run in CI, not only by hand", () => {
+  const ci = readRepoFile(".github/workflows/ci.yml");
+  const pkg = readRepoFile("package.json");
+
+  it("the real ci.yml and package.json pass", () => {
+    expect(lintM5BuiltChecks(ci, pkg)).toEqual([]);
+  });
+
+  it.each([
+    ["the hosted gate with the real Docker build", "npm run check:hosted-gate -- --docker", /real Docker build/],
+    ["the hosted gate canary", "npm run check:hosted-gate -- --canary", /hosted gate canary/],
+    ["the built-server logging check", "npm run check:callback-logging\n", /built-server check/],
+    ["the dev-server check", "npm run check:callback-logging -- --dev", /dev-server check/],
+    ["the logging canary", "npm run check:callback-logging -- --canary", /logging canary/],
+  ])("break-it: deleting the step for %s is reported", (_name, line, message) => {
+    const mutated = ci.split("\n").map((l) => (l.trim() === `run: ${line.trim()}` ? l.replace("run: ", "run: echo removed # ") : l)).join("\n");
+    expect(mutated).not.toBe(ci);
+    expect(lintM5BuiltChecks(mutated, pkg).join("\n")).toMatch(message);
+  });
+
+  it("break-it: the clean build moved before the gate, or removed, is reported", () => {
+    const removed = ci.replace("      - run: npm run build\n      - name: Built server", "      - run: echo no build\n      - name: Built server");
+    expect(removed).not.toBe(ci);
+    expect(lintM5BuiltChecks(removed, pkg).join("\n")).toMatch(/clean `npm run build`/);
+  });
+
+  it("break-it: a package.json script that points somewhere else is reported", () => {
+    const bad = pkg.replace("node scripts/check-callback-logging.mjs", "node scripts/something-else.mjs");
+    expect(bad).not.toBe(pkg);
+    expect(lintM5BuiltChecks(ci, bad).join("\n")).toMatch(/check:callback-logging/);
+  });
+
+  it("break-it: a workflow with no such job at all is reported", () => {
+    expect(lintM5BuiltChecks("name: x\non: push\njobs: {}\n", pkg).join("\n")).toMatch(/no job in ci\.yml runs/);
   });
 });
