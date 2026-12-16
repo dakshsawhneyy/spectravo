@@ -6,6 +6,7 @@
 // row and column through the "context" argument: a ciphertext copied into another
 // row, or from the access column into the refresh column, will not decrypt.
 import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { getPool } from "@/lib/db";
 import type { Credentials } from "@/providers/types";
@@ -25,47 +26,26 @@ const ctxRefresh = (id: string) => `connection:${id}:refresh`;
  * UPDATE cannot do this job: when there is no row yet there is nothing to lock.)
  * The lock is released automatically at commit or rollback.
  */
-export async function saveConnection(input: {
+export type SaveConnectionInput = {
   workspaceId: string;
   userId: string;
   platform: string;
   credentials: Credentials;
-}): Promise<string> {
-  const { workspaceId, userId, platform, credentials } = input;
+  /** M5 (optional; Bluesky passes none). When the ACCESS token stops working (X: 2 h; LinkedIn: same as hardExpiresAt). */
+  tokenExpiresAt?: Date | null;
+  /** M5: the date after which a PERSON must act (LinkedIn: 60 days). */
+  hardExpiresAt?: Date | null;
+  /** M5: the scopes the platform granted. */
+  scopes?: string | null;
+  /** M5: the platform gives no refresh token (LinkedIn): an empty `credentials.refreshToken` is stored as NULL instead of encrypted. */
+  refreshTokenOptional?: boolean;
+};
+
+export async function saveConnection(input: SaveConnectionInput): Promise<string> {
   const client = await getPool().connect();
   try {
     await client.query("begin");
-    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `connection:${workspaceId}:${platform}:${credentials.accountId}`,
-    ]);
-    // Connecting the same account again updates the row (unique per workspace+platform+account).
-    const existing = await client.query(
-      "select id from connections where workspace_id = $1 and platform = $2 and external_account_id = $3",
-      [workspaceId, platform, credentials.accountId],
-    );
-    const id: string = existing.rows[0]?.id ?? randomUUID();
-    const access = encrypt(credentials.accessToken, ctxAccess(id));
-    const refresh = encrypt(credentials.refreshToken, ctxRefresh(id));
-    const saved = await client.query(
-      `insert into connections
-         (id, workspace_id, user_id, platform, external_account_id, account_label,
-          access_token_enc, refresh_token_enc, key_version, status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active')
-       on conflict (workspace_id, platform, external_account_id) do update set
-          account_label = excluded.account_label,
-          access_token_enc = excluded.access_token_enc,
-          refresh_token_enc = excluded.refresh_token_enc,
-          key_version = excluded.key_version,
-          status = 'active',
-          updated_at = now()
-       returning id`,
-      [id, workspaceId, userId, platform, credentials.accountId, credentials.accountLabel, access.ciphertext, refresh.ciphertext, access.keyVersion],
-    );
-    // Belt and braces: if anything ever bypassed the lock and the row has another id, the
-    // ciphertext we just wrote is bound to the wrong id. Roll back instead of saving it.
-    if (saved.rows[0]?.id !== id) {
-      throw new Error("connection id changed while saving; nothing was saved. Try connecting again.");
-    }
+    const id = await saveConnectionOn(client, input);
     await client.query("commit");
     return id;
   } catch (err) {
@@ -74,6 +54,55 @@ export async function saveConnection(input: {
   } finally {
     client.release();
   }
+}
+
+/**
+ * The body of saveConnection, for a caller that already holds a transaction (M5: the OAuth callback saves the connection, binds the
+ * pending tabs and resumes paused posts in ONE transaction). The caller owns begin / commit / rollback. Same lock, same checks.
+ */
+export async function saveConnectionOn(client: PoolClient, input: SaveConnectionInput): Promise<string> {
+  const { workspaceId, userId, platform, credentials } = input;
+  await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [
+    `connection:${workspaceId}:${platform}:${credentials.accountId}`,
+  ]);
+  // Connecting the same account again updates the row (unique per workspace+platform+account).
+  const existing = await client.query(
+    "select id from connections where workspace_id = $1 and platform = $2 and external_account_id = $3",
+    [workspaceId, platform, credentials.accountId],
+  );
+  const id: string = existing.rows[0]?.id ?? randomUUID();
+  const access = encrypt(credentials.accessToken, ctxAccess(id));
+  const noRefresh = input.refreshTokenOptional === true && credentials.refreshToken === "";
+  const refresh = noRefresh ? null : encrypt(credentials.refreshToken, ctxRefresh(id));
+  const saved = await client.query(
+    `insert into connections
+       (id, workspace_id, user_id, platform, external_account_id, account_label,
+        access_token_enc, refresh_token_enc, key_version, status,
+        token_expires_at, hard_expires_at, scopes)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10, $11, $12)
+     on conflict (workspace_id, platform, external_account_id) do update set
+        account_label = excluded.account_label,
+        access_token_enc = excluded.access_token_enc,
+        refresh_token_enc = excluded.refresh_token_enc,
+        key_version = excluded.key_version,
+        status = 'active',
+        status_reason = null,
+        token_expires_at = excluded.token_expires_at,
+        hard_expires_at = excluded.hard_expires_at,
+        scopes = excluded.scopes,
+        updated_at = now()
+     returning id`,
+    [
+      id, workspaceId, userId, platform, credentials.accountId, credentials.accountLabel, access.ciphertext, refresh?.ciphertext ?? null, access.keyVersion,
+      input.tokenExpiresAt ?? null, input.hardExpiresAt ?? null, input.scopes ?? null,
+    ],
+  );
+  // Belt and braces: if anything ever bypassed the lock and the row has another id, the
+  // ciphertext we just wrote is bound to the wrong id. Roll back instead of saving it.
+  if (saved.rows[0]?.id !== id) {
+    throw new Error("connection id changed while saving; nothing was saved. Try connecting again.");
+  }
+  return id;
 }
 
 // access and refresh are encrypted in one call each but share ONE key_version column,
@@ -92,11 +121,13 @@ export type ConnectionRow = {
   status: string;
 };
 
-export function credentialsFromRow(row: ConnectionRow): Credentials {
-  if (!row.refresh_token_enc) throw new Error("This connection has no saved refresh token. Reconnect the account.");
+export function credentialsFromRow(row: ConnectionRow, opts: { refreshTokenOptional?: boolean } = {}): Credentials {
+  // Bluesky (default): a row without a refresh token is damaged, so this throws exactly as before M5.
+  // LinkedIn (refreshTokenOptional): there is none by design; the credentials carry "".
+  if (!row.refresh_token_enc && !opts.refreshTokenOptional) throw new Error("This connection has no saved refresh token. Reconnect the account.");
   return {
     accessToken: decrypt(row.access_token_enc, row.key_version, ctxAccess(row.id)),
-    refreshToken: decrypt(row.refresh_token_enc, row.key_version, ctxRefresh(row.id)),
+    refreshToken: row.refresh_token_enc ? decrypt(row.refresh_token_enc, row.key_version, ctxRefresh(row.id)) : "",
     accountId: row.external_account_id,
     accountLabel: row.account_label,
   };
@@ -135,8 +166,14 @@ export async function markConnectionExpired(connectionId: string, workspaceId: s
  * text, their `included` flag or their `linked` flag. Safe to run again (it finds nothing the second time).
  * Returns how many tabs were bound.
  */
-export async function bindPendingTabs(workspaceId: string, platform: string, connectionId: string): Promise<number> {
-  const r = await getPool().query(
+export async function bindPendingTabs(
+  workspaceId: string,
+  platform: string,
+  connectionId: string,
+  /** M5: run inside the caller's transaction (the OAuth callback binds the tabs in the same transaction that saves the connection). */
+  client: { query: PoolClient["query"] } = getPool(),
+): Promise<number> {
+  const r = await client.query(
     `update post_variants set connection_id = $1, pending_platform = null
       where workspace_id = $2 and pending_platform = $3 and connection_id is null and status = 'draft'`,
     [connectionId, workspaceId, platform],
