@@ -14,6 +14,7 @@
 // RULES (enforced by eslint.config.mjs): no bare `fetch` in this folder. Every call
 // goes through `providerFetch` (12 s timeout). Never log tokens or the app password.
 import { PROVIDER_HTTP_TIMEOUT_MS, ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
+import { scrub } from "@/lib/alerts";
 import { newTid } from "@/lib/tid";
 // ONE grapheme counter for the whole app (M4 S1): the same function the composer and the server rules use.
 import { check as checkBluesky, LIMIT as BLUESKY_LIMIT } from "@/platforms/rules/bluesky";
@@ -54,10 +55,15 @@ function asObject(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
 }
 
-/** A server-provided sentence, shortened so a weird response cannot flood the UI or the DB. */
+/**
+ * A server-provided sentence, shortened so a weird response cannot flood the UI or the DB. S-136: it is also scrubbed of anything shaped
+ * like a login token, a Bearer value or a webhook address BEFORE it is shortened (a cut token would no longer look like one), because
+ * this text is stored (publish_attempts.error_message), shown on the post page and put in alerts, and a platform answer can echo what
+ * we sent. The same scrub the alerts use (src/lib/alerts.ts).
+ */
 function serverSays(body: unknown): string {
   const b = asObject(body) as XrpcError;
-  const text = typeof b.message === "string" ? b.message : typeof b.error === "string" ? b.error : "";
+  const text = scrub(typeof b.message === "string" ? b.message : typeof b.error === "string" ? b.error : "");
   return text.length > 200 ? `${text.slice(0, 200)}...` : text;
 }
 
