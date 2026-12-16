@@ -269,5 +269,5 @@ docker compose exec postgres psql -U spectravo -d spectravo -c "update users set
 docker compose exec postgres psql -U spectravo -d spectravo -c "delete from recovery_codes where user_id in (select id from users where email = 'you@example.com')"
 ```
 
-Not built: a QR code, "remember this device", WebAuthn/passkeys, and 2FA that is on by default for a hosted plan (the checklist says "ideally on by default
+Not built: a QR code, "remember this device" in the sense of skipping the 2FA code (the known-browser cookie only changes which sign-in limit counts an attempt, never the password or the code), WebAuthn/passkeys, and 2FA that is on by default for a hosted plan (the checklist says "ideally on by default
 for the hosted plan"; hosted mode is out of scope here).
