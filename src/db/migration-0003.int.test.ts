@@ -113,6 +113,8 @@ describe.skipIf(!url)("migration 0003 on a database that already has data", () =
 
     // and running the migration again is a no-op
     await migrate(drizzle(pool), { migrationsFolder: "drizzle" });
-    expect((await pool.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(4);
+    // (one row per migration file in the journal; counted from the journal so a later migration does not break this test)
+    const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: unknown[] };
+    expect((await pool.query("select count(*)::int n from drizzle.__drizzle_migrations")).rows[0].n).toBe(journal.entries.length);
   }, 120_000);
 });
