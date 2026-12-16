@@ -1,3 +1,5 @@
+import { readdirSync, statSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { checkRequestOrigin } from "./csrf";
@@ -153,5 +155,35 @@ describe("S-137 F2: the Origin's scheme must be the app's scheme", () => {
     expect(res.headers.get("x-spectravo-refused")).toBe("origin_scheme");
     const ok = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
     expect(ok.status).not.toBe(403);
+  });
+});
+
+// S-137 F4 / K3: the proxy's matcher could skip /security (`(?!_next/static|_next/image|security)`) and no test failed. A Server Action can be
+// posted to ANY page path, so a page the proxy does not see loses the "cookie but no Origin" rule. The routes below are not typed in by hand:
+// they are found by scanning src/app, so a new page is covered the moment it exists.
+describe("S-137 K3: the proxy matcher covers every page and route of the app", () => {
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n)) : [path.join(dir, n)]));
+  const appDir = path.resolve(__dirname, "../app");
+  /** "/security/page.tsx" -> "/security"; "/posts/[id]/page.tsx" -> "/posts/x"; "(group)" folders are not part of the address. */
+  const routes = walk(appDir)
+    .map((f) => path.relative(appDir, f).split(path.sep).join("/"))
+    .filter((f) => /(^|\/)(page\.tsx|route\.ts|not-found\.tsx)$/.test(f))
+    .map((f) => "/" + f.replace(/(^|\/)(page\.tsx|route\.ts|not-found\.tsx)$/, "").split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => s.replace(/^\[\.\.\.?\w+\]$/, "x").replace(/^\[\w+\]$/, "x")).join("/"));
+
+  it("the scan finds the pages (it is not silently empty): /, /security, /compose and the API routes are among them", () => {
+    expect(routes).toEqual(expect.arrayContaining(["/", "/security", "/compose", "/api/health", "/api/hello"]));
+    expect(routes.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("every page and route found in src/app is matched, and so is a path that does not exist (a Server Action can be posted anywhere)", async () => {
+    const { config } = await import("../proxy");
+    const re = new RegExp(`^${config.matcher[0]}$`);
+    for (const r of [...routes, "/does-not-exist", "/security/anything", "/a/b/c/d"]) expect(re.test(r), r).toBe(true);
+  });
+
+  it("the ONLY paths the matcher skips are the build's own _next/static and _next/image (no page name may be added to the skip list)", async () => {
+    const { config } = await import("../proxy");
+    const skipped = /\(\?!([^)]*)\)/.exec(config.matcher[0])?.[1].split("|");
+    expect(skipped).toEqual(["_next/static", "_next/image"]);
   });
 });
