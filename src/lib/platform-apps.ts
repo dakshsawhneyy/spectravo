@@ -1,7 +1,7 @@
 // The user's own developer app (X, LinkedIn): Client ID, Client Secret, and the exact callback address registered with them.
 //
 // THE ONLY FILE that selects or writes `platform_apps` or decrypts `client_secret_enc` (design 16c seam 2, test 59; a lint
-// in src/lib/platform-apps.lint.test.ts fails if any other source file does). Everything that needs the keys (the callback, publish,
+// in src/repo-safety/m5-rules.test.ts, rule 59, fails if any other source file does). Everything that needs the keys (the callback, publish,
 // "Test my connection", the resolver) gets them through getAppCredentials, so the day a second resolver for platform-managed credentials
 // exists (hosted mode, M11) it is added HERE and nowhere else.
 //

@@ -89,7 +89,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
           <input id="csec" className="in" name="clientSecret" type="password" required placeholder={app ? "Client Secret (saved; paste a new one to replace it)" : "Client Secret"} autoComplete="off" />
           <div><button type="submit" className="btn btn-primary">{app ? "Replace keys" : "Save keys"}</button></div>
         </form>
-        {app ? <p className="note-line">Saved. The secret is stored encrypted and is never shown again.</p> : null}
+        {/* after "Save keys" the notice above already says this; the note stays for every other visit (S-135 F8: it was shown twice) */}
+        {app && e !== "keys_saved" ? <p className="note-line">Saved. The secret is stored encrypted and is never shown again.</p> : null}
         {callbackChanged ? (
           <form action={acknowledgeCallbackAction} className="form-col">
             <input type="hidden" name="platform" value={platform} />

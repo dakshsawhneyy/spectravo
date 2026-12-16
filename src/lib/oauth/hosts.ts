@@ -1,6 +1,6 @@
 // The fixed list of platform addresses (design 3 / test 66: no SSRF). Every request an OAuth or platform provider makes is built from
 // THIS table, never from user input: a pasted Client ID, a post link, a Host header or a query string can never choose where Spectravo
-// sends a token. A lint (src/lib/oauth/ssrf-lint.test.ts) fails if the first argument of providerFetch in the provider and OAuth code
+// sends a token. A lint (src/repo-safety/m5-rules.test.ts, rule 66) fails if the first argument of providerFetch in the provider and OAuth code
 // is not built from `platformUrl()` / `PLATFORM_HOSTS`.
 //
 // The two addresses of each platform come from the official docs read on 7 Dec (design 4a, 4b: VERIFIED S-074); the paths are the
