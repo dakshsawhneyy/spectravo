@@ -97,3 +97,15 @@ this branch (another branch builds them); when they land they must be added to t
 compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot
 hurt posts or tokens, and the compose file only publishes the port on `127.0.0.1`, but on a public server it is an open write path.
 Fix when the smoke test moves to `/api/health` plus a real flow: delete the route. Not done here because CI depends on it.
+
+## Sessions and the cookie
+
+* **Rotation (fixation):** every sign-in (and the first-account setup) creates a brand-new random 32-byte token. The session cookie the
+  browser sent along is never "upgraded": its row is deleted in the same transaction, so a cookie value planted by an attacker before
+  login is useless afterwards. Expired rows are swept at the same time. Other browsers' sessions of the same person stay valid.
+* **Cookie `spectravo_session`:** `HttpOnly` (scripts on the page cannot read it), `SameSite=Lax` (not sent on cross-site POSTs; Lax rather
+  than Strict so a link in an alert still opens you signed in), path `/`, 30 days. **`Secure`** is set when the app is served over https:
+  `APP_BASE_URL` starts with `https://`, or the proxy sends `X-Forwarded-Proto: https`. Over plain `http://localhost` it is off (it would
+  not work otherwise). Behind an https proxy, set `APP_BASE_URL=https://your.domain` so the flag never depends on a header.
+* **Storage:** the database keeps only the SHA-256 of the token. A copy of the database cannot sign anyone in.
+* **Logout** deletes the session row on the server, so a copied cookie value stops working at once (not only the browser's copy).

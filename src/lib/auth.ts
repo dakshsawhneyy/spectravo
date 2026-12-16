@@ -131,20 +131,42 @@ export async function signIn(email: string, password: string, address: string): 
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** Creates a session row and sets the cookie. Call from a Server Action / route handler. */
+/** Should the cookie carry the Secure flag? Yes when the app is served over https: APP_BASE_URL says https, or the proxy said so. */
+export function cookieIsSecure(env: Record<string, string | undefined>, forwardedProto: string | null): boolean {
+  return /^https:\/\//i.test(env.APP_BASE_URL ?? "") || forwardedProto?.split(",")[0]?.trim().toLowerCase() === "https";
+}
+
+export const SESSION_LENGTH_MS = SESSION_DAYS * 24 * 3600 * 1000;
+
+/**
+ * Creates a session row and sets the cookie. Call from a Server Action / route handler.
+ *
+ * Session fixation (S-136): a login ALWAYS mints a brand-new random token. Whatever session cookie the browser sent along
+ * (planted by an attacker, or left over from an earlier sign-in) is never "upgraded": its row is deleted in the same transaction
+ * that creates the new one, so it stops working the moment the person signs in. Expired rows are swept here too.
+ */
 export async function startSession(userId: string, workspaceId: string): Promise<void> {
+  const jar = await cookies();
+  const presented = jar.get(SESSION_COOKIE)?.value;
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
-  await getPool().query(
-    "insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)",
-    [workspaceId, userId, sha256(token), expiresAt],
-  );
+  const expiresAt = new Date(Date.now() + SESSION_LENGTH_MS);
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    await client.query("delete from sessions where expires_at < now() or token_hash = $1", [presented ? sha256(presented) : null]);
+    await client.query("insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)", [workspaceId, userId, sha256(token), expiresAt]);
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
   const h = await headers();
-  const https = h.get("x-forwarded-proto") === "https";
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: https, // plain http://localhost must keep working for self-hosters
+  jar.set(SESSION_COOKIE, token, {
+    httpOnly: true, // JavaScript on the page cannot read it (an XSS bug cannot steal the session)
+    sameSite: "lax", // not sent on cross-site POSTs; Lax (not Strict) so a link to the app from an alert still arrives signed in
+    secure: cookieIsSecure(process.env, h.get("x-forwarded-proto")), // plain http://localhost must keep working for self-hosters
     path: "/",
     expires: expiresAt,
   });
