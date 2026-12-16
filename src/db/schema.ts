@@ -63,6 +63,15 @@ export const VARIANT_STATUSES = [
 ] as const;
 export type VariantStatus = (typeof VARIANT_STATUSES)[number];
 
+// M5: the two platforms that connect through the OAuth engine (src/lib/oauth). Bluesky does not: it uses an app password.
+// One list, used by the callback route's allowlist, by platform_apps and by the one-account-per-platform index below.
+export const OAUTH_PLATFORMS = ["x", "linkedin"] as const;
+export type OAuthPlatform = (typeof OAUTH_PLATFORMS)[number];
+
+// M5: what `connections.status` may hold (it was only a comment before; the pause logic keys off it).
+export const CONNECTION_STATUSES = ["active", "expired", "revoked"] as const;
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
 // "unknown" = timed out / answer lost: check the platform, do NOT blindly retry.
 export const ATTEMPT_STATUSES = ["started", "succeeded", "failed", "unknown"] as const;
 export type AttemptStatus = (typeof ATTEMPT_STATUSES)[number];
@@ -175,12 +184,27 @@ export const connections = pgTable(
     keyVersion: integer("key_version").notNull(),
     // When the platform will stop accepting the access token (LinkedIn: ~60 days).
     tokenExpiresAt: timestamptz("token_expires_at"),
-    // "active" | "expired" | "revoked". Posts pause (not vanish) when not active.
+    // "active" | "expired" | "revoked" (CONNECTION_STATUSES, checked below). Posts pause (not vanish) when not active.
     status: text("status").notNull().default("active"),
+    // M5: the date after which a PERSON must act (LinkedIn: now + expires_in = 60 days; X: NULL, its refresh is failure-driven).
+    // token_expires_at above is the ACCESS token's own expiry (X: 2 h).
+    hardExpiresAt: timestamptz("hard_expires_at"),
+    // M5: the scopes the platform said it granted, why the connection is not active
+    // (token_expired | refresh_rejected | revoked_by_user), and the last "Test my connection" result (plain lines, no secrets).
+    scopes: text("scopes"),
+    statusReason: text("status_reason"),
+    lastCheck: jsonb("last_check"),
+    lastCheckAt: timestamptz("last_check_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    // M5 (decision D10, design 4d step 9): ONE connection per platform for X and LinkedIn, enforced by the database, on the first
+    // connect too. Partial, so Bluesky rows (which may already be several) are not touched and this cannot fail on them.
+    uniqueIndex("connections_one_per_platform_m5")
+      .on(t.workspaceId, t.platform)
+      .where(sql`${t.platform} in (${sql.raw(OAUTH_PLATFORMS.map((p) => `'${p}'`).join(", "))})`),
+    check("connections_status_known", oneOf(t.status, CONNECTION_STATUSES)),
     // Connecting the same account twice updates the row instead of duplicating it.
     uniqueIndex("connections_account_unique").on(
       t.workspaceId,
@@ -191,13 +215,83 @@ export const connections = pgTable(
     unique("connections_ws_id_unique").on(t.workspaceId, t.id),
     // RESTRICT: a user who still owns connections cannot be deleted (F2).
     // Deleting the whole workspace is the one way to erase everything.
-    // TODO(M5): token_expires_at is a fact, `status` is what we last learned; a
+    // TODO(M5, slice A3): token_expires_at is a fact, `status` is what we last learned; a
     // reconciliation step must flip status to 'expired' (and pause posts).
     foreignKey({
       name: "connections_user_fk",
       columns: [t.workspaceId, t.userId],
       foreignColumns: [users.workspaceId, users.id],
     }).onDelete("restrict"),
+  ],
+);
+
+// ---- M5: the user's own developer app, and the round trip of one connect ------------------------------------------
+
+// The user's OWN X / LinkedIn developer app (design section 2). One per platform per workspace. `client_id` is not a secret (it is in
+// every authorize URL); the Client Secret is encrypted with AAD `platform_app:<workspace_id>:<platform>:client_secret`, a NATURAL key,
+// so the AAD is known before the upsert. Read ONLY through getAppCredentials (src/lib/platform-apps.ts, lint-enforced).
+// `credential_source` says whose app a row is. In M5 the database itself can only hold 'user' (CHECK below), so a self-hosted
+// install cannot store a platform-managed credential. THE CHECK IS PERMANENT: no later migration may drop or relax it (design 2,
+// rev 2.2 M2; a test fails if one does). Hosted platform-app secrets never need a row: they come from the hosting secret store.
+export const platformApps = pgTable(
+  "platform_apps",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    platform: text("platform").notNull(),
+    clientId: text("client_id").notNull(),
+    clientSecretEnc: text("client_secret_enc").notNull(),
+    keyVersion: integer("key_version").notNull(),
+    // The exact callback address registered in the platform's portal when the keys were saved (APP_BASE_URL + /api/oauth/<platform>/callback).
+    redirectUri: text("redirect_uri").notNull(),
+    credentialSource: text("credential_source").notNull().default("user"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("platform_apps_ws_platform_unique").on(t.workspaceId, t.platform),
+    // Target for composite (workspace_id, id) foreign keys, like every tenant table.
+    unique("platform_apps_ws_id_unique").on(t.workspaceId, t.id),
+    check("platform_apps_platform_known", oneOf(t.platform, OAUTH_PLATFORMS)),
+    check("platform_apps_credential_source_user_only", sql`${t.credentialSource} = 'user'`),
+  ],
+);
+
+export const OAUTH_PURPOSES = ["connect", "reconnect"] as const;
+
+// One row = one pending connect (CSRF `state` + the PKCE verifier). Only the HASH of the state is stored; the verifier is encrypted
+// with AAD `oauth_state:<state_hash>:verifier`. Ten-minute life, single use (DELETE ... RETURNING in src/lib/oauth/callback.ts).
+export const oauthStates = pgTable(
+  "oauth_states",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    platform: text("platform").notNull(),
+    stateHash: text("state_hash").notNull().unique(),
+    // PKCE (X). NULL for LinkedIn, which has no PKCE for self-serve apps. key_version goes with it.
+    codeVerifierEnc: text("code_verifier_enc"),
+    keyVersion: integer("key_version"),
+    redirectUri: text("redirect_uri").notNull(),
+    purpose: text("purpose").notNull(),
+    expectedAccountId: text("expected_account_id"),
+    createdAt: createdAt(),
+    expiresAt: timestamptz("expires_at").notNull(),
+  },
+  (t) => [
+    index("oauth_states_expires_idx").on(t.expiresAt),
+    foreignKey({
+      name: "oauth_states_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+    check("oauth_states_platform_known", oneOf(t.platform, OAUTH_PLATFORMS)),
+    check("oauth_states_purpose_known", oneOf(t.purpose, OAUTH_PURPOSES)),
+    check("oauth_states_verifier_has_key_version", sql`(${t.codeVerifierEnc} is null) = (${t.keyVersion} is null)`),
   ],
 );
 
@@ -418,7 +512,8 @@ export const publishAttempts = pgTable(
 
 // ---- alerts outbox (M3) -----------------------------------------------------
 
-export const ALERT_KINDS = ["live", "failed", "missed", "unknown_stuck"] as const;
+// M5: three account-level kinds (no post involved): the login is about to end, the login ended, and "please check by hand".
+export const ALERT_KINDS = ["live", "failed", "missed", "unknown_stuck", "connection_expiring", "connection_expired", "check_needed"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 export const ALERT_CHANNELS = ["discord", "ntfy"] as const;
 export type AlertChannel = (typeof ALERT_CHANNELS)[number];
@@ -438,7 +533,10 @@ export const alerts = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    postVariantId: uuid("post_variant_id").notNull(),
+    // Exactly ONE of post_variant_id / connection_id is set (CHECK below): a post alert is about a variant; an account-level alert
+    // ("your LinkedIn login ends in 7 days") has no variant, only the connection.
+    postVariantId: uuid("post_variant_id"),
+    connectionId: uuid("connection_id"),
     kind: text("kind").notNull(),
     channel: text("channel").notNull(),
     // "<kind>:<variant id>:<attempt number>:<channel>": the same event cannot create two rows.
@@ -459,6 +557,12 @@ export const alerts = pgTable(
       columns: [t.workspaceId, t.postVariantId],
       foreignColumns: [postVariants.workspaceId, postVariants.id],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "alerts_connection_fk",
+      columns: [t.workspaceId, t.connectionId],
+      foreignColumns: [connections.workspaceId, connections.id],
+    }).onDelete("cascade"),
+    check("alerts_one_subject", sql`(${t.postVariantId} is null) <> (${t.connectionId} is null)`),
     check("alerts_kind_known", oneOf(t.kind, ALERT_KINDS)),
     check("alerts_channel_known", oneOf(t.channel, ALERT_CHANNELS)),
     check("alerts_status_known", oneOf(t.status, ALERT_STATUSES)),

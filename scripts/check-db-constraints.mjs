@@ -102,7 +102,7 @@ try {
     );
 
   console.log("--- cross-workspace rows (F5 / A10): composite foreign keys ---");
-  await mustFail("connection owned by a user of ANOTHER workspace", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'x', 'z', 'z', 'c', 1)`, [wsA, userB], { code: "23503", constraint: "connections_user_fk" });
+  await mustFail("connection owned by a user of ANOTHER workspace", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'bluesky', 'z', 'z', 'c', 1)`, [wsA, userB], { code: "23503", constraint: "connections_user_fk" });
   await mustFail("post owned by a user of ANOTHER workspace", `insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, gen_random_uuid(), 'hi')`, [wsA, userB], { code: "23503", constraint: "posts_user_fk" });
   await mustFail("variant in workspace A pointing at a post of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postB, connAx], { code: "23503", constraint: "post_variants_post_fk" });
   await mustFail("variant in workspace A pointing at a connection of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postA, connBx], { code: "23503", constraint: "post_variants_connection_fk" });
@@ -295,6 +295,63 @@ try {
     await client.query("delete from posts where id = $1", [p]);
     const r = await one("select (select count(*) from variant_suggestions where post_variant_id = $1)::int + (select count(*) from variant_copies where post_variant_id = $1)::int as n", [v]);
     if (r.n !== 0) throw new Error("rows survived");
+  });
+
+  console.log("--- M5: platform apps, oauth states, one account per platform, account-level alerts (migration 0004) ---");
+  const insApp = (ws, platform, source = "user") =>
+    client.query(
+      `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source)
+       values ($1, $2, 'client-id', 'ciphertext', 1, 'http://127.0.0.1:3000/api/oauth/' || $2 || '/callback', $3)`,
+      [ws, platform, source],
+    );
+  await mustWork("a platform_apps row for X is accepted", async () => { await insApp(wsA, "x"); });
+  await mustFail("platform_apps with credential_source 'platform' (the CHECK is permanent: a self-host database cannot hold a platform-managed credential)", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source) values ($1, 'x', 'c', 'e', 1, 'http://127.0.0.1:3000/api/oauth/x/callback', 'platform')`, [wsA], { code: "23514", constraint: "platform_apps_credential_source_user_only" });
+  await mustFail("platform_apps with credential_source 'hosted'", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source) values ($1, 'linkedin', 'c', 'e', 1, 'http://127.0.0.1:3000/api/oauth/linkedin/callback', 'hosted')`, [wsA], { code: "23514", constraint: "platform_apps_credential_source_user_only" });
+  await mustFail("platform_apps for a platform that has no OAuth (bluesky)", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri) values ($1, 'bluesky', 'c', 'e', 1, 'http://127.0.0.1:3000/x')`, [wsA], { code: "23514", constraint: "platform_apps_platform_known" });
+  await isolated(async () => {
+    await insApp(wsA, "linkedin");
+    try {
+      await insApp(wsA, "linkedin");
+      report(false, "two platform_apps rows for the same workspace and platform", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "platform_apps_ws_platform_unique", "two platform_apps rows for the same workspace and platform are refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  const insState = (ws, user, platform = "x", purpose = "connect", extraCols = "", extraVals = []) =>
+    client.query(
+      `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at ${extraCols})
+       values ($1, $2, $3, 'hash-' || gen_random_uuid()::text, 'http://127.0.0.1:3000/api/oauth/x/callback', $4, now() + interval '10 minutes' ${extraVals.length ? ", " + extraVals.map((_, i) => `$${i + 5}`).join(", ") : ""})`,
+      [ws, user, platform, purpose, ...extraVals],
+    );
+  await mustWork("an oauth_states row is accepted", async () => { await insState(wsA, userA); });
+  await mustFail("oauth_states for a user of ANOTHER workspace", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'h-other', 'r', 'connect', now())`, [wsA, userB], { code: "23503", constraint: "oauth_states_user_fk" });
+  await mustFail("oauth_states with a made-up purpose", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'h-p', 'r', 'bogus', now())`, [wsA, userA], { code: "23514", constraint: "oauth_states_purpose_known" });
+  await mustFail("oauth_states with a verifier but no key version (a verifier nobody can decrypt)", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at, code_verifier_enc) values ($1, $2, 'x', 'h-v', 'r', 'connect', now(), 'c')`, [wsA, userA], { code: "23514", constraint: "oauth_states_verifier_has_key_version" });
+  await isolated(async () => {
+    await client.query(`insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'same-hash', 'r', 'connect', now())`, [wsA, userA]);
+    try {
+      await client.query(`insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'linkedin', 'same-hash', 'r', 'connect', now())`, [wsA, userA]);
+      report(false, "the same state hash twice", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "oauth_states_state_hash_unique", "the same state hash twice is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustFail("a SECOND 'x' connection in the same workspace (different account) is refused by the unique index (test 40)", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'x', 'another-x-account', 'other', 'c', 1)`, [wsA, userA], { code: "23505", constraint: "connections_one_per_platform_m5" });
+  await mustFail("a second 'linkedin' connection in one workspace is refused", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) select $1, $2, 'linkedin', 'li-' || n, 'li', 'c', 1 from generate_series(1, 2) n`, [wsA, userA], { code: "23505", constraint: "connections_one_per_platform_m5" });
+  await mustWork("several Bluesky connections in one workspace are still allowed (the index is partial)", async () => {
+    await insConn(wsA, userA, "bluesky", "bsky-1");
+    await insConn(wsA, userA, "bluesky", "bsky-2");
+  });
+  await mustFail("a connection with a made-up status", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version, status) values ($1, $2, 'bluesky', 'st', 'st', 'c', 1, 'bogus')`, [wsA, userA], { code: "23514", constraint: "connections_status_known" });
+  const insConnAlert = (ws, conn, kind, key) =>
+    client.query(`insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key) values ($1, $2, $3, 'discord', $4)`, [ws, conn, kind, key]);
+  await mustWork("an account-level alert (connection_expired, no post) is accepted", async () => { await insConnAlert(wsA, connAx, "connection_expired", "ce-1"); });
+  await mustFail("an alert about BOTH a post and an account", `insert into alerts (workspace_id, post_variant_id, connection_id, kind, channel, dedupe_key) values ($1, $2, $3, 'live', 'discord', 'both-1')`, [wsA, variantA, connAx], { code: "23514", constraint: "alerts_one_subject" });
+  await mustFail("an alert about NEITHER a post nor an account", `insert into alerts (workspace_id, kind, channel, dedupe_key) values ($1, 'live', 'discord', 'neither-1')`, [wsA], { code: "23514", constraint: "alerts_one_subject" });
+  await mustFail("an account-level alert in workspace A pointing at a connection of workspace B", `insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key) values ($1, $2, 'connection_expired', 'discord', 'xws-1')`, [wsA, connBx], { code: "23503", constraint: "alerts_connection_fk" });
+  await mustWork("the three new alert kinds are accepted", async () => {
+    await insConnAlert(wsA, connAx, "connection_expiring", "k-expiring");
+    await client.query(`insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key) values ($1, $2, 'check_needed', 'ntfy', 'k-check')`, [wsA, variantA]);
   });
 
   console.log("--- deleting things (F2) ---");

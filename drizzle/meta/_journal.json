@@ -29,6 +29,13 @@
       "when": 1796479121991,
       "tag": "0003_m4_composer",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797400152137,
+      "tag": "0004_m5_connect",
+      "breakpoints": true
     }
   ]
 }
