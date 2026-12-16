@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { appKeysReaderViolations, modeRuleViolations, shippedSource, ssrfViolations, type SourceFile } from "./m5-rules";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { appKeysReaderViolations, hostedImportViolations, modeRuleViolations, shippedSource, ssrfViolations, type SourceFile } from "./m5-rules";
+import { repoRoot } from "./repo";
 
 const H = ["hos", "ted"].join(""); // the other mode's name, built here so this file does not hold the literal
 const f = (path: string, text: string): SourceFile => ({ path, text });
@@ -103,5 +106,35 @@ describe("test 66 canary: the SSRF rule", () => {
     ["a multi-line call", "providerFetch(\n  platformUrl('linkedin', 'api', '/rest/posts'),\n  { method: 'POST', headers: { a: 'b' } },\n)"],
   ])("accepts %s", (_n, call) => {
     expect(bad("src/providers/x.ts", call)).toEqual([]);
+  });
+});
+
+describe("test 60: the paid-mode folder cannot reach a self-host build", () => {
+  it("the real source imports nothing from it (the folder does not exist in this build)", () => {
+    expect(hostedImportViolations(real)).toEqual([]);
+  });
+
+  it("the build configuration keeps it out: .dockerignore lists it and tsconfig.json excludes it", () => {
+    const ignore = readFileSync(path.join(repoRoot, ".dockerignore"), "utf8").split(/\r?\n/).map((l) => l.trim());
+    expect(ignore).toContain("src/hosted");
+    const ts = JSON.parse(readFileSync(path.join(repoRoot, "tsconfig.json"), "utf8")) as { exclude?: string[] };
+    expect(ts.exclude).toContain("src/hosted");
+  });
+
+  it.each([
+    ["an alias import", `import { x } from "@/hosted/plans";`],
+    ["a relative import", `import x from "../hosted/plans";`],
+    ["a path import", `import x from "src/hosted/plans";`],
+    ["a dynamic import", `const m = await import("@/hosted/plans");`],
+    ["require", `const m = require("../../hosted/x");`],
+    ["a re-export", `export * from "@/hosted/plans";`],
+    ["a side-effect import", `import "@/hosted/boot";`],
+  ])("catches %s from a feature file", (_n, text) => {
+    expect(hostedImportViolations([f("src/lib/feature.ts", text)]).length).toBe(1);
+  });
+
+  it("allows imports inside the folder itself, other words, and comments", () => {
+    expect(hostedImportViolations([f("src/hosted/a.ts", `import { x } from "@/hosted/b";`)])).toEqual([]);
+    expect(hostedImportViolations([f("src/lib/feature.ts", `import { x } from "@/lib/self-hosted-notes";\n// import y from "@/hosted/z";`)])).toEqual([]);
   });
 });

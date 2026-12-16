@@ -111,3 +111,19 @@ export function ssrfViolations(files: SourceFile[]): string[] {
   }
   return out;
 }
+
+// ---- test 60 (3) --------------------------------------------------------------------------------------------------------------------
+
+/** No file outside src/hosted/** may import from it (the directory does not exist in M5; M11 may add it, and this rule must already hold). */
+export function hostedImportViolations(files: SourceFile[]): string[] {
+  const out: string[] = [];
+  const spec = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bimport\s+)(["'`])([^"'`]*)\1/g;
+  for (const f of files) {
+    if (f.path.startsWith("src/hosted/")) continue;
+    const code = stripComments(f.text);
+    for (const m of code.matchAll(spec)) {
+      if (/(^|[/@])hosted(\/|$)/.test(m[2]) || /(^|\/)src\/hosted(\/|$)/.test(m[2])) out.push(`${f.path}: imports "${m[2]}" (code outside src/hosted/** must not reach it)`);
+    }
+  }
+  return out;
+}
