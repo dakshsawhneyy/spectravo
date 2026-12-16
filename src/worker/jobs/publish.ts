@@ -31,7 +31,7 @@ import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
 import type { PublishJobData } from "@/lib/queue";
-import { cannotDecryptMessage } from "@/lib/platform-name";
+import { cannotDecryptMessage, noProviderMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
@@ -194,7 +194,7 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
   }
   const provider = providerFor(row.platform);
   if (!provider || !c.platformKey) {
-    return { outcome: "failed", code: "no_provider", retryable: false, message: `Spectravo cannot post to "${row.platform}" yet. Nothing was posted.` };
+    return { outcome: "failed", code: "no_provider", retryable: false, message: noProviderMessage(row.platform) };
   }
   if (row.status !== "active") {
     return { outcome: "failed", code: "connection_inactive", retryable: false, message: "The account needs to be reconnected. Nothing was posted." };

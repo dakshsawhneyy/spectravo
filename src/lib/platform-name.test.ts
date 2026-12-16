@@ -7,6 +7,7 @@ import {
   cannotDecryptMessage,
   connectFirstMessage,
   liveDetail,
+  noProviderMessage,
   noRecordMessage,
   notSureDetail,
   platformName,
@@ -82,6 +83,14 @@ describe("test 47: the sentences that named Bluesky", () => {
     expect(buildAlertMessage(ctx("bluesky")).title).toBe("Your post is live on Bluesky");
     expect(buildAlertMessage(ctx("x")).title).toBe("Your post is live on X");
     expect(buildAlertMessage(ctx("linkedin")).title).toBe("Your post is live on LinkedIn");
+  });
+
+  it("S-135 F7: the 'no provider' sentence names the platform and never shows the raw id or quotes", () => {
+    expect(noProviderMessage("x")).toBe("Spectravo cannot post to X yet. Nothing was posted.");
+    expect(noProviderMessage("linkedin")).toBe("Spectravo cannot post to LinkedIn yet. Nothing was posted.");
+    expect(noProviderMessage("bluesky")).toBe("Spectravo cannot post to Bluesky yet. Nothing was posted.");
+    for (const p of ["x", "linkedin", "threads"]) expect(noProviderMessage(p)).not.toContain('"');
+    expect(noProviderMessage("linkedin")).not.toContain("linkedin"); // the raw lower-case id is not in it, only the label
   });
 
   it("an unknown platform id is shown as it is, never as an empty word", () => {

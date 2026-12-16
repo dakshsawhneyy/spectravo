@@ -35,3 +35,6 @@ export const cannotDecryptMessage = (platform: string) =>
 
 /** resolve-unknown.ts: the platform has no such post. */
 export const noRecordMessage = (platform: string) => `${platformName(platform)} has no record of this post. Nothing was posted.`;
+
+/** publish.ts: nobody built a provider for this platform. Nothing was sent. (S-135 F7: it used to print the raw id, `"x"`, with quotes.) */
+export const noProviderMessage = (platform: string) => `Spectravo cannot post to ${platformName(platform)} yet. Nothing was posted.`;
