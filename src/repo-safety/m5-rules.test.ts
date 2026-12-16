@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { appKeysReaderViolations, modeRuleViolations, shippedSource, ssrfViolations, type SourceFile } from "./m5-rules";
+
+const H = ["hos", "ted"].join(""); // the other mode's name, built here so this file does not hold the literal
+const f = (path: string, text: string): SourceFile => ({ path, text });
+const real = shippedSource();
+
+describe("the real source passes the three M5 rules", () => {
+  it("sees the shipped source, tests and repo-safety excluded (so the checks below are not vacuous)", () => {
+    expect(real.length).toBeGreaterThan(80);
+    expect(real.some((s) => s.path.endsWith(".test.ts"))).toBe(false);
+    expect(real.some((s) => s.path.startsWith("src/repo-safety/"))).toBe(false);
+    expect(real.map((s) => s.path)).toEqual(expect.arrayContaining(["src/lib/deployment-mode.ts", "src/lib/platform-apps.ts", "src/lib/oauth/callback.ts"]));
+  });
+
+  it("test 57: SPECTRAVO_MODE is read in exactly one file, and the word for the other mode appears only there", () => {
+    expect(modeRuleViolations(real)).toEqual([]);
+    const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    const readers = real.filter((s) => /SPECTRAVO_MODE/.test(code(s.text))).map((s) => s.path);
+    expect(readers).toEqual(["src/lib/deployment-mode.ts"]);
+    expect(real.find((s) => s.path === "src/lib/deployment-mode.ts")!.text).toMatch(/env\.SPECTRAVO_MODE/);
+  });
+
+  it("test 59: the user's app keys are read and written only in src/lib/platform-apps.ts", () => {
+    expect(appKeysReaderViolations(real)).toEqual([]);
+    const touching = real.filter((s) => /\bplatform_apps\b|\bclient_secret_enc\b/.test(s.text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""))).map((s) => s.path);
+    expect(touching.sort()).toEqual(["src/db/schema.ts", "src/lib/platform-apps.ts"]);
+  });
+
+  it("test 66: every providerFetch in the X / LinkedIn provider code and in src/lib/oauth is built from the fixed host table", () => {
+    expect(ssrfViolations(real)).toEqual([]);
+  });
+});
+
+describe("test 57 canary: the rule catches each way of breaking it", () => {
+  it.each([
+    ["a second file reading the variable", f("src/lib/feature.ts", "export const m = process.env.SPECTRAVO_MODE;")],
+    ["a second file naming it in another way", f("src/app/page.tsx", "const k = 'SPECTRAVO_' + 'MODE'; const v = env['SPECTRAVO_MODE'];")],
+    ["the other mode's literal in a feature file", f("src/lib/feature.ts", `if (x === "${H}") run();`)],
+    ["the literal with single quotes", f("src/lib/feature.ts", `const m = '${H}';`)],
+    ["the literal as a template", f("src/lib/feature.ts", `const m = \`${H}\`;`)],
+    ["a feature asking deploymentMode()", f("src/lib/feature.ts", "import { deploymentMode } from '@/lib/deployment-mode'; if (deploymentMode() === 'selfhost') {}")],
+    ["a feature branching on policy.mode", f("src/lib/feature.ts", "if (modePolicy().mode === 'selfhost') {}")],
+    ["a feature comparing .mode", f("src/lib/feature.ts", "if (policy.mode !== 'selfhost') {}")],
+  ])("catches %s", (_n, file) => {
+    expect(modeRuleViolations([file]).length).toBeGreaterThan(0);
+  });
+
+  it("allows the literal under src/hosted/** and the mode file itself, and ignores comments", () => {
+    expect(modeRuleViolations([f("src/hosted/entry.ts", `export const m = "${H}";`)])).toEqual([]);
+    expect(modeRuleViolations([f("src/lib/deployment-mode.ts", `const x = "${H}"; env.SPECTRAVO_MODE`)])).toEqual([]);
+    expect(modeRuleViolations([f("src/lib/feature.ts", `// SPECTRAVO_MODE is read in deployment-mode.ts, "${H}" is not here\n/* '${H}' */ export const a = 1;`)])).toEqual([]);
+    // the word inside a longer string is not the literal ("a self-hosted install")
+    expect(modeRuleViolations([f("src/lib/feature.ts", `export const a = "a self-${H} install";`)])).toEqual([]);
+  });
+});
+
+describe("test 59 canary: the app-keys reader rule", () => {
+  it.each([
+    ["a SELECT on platform_apps", f("src/lib/other.ts", "pool.query('select * from platform_apps where workspace_id = $1')")],
+    ["decrypting client_secret_enc", f("src/worker/jobs/publish.ts", "decrypt(row.client_secret_enc, 1, ctx)")],
+    ["the drizzle table", f("src/lib/other.ts", "import { platformApps } from '@/db/schema'")],
+    ["the camel-case column", f("src/app/x.ts", "row.clientSecretEnc")],
+    ["an UPDATE", f("src/lib/other.ts", "update platform_apps set client_id = 'x'")],
+  ])("catches %s", (_n, file) => {
+    expect(appKeysReaderViolations([file]).length).toBe(1);
+  });
+
+  it("allows the one reader, the schema, and mentions in comments", () => {
+    expect(appKeysReaderViolations([f("src/lib/platform-apps.ts", "select client_secret_enc from platform_apps"), f("src/db/schema.ts", "export const platformApps = 1")])).toEqual([]);
+    expect(appKeysReaderViolations([f("src/lib/other.ts", "// goes through getAppCredentials, never platform_apps\nexport const a = 1;")])).toEqual([]);
+  });
+});
+
+describe("test 66 canary: the SSRF rule", () => {
+  const bad = (path: string, call: string) => ssrfViolations([f(path, `import { providerFetch } from "@/lib/provider-http";\nexport async function a(id: string, url: string, input: { link: string }) { return ${call}; }`)]);
+
+  it.each([
+    ["a variable", "providerFetch(url)"],
+    ["a template of user input", "providerFetch(`https://api.x.com/2/users/${id}`)"],
+    ["a user-supplied link", "providerFetch(input.link, { method: 'GET' })"],
+    ["a concatenation", "providerFetch('https://api.x.com' + id)"],
+    ["a hard-coded host (it must come from the table)", "providerFetch('https://api.x.com/2/tweets', { method: 'POST' })"],
+    ["a nested call that hides a comma", "providerFetch(pick(a, b), { method: 'POST' })"],
+  ])("catches %s in the X provider", (_n, call) => {
+    expect(bad("src/providers/x.ts", call).length).toBe(1);
+  });
+
+  it.each(["src/providers/x-refresh.ts", "src/providers/linkedin.ts", "src/providers/linkedin-errors.ts", "src/lib/oauth/anything.ts", "src/lib/oauth/deep/er.ts"])("covers %s", (p) => {
+    expect(bad(p, "providerFetch(url)").length).toBe(1);
+  });
+
+  it("does not look at Bluesky, the alerts code or tests (they have their own hosts)", () => {
+    expect(bad("src/providers/bluesky.ts", "providerFetch(url)")).toEqual([]);
+    expect(bad("src/lib/alerts.ts", "providerFetch(url)")).toEqual([]);
+    expect(bad("src/providers/x.test.ts", "providerFetch(url)")).toEqual([]);
+  });
+
+  it.each([
+    ["platformUrl", "providerFetch(platformUrl('x', 'api', '/2/tweets'), { method: 'POST' })"],
+    ["a template that starts from platformUrl", "providerFetch(`${platformUrl('x', 'api')}/2/users/${id}/tweets`)"],
+    ["the host table", "providerFetch(PLATFORM_HOSTS.x.token, { method: 'POST' })"],
+    ["a multi-line call", "providerFetch(\n  platformUrl('linkedin', 'api', '/rest/posts'),\n  { method: 'POST', headers: { a: 'b' } },\n)"],
+  ])("accepts %s", (_n, call) => {
+    expect(bad("src/providers/x.ts", call)).toEqual([]);
+  });
+});

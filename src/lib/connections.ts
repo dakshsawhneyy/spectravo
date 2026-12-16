@@ -105,6 +105,50 @@ export async function saveConnectionOn(client: PoolClient, input: SaveConnection
   return id;
 }
 
+export type OAuthSaveResult =
+  | { ok: true; connectionId: string; reconnected: boolean; boundTabs: number }
+  | { ok: false; reason: "wrong_account" | "already_connected" };
+
+/**
+ * M5 (design 4d steps 9-10, decision D10): connect X or LinkedIn. ONE connection per platform, on the FIRST connect too, not only on
+ * reconnect. In one transaction: take the per-platform lock, look at any existing row for the platform (whatever its status), refuse a
+ * different account (`wrong_account`; nothing is changed, the token just obtained is simply not saved), otherwise save the connection
+ * (same account = same row = a reconnect), bind M4's pending tabs, and run the caller's `afterSave` (slice A3 resumes paused posts there).
+ *
+ * The caller does NOT pass an expected account: the rule is re-derived HERE from the database, so a stale or forged `purpose=connect` in
+ * a state row cannot create a second row. Last line of defence: the partial unique index `connections_one_per_platform_m5` (two writers
+ * that somehow got past the lock: the loser's insert fails on the index and is reported as `already_connected`).
+ */
+export async function saveOAuthConnection(
+  input: SaveConnectionInput & { afterSave?: (client: PoolClient, connectionId: string) => Promise<void> },
+): Promise<OAuthSaveResult> {
+  const { workspaceId, platform, credentials } = input;
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`connect-platform:${workspaceId}:${platform}`]);
+    const existing = await client.query("select id, external_account_id from connections where workspace_id = $1 and platform = $2", [workspaceId, platform]);
+    const rows = existing.rows as Array<{ id: string; external_account_id: string }>;
+    const sameAccount = rows.some((r) => r.external_account_id === credentials.accountId);
+    if (rows.length > 0 && !sameAccount) {
+      await client.query("rollback");
+      return { ok: false, reason: "wrong_account" };
+    }
+    const connectionId = await saveConnectionOn(client, input);
+    const boundTabs = await bindPendingTabs(workspaceId, platform, connectionId, client);
+    if (input.afterSave) await input.afterSave(client, connectionId);
+    await client.query("commit");
+    return { ok: true, connectionId, reconnected: sameAccount, boundTabs };
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    const e = err as { code?: string; constraint?: string };
+    if (e.code === "23505" && e.constraint === "connections_one_per_platform_m5") return { ok: false, reason: "already_connected" };
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // access and refresh are encrypted in one call each but share ONE key_version column,
 // so both must use the same key. encrypt() always uses the current key, and we call it
 // twice in the same instant, so they cannot differ.
@@ -149,6 +193,30 @@ export async function saveRenewedCredentials(
     [connectionId, workspaceId, access.ciphertext, refresh.ciphertext, access.keyVersion, credentials.accountLabel],
   );
   if (r.rowCount !== 1) throw new Error("connection not found while saving renewed credentials");
+}
+
+/**
+ * Store the result of "Test my connection" (design 8c): plain ✓/✗ lines, nothing else. Every value in `secrets` is cut out of the text
+ * first (an echoed token, the Client Secret, the code), at most 10 lines of 300 characters are kept, and the column can never hold more
+ * than that. A secret that is shorter than 6 characters is not matched (it would blank ordinary words).
+ */
+export async function saveLastCheck(
+  connectionId: string,
+  workspaceId: string,
+  lines: Array<{ ok: boolean; text: string }>,
+  secrets: string[],
+): Promise<void> {
+  const cut = (text: string) => {
+    let out = String(text);
+    for (const s of secrets) if (s.length >= 6) out = out.split(s).join("[hidden]");
+    return out.slice(0, 300);
+  };
+  const clean = lines.slice(0, 10).map((l) => ({ ok: l.ok === true, text: cut(l.text) }));
+  await getPool().query("update connections set last_check = $3::jsonb, last_check_at = now(), updated_at = now() where id = $1 and workspace_id = $2", [
+    connectionId,
+    workspaceId,
+    JSON.stringify(clean),
+  ]);
 }
 
 /** The login stopped working for good: show "reconnect" instead of failing every post. */
