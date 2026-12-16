@@ -9,12 +9,14 @@
 //   * Server Actions in Next.js check the Origin header themselves (that is the CSRF
 //     protection); the cookie is SameSite=Lax as a second layer.
 //
-// Not built (on purpose, v1): rate limiting of login attempts, password reset,
-// 2FA. The compose file binds the app to 127.0.0.1; put a reverse proxy with
-// its own protection in front before exposing it to the internet.
+//   * Failed sign-ins are rate limited (signIn below, rules in src/lib/login-limit.ts, S-136).
+//
+// Not built (on purpose): password reset by email, invites. The compose file binds the app
+// to 127.0.0.1; see docs/security.md before exposing it to the internet.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { getPool } from "@/lib/db";
+import { clearAfterSuccess, normalizeEmail, reserveLoginAttempt } from "@/lib/login-limit";
 
 export const SESSION_COOKIE = "spectravo_session";
 const SESSION_DAYS = 30;
@@ -101,6 +103,28 @@ export async function checkLogin(
   const row = r.rows[0] as { id: string; workspace_id: string; password_hash: string | null } | undefined;
   const ok = await verifyPassword(password, row?.password_hash ?? null);
   return row && ok ? { userId: row.id, workspaceId: row.workspace_id } : null;
+}
+
+export type SignIn =
+  | { kind: "ok"; userId: string; workspaceId: string }
+  | { kind: "bad" }
+  | { kind: "locked"; retryAfterSeconds: number };
+
+/**
+ * The rate-limited sign-in (S-136; the rules are in src/lib/login-limit.ts). Order matters:
+ *   1. ask for an attempt: a full bucket refuses BEFORE the password is looked at (a lockout is never a password oracle);
+ *   2. check the password (checkLogin does the same scrypt work whether or not the email exists);
+ *   3. only a correct password clears the failure counts.
+ * "bad" is the same answer for "no such email" and "wrong password".
+ */
+export async function signIn(email: string, password: string, address: string): Promise<SignIn> {
+  const typed = normalizeEmail(email);
+  const slot = await reserveLoginAttempt(typed, address);
+  if (!slot.ok) return { kind: "locked", retryAfterSeconds: slot.retryAfterSeconds };
+  const who = await checkLogin(typed, password);
+  if (!who) return { kind: "bad" };
+  await clearAfterSuccess(slot.ticket);
+  return { kind: "ok", ...who };
 }
 
 // ---- sessions ------------------------------------------------------------------------------

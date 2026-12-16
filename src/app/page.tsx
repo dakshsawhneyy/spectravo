@@ -6,6 +6,7 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
+import { lockedMessage } from "@/lib/login-messages";
 import { emptyListWords, summarizePost } from "@/lib/post-list-view";
 import { loadPostList } from "@/lib/post-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
@@ -36,8 +37,8 @@ const MESSAGES: Record<string, string> = {
 const field =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-function PlainNotice({ code }: { code?: string }) {
-  const known = code ? messageFor(MESSAGES, code) : undefined;
+function PlainNotice({ code, wait }: { code?: string; wait?: string }) {
+  const known = code === "locked" ? lockedMessage(wait) : code ? messageFor(MESSAGES, code) : undefined;
   if (!code || !known) return null;
   return (
     <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
@@ -58,7 +59,7 @@ function Notice({ code, platforms = [] }: { code?: string; platforms?: PlatformI
   );
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string; next?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string; next?: string; w?: string }> }) {
   const q = await searchParams;
   // "Connect first, then come back" (S-093): set when the composer sent the user here. Only the composer's own addresses count.
   const returnTo = safeReturnPath(q.next);
@@ -71,7 +72,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-6 py-24">
         <h1 className="text-3xl font-semibold tracking-tight">Spectravo</h1>
-        <PlainNotice code={q.e} />
+        <PlainNotice code={q.e} wait={q.w} />
         {firstVisit ? (
           <form action={setupAction} className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">

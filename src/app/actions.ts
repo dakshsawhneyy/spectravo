@@ -4,7 +4,9 @@
 // every Server Action call (its CSRF protection). Server Actions are also reachable
 // by a plain POST, so EVERY action below checks the session itself.
 import { redirect } from "next/navigation";
-import { checkLogin, checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, startSession } from "@/lib/auth";
+import { headers } from "next/headers";
+import { checkNewPassword, createFirstUser, endSession, getCurrentUser, hasAnyUser, signIn, startSession } from "@/lib/auth";
+import { clientAddress, waitMinutes } from "@/lib/login-limit";
 import { connectAndReturn } from "@/lib/connect-flow";
 import { getPool } from "@/lib/db";
 import { moveToScheduled } from "@/lib/move-to-scheduled";
@@ -33,9 +35,12 @@ export async function setupAction(form: FormData) {
 }
 
 export async function loginAction(form: FormData) {
-  const who = await checkLogin(text(form, "email").trim().toLowerCase(), text(form, "password"));
-  if (!who) redirect("/?e=bad_login");
-  await startSession(who.userId, who.workspaceId);
+  const address = clientAddress(await headers());
+  const r = await signIn(text(form, "email"), text(form, "password"), address);
+  // One sentence for every refusal, whatever the cause: no such email and a wrong password look the same. A lockout says how long to wait.
+  if (r.kind === "locked") redirect(`/?e=locked&w=${waitMinutes(r.retryAfterSeconds)}`);
+  if (r.kind === "bad") redirect("/?e=bad_login");
+  await startSession(r.userId, r.workspaceId);
   redirect("/");
 }
 

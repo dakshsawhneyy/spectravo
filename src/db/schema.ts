@@ -150,6 +150,28 @@ export const sessions = pgTable(
   ],
 );
 
+// ---- failed-login memory (S-136, login rate limiting) -----------------------
+
+// One row per sign-in attempt that was let through to the password check and has not (yet) succeeded. src/lib/login-limit.ts counts
+// the rows of the last 15 minutes per bucket; a bucket at its cap refuses the next attempt. It lives in the database, not in memory,
+// so a restart (or a second web process) does not hand an attacker a fresh allowance.
+// Like hello_log, this table has NO workspace_id on purpose: it is read BEFORE anybody is signed in, so there is no workspace yet.
+// key_hash is a SHA-256 of the typed email and/or the client address, never the plain text (a typed email may be anything).
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: id(),
+    // "pair" = this email from this address, "account" = this email from anywhere, "ip" = this address for any email.
+    bucket: text("bucket").notNull(),
+    keyHash: text("key_hash").notNull(),
+    at: timestamptz("at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("login_attempts_bucket_key_at_idx").on(t.bucket, t.keyHash, t.at),
+    check("login_attempts_bucket_known", oneOf(t.bucket, ["pair", "account", "ip"])),
+  ],
+);
+
 // ---- connected social accounts ---------------------------------------------
 
 export const connections = pgTable(
