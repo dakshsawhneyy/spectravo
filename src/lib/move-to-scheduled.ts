@@ -225,7 +225,7 @@ async function refreshRefusal(client: PoolClient, input: MoveInput, original: Mo
     const rows = await readRows(client, input.workspaceId, { variantId: scope.variantId });
     if (rows.length === 0) return fail("not_found", "That post does not exist.");
     const wasAllowed = (FROM_STATES.variant as readonly string[]).includes(rows[0].status);
-    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule");
+    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule", rows[0].platform ?? undefined);
     return original; // still in an allowed state: the race was a different one (the original text stays)
   }
   const rows = (await readRows(client, input.workspaceId, { postId: scope.postId })).filter((r) => r.included && r.connection_id !== null);
@@ -264,7 +264,7 @@ async function moveInTransaction(client: PoolClient, boss: Awaited<ReturnType<ty
   } else {
     const one = all.find((r) => r.id === scope.variantId);
     if (!one) return fail("not_found", "That post does not exist.");
-    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule");
+    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule", one.platform ?? undefined);
     set = [one];
   }
 

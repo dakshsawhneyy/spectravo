@@ -1,0 +1,37 @@
+// The ONE place that turns a platform id into the name a person reads, and the sentences that used to say "Bluesky" no matter
+// which platform the post was for (M5 design 1d, test 47). Before M5 only Bluesky could be posted to, so those sentences were
+// hard-coded; an X post would have said it was being sent to the wrong platform.
+//
+// Rule for every sentence below: with "bluesky" the text is BYTE FOR BYTE what it was before (the old assertions run unedited);
+// with any other platform the word "Bluesky" never appears. src/lib/platform-name.test.ts renders each one for x and linkedin.
+import { PLATFORM_RULES, isPlatformId } from "@/platforms/rules";
+
+/** "Bluesky", "X", "LinkedIn", "Threads". An id we do not know is shown as it is (never an empty string). */
+export function platformName(platform: string): string {
+  return isPlatformId(platform) ? PLATFORM_RULES[platform].label : platform;
+}
+
+/** status.ts: a published post. */
+export const liveDetail = (platform: string) => `Your post is live on ${platformName(platform)}.`;
+
+/** status.ts: the platform did not say whether the post went out. */
+export const notSureDetail = (platform: string) =>
+  `We're not sure yet whether this went out. ${platformName(platform)} didn't give us a clear answer, so we're checking. ` +
+  "This page updates by itself. Please don't post it again until it says Live or Failed.";
+
+/** status.ts: the request is on its way. */
+export const sendingDetail = (platform: string) => `Sending it to ${platformName(platform)} now.`;
+
+/** schedule.ts / schedule-messages.ts: the user tried to change a post that is in flight. */
+export const alreadySendingMessage = (platform: string) =>
+  `It is being sent to ${platformName(platform)} right now, so it can no longer be changed. This page will show whether it went out.`;
+
+/** page.tsx: a post needs a connection that does not exist. */
+export const connectFirstMessage = (platform: string) => `Connect ${platformName(platform)} first.`;
+
+/** publish.ts: the saved login cannot be decrypted. Nothing was sent. */
+export const cannotDecryptMessage = (platform: string) =>
+  `Spectravo could not unlock the saved ${platformName(platform)} login (is ENCRYPTION_KEY the one used when you connected?). Reconnect ${platformName(platform)}. Nothing was posted.`;
+
+/** resolve-unknown.ts: the platform has no such post. */
+export const noRecordMessage = (platform: string) => `${platformName(platform)} has no record of this post. Nothing was posted.`;

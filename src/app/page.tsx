@@ -15,6 +15,7 @@ import { artFor } from "@/components/sv/art";
 import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import { safeReturnPath } from "@/lib/return-path";
+import { connectFirstMessage } from "@/lib/platform-name";
 import { connectBlueskyAction, loginAction, setupAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ const MESSAGES: Record<string, string> = {
   weak_password: "Use a password of at least 10 characters.",
   already_set_up: "This Spectravo already has an account. Sign in instead.",
   bad_login: "That email and password do not match.",
-  no_connection: "Connect Bluesky first.",
+  no_connection: connectFirstMessage("bluesky"),
   not_discardable: "That post was scheduled or sent at some point, so it cannot be discarded. Cancel it instead.",
   ...SCHEDULE_MESSAGES,
   ...CONNECT_ERRORS,

@@ -71,6 +71,7 @@ export function summarizePost(item: PostListItem, opts: { graceMinutes: number; 
       maxAttempts: opts.maxAttempts,
       graceMinutes: opts.graceMinutes,
       now: opts.now,
+      platform: t.platform ?? undefined,
     });
     const at = t.retryAt ?? t.scheduledAt;
     const withTime = (s.state === "scheduled" || s.state === "retrying") && at ? ` ${formatInZone(at, t.scheduledTimezone)}` : "";

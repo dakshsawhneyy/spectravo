@@ -31,6 +31,7 @@ import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
 import type { PublishJobData } from "@/lib/queue";
+import { cannotDecryptMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
@@ -207,7 +208,7 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
       outcome: "failed",
       code: "cannot_decrypt",
       retryable: false,
-      message: "Spectravo could not unlock the saved Bluesky login (is ENCRYPTION_KEY the one used when you connected?). Reconnect Bluesky. Nothing was posted.",
+      message: cannotDecryptMessage(row.platform),
     };
   }
   const outcome = await provider.publish({

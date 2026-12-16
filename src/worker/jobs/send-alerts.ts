@@ -17,6 +17,7 @@ import { buildAlertMessage, readAlertConfig, sendToChannel, type AlertConfig, ty
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import { getPool } from "@/lib/db";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
+import { platformName } from "@/lib/platform-name";
 
 export const ALERT_EVERY_MS = 10_000;
 export const ALERT_LEASE_SECONDS = 120;
@@ -26,8 +27,6 @@ const BATCH = 10;
 export const ALERT_RETRY_DELAYS_S = [30, 120, 600, 1800, 3600, 10800, 21600] as const;
 
 export type DispatchSummary = { sent: number; retrying: number; gaveUp: number };
-
-const PLATFORM_NAMES: Record<string, string> = { bluesky: "Bluesky" };
 
 type LeasedRow = {
   id: string;
@@ -79,7 +78,7 @@ async function lease(): Promise<LeasedRow[]> {
 function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
   return {
     kind: row.kind,
-    platformName: PLATFORM_NAMES[row.platform] ?? row.platform,
+    platformName: platformName(row.platform),
     accountLabel: row.account_label,
     postBody: row.body,
     scheduledAt: row.scheduled_at ? new Date(row.scheduled_at) : null,

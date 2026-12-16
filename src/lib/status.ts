@@ -12,6 +12,7 @@
 //   cancelled                       -> cancelled  (the user cancelled; nothing was posted)
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
+import { liveDetail, notSureDetail, sendingDetail } from "@/lib/platform-name";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "other";
 
@@ -31,6 +32,8 @@ export type VariantView = {
   graceMinutes?: number;
   /** Injectable clock for tests. */
   now?: Date;
+  /** M5: the platform this tab is for, so the sentences name it. Missing = Bluesky, as before M5. */
+  platform?: string;
 };
 
 export type Shown = {
@@ -52,11 +55,12 @@ export function describeWhen(at: Date, timeZone: string | null): string {
 
 export function describeVariant(v: VariantView): Shown {
   const now = v.now ?? new Date();
+  const platform = v.platform ?? "bluesky";
   if (v.status === "published") {
     return {
       state: "live",
       label: "Live",
-      detail: "Your post is live on Bluesky.",
+      detail: liveDetail(platform),
       link: v.externalUrl,
       inFlight: false,
     };
@@ -90,15 +94,13 @@ export function describeVariant(v: VariantView): Shown {
     return {
       state: "unknown",
       label: "Not sure yet",
-      detail:
-        "We're not sure yet whether this went out. Bluesky didn't give us a clear answer, so we're checking. " +
-        "This page updates by itself. Please don't post it again until it says Live or Failed.",
+      detail: notSureDetail(platform),
       link: null,
       inFlight: true,
     };
   }
   if (v.status === "publishing") {
-    return { state: "publishing", label: "Publishing", detail: "Sending it to Bluesky now.", link: null, inFlight: true };
+    return { state: "publishing", label: "Publishing", detail: sendingDetail(platform), link: null, inFlight: true };
   }
   if (v.status === "scheduled") {
     const due = v.retryAt ?? v.scheduledAt ?? null;

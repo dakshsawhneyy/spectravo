@@ -50,6 +50,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
       attemptCount: t.attemptNumber ?? 0,
       maxAttempts: MAX_ATTEMPTS,
       graceMinutes,
+      platform: t.platform ?? undefined,
     });
   const states = new Map(onCalendar.map((t) => [t.variantId, shownOf(t)]));
   const anyInFlight = [...states.values()].some((s) => s.inFlight);
@@ -68,6 +69,9 @@ export default async function PostStatusPage({ params, searchParams }: { params:
 
   const hasDraftTab = view.tabs.some((t) => t.status === "draft");
   const allDraft = view.tabs.every((t) => t.status === "draft");
+  // The one platform-named sentence in the ?m= banner (the "it is being sent" one) names this post's platform.
+  const bannerPlatform = (view.tabs.find((t) => t.status === "publishing") ?? view.tabs.find((t) => t.connected))?.platform ?? undefined;
+  const bannerText = (code: string) => messageFor(SCHEDULE_MESSAGES, code, bannerPlatform);
 
   return (
     <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
@@ -78,9 +82,9 @@ export default async function PostStatusPage({ params, searchParams }: { params:
         <p className="lede">{allDraft ? "Nothing here was scheduled or sent." : "Every platform has its own card: its own text, its own state, its own buttons."}</p>
       </section>
 
-      {m && messageFor(SCHEDULE_MESSAGES, m) && bannerStillTrue ? (
+      {m && bannerText(m) && bannerStillTrue ? (
         <p role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"} className={`alert ${SCHEDULE_OK_CODES.has(m) ? "good" : "bad"}`}>
-          {SCHEDULE_OK_CODES.has(m) ? messageFor(SCHEDULE_MESSAGES, m) : withPlatforms(messageFor(SCHEDULE_MESSAGES, m) ?? "", platformsFromParam(pl))}
+          {SCHEDULE_OK_CODES.has(m) ? bannerText(m) : withPlatforms(bannerText(m) ?? "", platformsFromParam(pl))}
         </p>
       ) : null}
 
