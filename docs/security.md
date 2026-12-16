@@ -109,3 +109,22 @@ Fix when the smoke test moves to `/api/health` plus a real flow: delete the rout
   not work otherwise). Behind an https proxy, set `APP_BASE_URL=https://your.domain` so the flag never depends on a header.
 * **Storage:** the database keeps only the SHA-256 of the token. A copy of the database cannot sign anyone in.
 * **Logout** deletes the session row on the server, so a copied cookie value stops working at once (not only the browser's copy).
+
+## Security headers (production build)
+
+Set by `next.config.ts` (fixed values) and `src/proxy.ts` (per request); `npm run check:built-app` builds the real app, starts it and reads
+the headers off the wire in CI.
+
+| Header | Value | Why |
+|---|---|---|
+| `Content-Security-Policy` | `default-src 'self'`; `script-src 'self' 'nonce-<fresh per request>' 'strict-dynamic'`; `style-src 'self' 'nonce-…'`; `style-src-attr 'unsafe-inline'`; `img-src 'self' data: blob:`; `font-src 'self'`; `connect-src 'self'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'` (+ `upgrade-insecure-requests` over https) | An injected `<script>` has no nonce and does not run. The one loosening: `style="…"` attributes (React inline styles in our screens) cannot carry a nonce, so only the attribute form is open; an injected `<style>` block is still refused. `'unsafe-eval'` only in `next dev`. |
+| `Strict-Transport-Security` | `max-age=15552000` (180 days), **only on https requests** | Browsers ignore it over http and the RFC says do not send it. No `includeSubDomains` / `preload`: those are decisions for the owner of the whole domain. Https is detected from `APP_BASE_URL` or `X-Forwarded-Proto`. |
+| `X-Content-Type-Options` | `nosniff` | no guessing file types |
+| `X-Frame-Options` / `frame-ancestors` | `DENY` / `'none'` | nobody can frame the app (clickjacking on "Post now") |
+| `Referrer-Policy` | `no-referrer` | an OAuth callback URL carries `code` and `state` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, usb all off | nothing here needs them |
+| `Cache-Control: no-store` | on `/connect/*` and the OAuth callback | a code or token page is never cached |
+
+Because the nonce must be new for every page view, **every page is rendered per request** (`export const dynamic = "force-dynamic"` in
+`src/app/layout.tsx`) and Spectravo has its own `src/app/not-found.tsx` (Next's built-in 404 page has an un-nonced inline `<style>`).
+A reverse proxy in front may add headers of its own; if it also sends a CSP, the browser applies both (the stricter wins).

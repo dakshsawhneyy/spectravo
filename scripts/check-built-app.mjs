@@ -157,7 +157,9 @@ try {
   check("77b: the startup line names 127.0.0.1 and no wildcard address", hosts.length > 0 && hosts.every((h) => h === "127.0.0.1" || h === "localhost"), `hosts in the log: ${hosts.join(",") || "none printed"}`);
 
   // ---- 63 (live half): the built server really sends the headers ----------------------------------------------
-  const EVERY = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'" };
+  // The fixed ones (next.config.ts) are compared exactly. The Content-Security-Policy is built per request by src/proxy.ts (a fresh nonce),
+  // so it is checked directive by directive further down (S-136 step 4).
+  const EVERY = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" };
   for (const p of ["/", "/api/health", "/connect/x", "/api/oauth/x/callback", "/no-such-page"]) {
     let res;
     try {
@@ -167,7 +169,8 @@ try {
       continue;
     }
     const wrong = Object.entries(EVERY).filter(([k, v]) => res.headers.get(k) !== v).map(([k]) => k);
-    check(`63: GET ${p} (HTTP ${res.status}) has the four baseline headers`, wrong.length === 0, wrong.length ? `missing or wrong: ${wrong.join(",")}` : "");
+    if (!(res.headers.get("content-security-policy") ?? "").includes("frame-ancestors 'none'")) wrong.push("content-security-policy(frame-ancestors)");
+    check(`63: GET ${p} (HTTP ${res.status}) has the baseline headers`, wrong.length === 0, wrong.length ? `missing or wrong: ${wrong.join(",")}` : "");
     // Next adds its own no-store to dynamic pages and 404s, so only the positive case is meaningful live
     // (that ordinary pages do NOT get our rule is checked in headers.test.ts, on the configuration).
     const wantNoStore = p.startsWith("/connect/") || p === "/api/oauth/x/callback";
@@ -203,6 +206,66 @@ try {
     check("CSRF: a GET is never refused by the CSRF rule (it changes nothing)", res.status !== 403, `HTTP ${res.status}`);
   } catch (e) {
     check("CSRF: a GET is never refused by the CSRF rule", false, e.message);
+  }
+
+  // ---- S-136 step 4 (live): the real built app's Content-Security-Policy and HSTS, read off the wire ---------------------
+  const dirsOf = (csp) =>
+    Object.fromEntries(
+      csp
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => {
+          const [k, ...v] = s.split(/\s+/);
+          return [k, v];
+        }),
+    );
+  const nonceOf = (tokens = []) => tokens.filter((t) => /^'nonce-[A-Za-z0-9+/=]{16,}'$/.test(t)).map((t) => t.slice(7, -1));
+  for (const p of ["/", "/api/health", "/connect/x", "/no-such-page"]) {
+    let res;
+    try {
+      res = await fetch(`${own}${p}`, { redirect: "manual" });
+    } catch (e) {
+      check(`CSP: GET ${p} answers`, false, e.message);
+      continue;
+    }
+    const csp = res.headers.get("content-security-policy") ?? "";
+    const d = dirsOf(csp);
+    const script = d["script-src"] ?? [];
+    const style = d["style-src"] ?? [];
+    const problems = [];
+    if (csp.split("default-src").length !== 2) problems.push("not exactly one policy");
+    if (JSON.stringify(d["default-src"]) !== JSON.stringify(["'self'"])) problems.push("default-src is not 'self'");
+    if (nonceOf(script).length !== 1) problems.push("script-src needs exactly one nonce");
+    if (!script.includes("'strict-dynamic'")) problems.push("script-src lacks 'strict-dynamic'");
+    for (const bad of ["'unsafe-inline'", "'unsafe-eval'", "*", "http:", "https:", "data:"]) if (script.includes(bad)) problems.push(`script-src has ${bad}`);
+    if (style.includes("'unsafe-inline'")) problems.push("style-src has 'unsafe-inline' (only style-src-attr may)");
+    if (JSON.stringify(d["object-src"]) !== JSON.stringify(["'none'"])) problems.push("object-src is not 'none'");
+    if (JSON.stringify(d["base-uri"]) !== JSON.stringify(["'self'"])) problems.push("base-uri is not 'self'");
+    if (JSON.stringify(d["form-action"]) !== JSON.stringify(["'self'"])) problems.push("form-action is not 'self'");
+    if (JSON.stringify(d["frame-ancestors"]) !== JSON.stringify(["'none'"])) problems.push("frame-ancestors is not 'none'");
+    if ("upgrade-insecure-requests" in d) problems.push("upgrade-insecure-requests over plain http");
+    if (res.headers.get("strict-transport-security")) problems.push("HSTS sent over plain http");
+    if (!(res.headers.get("permissions-policy") ?? "").includes("camera=()")) problems.push("no Permissions-Policy");
+    check(`CSP: GET ${p} (HTTP ${res.status}) sends a strict policy and no HSTS over http`, problems.length === 0, problems.join("; "));
+  }
+  {
+    const a = await fetch(`${own}/no-such-page`);
+    const b = await fetch(`${own}/no-such-page`);
+    const na = nonceOf(dirsOf(a.headers.get("content-security-policy") ?? "")["script-src"]);
+    const nb = nonceOf(dirsOf(b.headers.get("content-security-policy") ?? "")["script-src"]);
+    check("CSP: a new nonce for every request", na.length === 1 && nb.length === 1 && na[0] !== nb[0]);
+    const html = await a.text();
+    const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+    const withNonce = scripts.filter((s) => s.includes(`nonce="${na[0]}"`));
+    check("CSP: every <script> tag in the page carries this request's nonce", scripts.length > 0 && withNonce.length === scripts.length, `${withNonce.length} of ${scripts.length}`);
+  }
+  {
+    const res = await fetch(`${own}/api/health`, { headers: { "x-forwarded-proto": "https" } });
+    check("HSTS: sent when the request came in over https (max-age=15552000, no includeSubDomains, no preload)", res.headers.get("strict-transport-security") === "max-age=15552000", `${res.headers.get("strict-transport-security")}`);
+    check("CSP: upgrade-insecure-requests only over https", "upgrade-insecure-requests" in dirsOf(res.headers.get("content-security-policy") ?? ""));
+    const refused = await fetch(`${own}/api/hello`, { method: "POST", headers: { origin: "https://evil.example", "x-forwarded-proto": "https" } });
+    check("CSP + HSTS also on a refused (403) answer", refused.status === 403 && !!refused.headers.get("content-security-policy") && !!refused.headers.get("strict-transport-security"), `HTTP ${refused.status}`);
   }
 
   if (process.platform === "linux") {
