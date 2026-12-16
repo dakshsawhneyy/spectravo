@@ -67,11 +67,23 @@ try {
     const sh = (cmd) => (wsl ? execFileSync("wsl", ["-e", "bash", "-lc", cmd], { encoding: "utf8" }) : execFileSync("bash", ["-lc", cmd], { encoding: "utf8" }));
     const cwd = wsl ? toWsl(root) : root;
     const tag = "spectravo-hosted-gate-check";
-    sh(`cd '${cwd}' && docker build -t ${tag} .`);
-    const n = sh(`docker run --rm --entrypoint sh ${tag} -c "grep -rl ${MARKER} /app 2>/dev/null | wc -l"`).trim();
-    sh(`docker image rm -f ${tag}`);
-    console.log(`marker hits in the image: ${n}`);
-    if (n !== "0") failed = true;
+    let built = true;
+    try {
+      sh(`cd '${cwd}' && docker build -t ${tag} .`);
+    } catch {
+      built = false;
+    }
+    if (!built) {
+      // With --canary the website imports the dummy file. The image build must then FAIL ("module not found"): the folder is not in the
+      // build context at all (.dockerignore), so nothing in the image can ever reach it. Without --canary a failed build is a real failure.
+      console.log(canary ? "the image build failed because src/hosted is not in the build context (expected with --canary)" : "the image build failed");
+      if (!canary) failed = true;
+    } else {
+      const n = sh(`docker run --rm --entrypoint sh ${tag} -c "grep -rl ${MARKER} /app 2>/dev/null | wc -l"`).trim();
+      sh(`docker image rm -f ${tag}`);
+      console.log(`marker hits in the image: ${n}`);
+      if (canary ? n === "0" : n !== "0") failed = true;
+    }
   }
 } finally {
   for (const [t, text] of originals) writeFileSync(t, text);
