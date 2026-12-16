@@ -107,3 +107,33 @@ describe("S-139 the old, wrong sentences do not come back", () => {
     expect(header).not.toContain("the owner, from their usual address, still has 5 tries of their own as long as the account bucket has room");
   });
 });
+
+describe("S-137 F5 / F6: the proxy notes in docs/security.md", () => {
+  const addr = section(docs, "### The address, and `TRUSTED_PROXY_HOPS`", "### Recovery from a lockout");
+
+  it("F5: says a wrong TRUSTED_PROXY_HOPS voids the ip bucket, what still holds, and that the warning exists (with its real wording)", () => {
+    expect(addr).toContain("silently voids the ip bucket");
+    expect(addr).toContain("reachable **only** through your proxy");
+    expect(addr).toContain(`**account bucket (${LOGIN_LIMITS.account} per email)**`);
+    const warning = /login-limit: TRUSTED_PROXY_HOPS is N but a visitor arrived with fewer X-Forwarded-For entries than that/.exec(addr)?.[0];
+    expect(warning).toBeDefined();
+    // the quoted warning is the start of the sentence the code really logs
+    expect(limitSrc).toContain(warning!.replace("TRUSTED_PROXY_HOPS is N", "TRUSTED_PROXY_HOPS is ${hops}"));
+  });
+
+  it("F6: says X-Forwarded-Proto is trusted whether or not TRUSTED_PROXY_HOPS is set, names the three things it decides, and says why it is harmless", () => {
+    expect(addr).toContain("`X-Forwarded-Proto` is trusted by a different rule");
+    expect(addr).toContain("**whether or not** `TRUSTED_PROXY_HOPS` is set");
+    for (const x of ["`Secure` flag", "`Strict-Transport-Security`", "the CSRF check expects"]) expect(addr, x).toContain(x);
+    expect(addr).toContain("harmless");
+  });
+
+  it("F6, the rule itself: X-Forwarded-Proto is read with no proxy declared (so the note is true), and X-Forwarded-For is not", async () => {
+    const { isHttpsRequest } = await import("@/lib/security-headers");
+    const { clientAddress } = await import("@/lib/login-limit");
+    const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
+    const both = h({ "x-forwarded-proto": "https", "x-forwarded-for": "198.51.100.7" });
+    expect(isHttpsRequest(both, undefined)).toBe(true); // no TRUSTED_PROXY_HOPS involved at all
+    expect(clientAddress(both, 0)).toBe("unknown"); // X-Forwarded-For is ignored without a declared proxy
+  });
+});

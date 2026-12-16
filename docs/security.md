@@ -62,6 +62,21 @@ the real client address (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_f
 Set it too high and a client can pick its own address; set it to 0 behind a proxy and everybody shares one bucket.
 IPv6 addresses count as their `/64`.
 
+**A wrong `TRUSTED_PROXY_HOPS` silently voids the ip bucket** (S-137 F5). If it is 1 or more but the app port can ALSO be reached without
+the proxy (or the proxy does not add `X-Forwarded-For`), a client picks the address it is counted under by writing the header itself, and the ip
+bucket stops limiting anything: in the Skeptic's run 60 guesses at 60 different emails all reached the password check. What still holds: the
+**account bucket (20 per email)** and, for known browsers, their own bucket. So: the app port must be reachable **only** through your proxy
+(the compose file binds it to `127.0.0.1`; keep it that way), and the number must be the number of proxies you really run. When a request arrives
+with fewer `X-Forwarded-For` entries than the number says, the app writes one warning to its log (once per start, no addresses in it):
+`login-limit: TRUSTED_PROXY_HOPS is N but a visitor arrived with fewer X-Forwarded-For entries than that`.
+
+**`X-Forwarded-Proto` is trusted by a different rule** (S-137 F6). It is read **whether or not** `TRUSTED_PROXY_HOPS` is set. It decides three
+things: the `Secure` flag on the cookies, `Strict-Transport-Security` / `upgrade-insecure-requests`, and the scheme the CSRF check expects
+(see "CSRF"). A client that sends `X-Forwarded-Proto: https` to a plain-http app only changes the answer to *its own request*: browsers ignore HSTS over
+http, a `Secure` cookie is not sent back over plain http (Chrome makes an exception for localhost), and a page on another site cannot add that header to a cross-site POST (it would need a
+CORS preflight, and the app sends no `Access-Control-*` headers, so the browser stops it). So it is harmless, but it is a different trust rule from `X-Forwarded-For`: do not read "hops = 0"
+as "forwarded headers are ignored". Behind an https proxy set `APP_BASE_URL=https://your.domain` and the header no longer matters.
+
 ### Recovery from a lockout (you are the owner and locked yourself out)
 
 1. **Use a browser you signed in with before** (one that still has the known-browser cookie): it is not refused by the shared buckets. This is
