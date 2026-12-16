@@ -4,7 +4,7 @@
 # small result is copied into the final image.
 
 # ---- Stage 1: install dependencies (cached unless package*.json changes) ----
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -19,7 +19,7 @@ COPY . .
 RUN npm run build && npm run build:worker
 
 # ---- Stage 3: the image people actually run ----
-FROM node:22-alpine AS runtime
+FROM node:25-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
