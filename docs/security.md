@@ -13,6 +13,7 @@ Every sign-in attempt is counted in three buckets (window: the last **15 minutes
 | pair | this email typed from this address | **5** |
 | account | this email typed from anywhere | **20** |
 | ip | this address, whatever email it types | **30** |
+| known | a browser that holds a valid known-browser cookie for the typed email (see below); instead of the three above | **10** |
 
 * A full bucket refuses the next attempt **without checking the password** (so a lockout cannot be used to test passwords, and
   the right password is refused too while locked). The screen says "Too many sign-in attempts. Wait about N minutes".
@@ -23,10 +24,33 @@ Every sign-in attempt is counted in three buckets (window: the last **15 minutes
   (so the time does not tell them apart). Buckets are keyed by what was typed, never by whether the account exists.
 * State lives in the database table `login_attempts` (hashes only: no email and no address in plain text). A restart does not reset it.
   Rows older than an hour are deleted on the next attempt.
-* Why three buckets: someone typing your email from another address fills the *account* bucket (20) but not your own *pair* bucket
-  (5 tries from your usual address). **The honest limit:** an attacker who spreads 20 failures per 15 minutes over many addresses
-  keeps the account bucket full, and then nobody can start a **new** sign-in until the attack stops (browsers that are already
-  signed in keep working). Same for 30 failures from one address when you sign in from that same address.
+* **What it protects, exactly, with and without a proxy** (the numbers are the table above):
+  * **With a reverse proxy you control** (`TRUSTED_PROXY_HOPS=1` or more, see below) every visitor has his own address. A stranger typing your
+    email fills *his* pair bucket (5 tries from his address); he fills the *account* bucket (20) only when 20 wrong tries arrive from many
+    addresses together. You, from your usual address, keep your own 5 tries as long as the account bucket has room.
+  * **Without a proxy (the default)** every request has the same address, `unknown`. Then the pair bucket is simply *"this email, typed by
+    anybody"*: a stranger who sends **5 wrong guesses at your email** (one every 3 minutes is enough, the attack costs nothing) is refused his
+    6th, **and so is your next sign-in from a browser without the known-browser cookie, with the right password**. And 30 wrong guesses at *any*
+    emails refuse every such sign-in. **You do not keep 5 tries of your own without a proxy.** The wait ends by itself 15 minutes after the stranger stops.
+  * **The known browser** is the answer for your own browsers (next section): it works the same with and without a proxy.
+  * **The honest limit, with or without a proxy:** a browser that never signed in (a new device, a cleaned cookie jar) has no known-browser
+    cookie and **can be kept out by a stranger for as long as he keeps guessing**. Browsers that are already signed in keep working.
+    The ways out are in "Recovery from a lockout" below.
+
+### The known-browser cookie (answer to S-137 F1)
+
+* After every successful sign-in the browser is handed a second cookie, **`spectravo_known`**: 32 random bytes, `HttpOnly`, `SameSite=Lax`,
+  path `/`, **`Secure` by the same rule as the session cookie** (https from `APP_BASE_URL` or the proxy), valid **90 days**, renewed (and the old
+  one retired) at every sign-in. The database keeps only its SHA-256 (table `known_browsers`), like the session token.
+* A sign-in attempt that carries a **valid cookie for the email it types** is counted in its **own** bucket (10 per 15 minutes, keyed by that cookie)
+  and is **not** refused by the pair, account or ip buckets, and does not fill them. A stranger cannot fill that bucket: he has no cookie, and it is
+  `HttpOnly`. The same rule applies to the password check on the Security page (switching 2FA on or off).
+* **It is not a login.** The password is still checked, and so is the 2FA code when 2FA is on. A cookie that is unknown, expired or made for another
+  email is ignored (the attempt is counted in the shared buckets, like a new browser's). Wrong tries with the cookie are limited to 10 per 15 minutes.
+* It **ends** when you use **Sign out everywhere** on the Security page (every known browser of your account), when the **password hash changes**
+  (a database trigger, so a hand-made reset ends them too), after 90 days, or when the browser clears its cookies. An ordinary **Log out keeps it**
+  (the browser is still yours).
+* A thief who has your browser's cookie jar has the cookie too; it gives him only 10 password tries per 15 minutes for *your* email, and no more.
 
 ### The address, and `TRUSTED_PROXY_HOPS`
 
@@ -40,15 +64,17 @@ IPv6 addresses count as their `/64`.
 
 ### Recovery from a lockout (you are the owner and locked yourself out)
 
-1. **Wait.** The lock ends by itself, at most 15 minutes after the last counted attempt. Nothing is permanent.
-2. **Clear the counters now** (on the machine that runs Spectravo, from the folder with `docker-compose.yml`):
+1. **Use a browser you signed in with before** (one that still has the known-browser cookie): it is not refused by the shared buckets. This is
+   the answer when a stranger is deliberately keeping new browsers out.
+2. **Wait.** The lock ends by itself, at most 15 minutes after the last counted attempt. Nothing is permanent.
+3. **Clear the counters now** (on the machine that runs Spectravo, from the folder with `docker-compose.yml`):
 
    ```sh
    docker compose exec postgres psql -U spectravo -d spectravo -c "truncate login_attempts"
    ```
 
    This only forgets failed attempts. It does not change your password or any data.
-3. If you **forgot the password**: there is no email reset in v1 and no reset command yet (planned, see "Forgot the password" at the
+4. If you **forgot the password**: there is no email reset in v1 and no reset command yet (planned, see "Forgot the password" at the
    end of this file). Your posts are not touched by any of this.
 
 ## Forgot the password
@@ -56,6 +82,8 @@ IPv6 addresses count as their `/64`.
 Not built yet. There is no email service in Spectravo, so there is no "send me a reset link". The planned self-host answer is a command
 you run on the machine that hosts it (it needs access to the database, which is the same trust as owning the box). Until then the
 only way back in is to change the hash by hand in the database, which needs a hash made by `hashPassword` in `src/lib/auth.ts`.
+Changing the hash also ends every known-browser cookie of that account (a database trigger); it does **not** end the sessions, so after a
+reset because of a suspected break-in also use "Sign out everywhere" once you are back in.
 
 ## CSRF: every route that can change something
 

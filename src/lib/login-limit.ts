@@ -9,13 +9,22 @@
 //   when it will have room again. A refused attempt is not counted, so hammering a locked login does not make the lock longer.
 //   A correct password clears that email's pair and account buckets (a typo streak ends with the right password) and takes back
 //   its own place in the ip bucket.
+//   A browser that holds a valid known-browser cookie for the typed email is counted in a fourth bucket of its own instead (known, cap 10 per 15
+//   minutes) and the three shared ones are neither looked at nor filled for it.
 //
-// Why three buckets, not two
-//   Someone who keeps typing the owner's email from another address fills the "account" bucket (20), but the owner's own "pair"
-//   bucket is separate: the owner, from their usual address, still has 5 tries of their own as long as the account bucket has room.
-//   The honest limit: an attacker who sends 20 failures per 15 minutes from many addresses can keep "account" full and so lock
-//   everybody out of a NEW sign-in (a signed-in browser keeps working). That is the price of a global cap; see docs/security.md
-//   ("Recovery from a lockout") for the ways out: wait at most 15 minutes after the attack stops, or clear the table on the box.
+// Why three shared buckets, and what changes with and without a proxy (S-137 F1)
+//   WITH a proxy you control (TRUSTED_PROXY_HOPS=1 or more) every visitor has his own address. Someone typing the owner's email from another
+//   address fills THEIR pair bucket (5) and, only if 20 wrong tries come from many addresses together, the "account" bucket. The owner, from his
+//   usual address, keeps his own 5 tries as long as the account bucket has room.
+//   WITHOUT a proxy (the default) every request has the same address, "unknown". Then "pair" is simply "this email, typed by ANYBODY, cap 5":
+//   a stranger who sends 5 wrong guesses at the owner's email (one every 3 minutes is enough) refuses the owner's next sign-in, right password or not,
+//   and 30 wrong guesses at any emails refuse every new sign-in (the ip bucket is then a global brake). The owner does NOT keep 5 tries of his own.
+//   The way out for the owner's own browser is the known-browser cookie (src/lib/known-browser.ts): a browser that signed in before is counted in
+//   its own small bucket (10 per 15 minutes, `known`) and is not refused by the three shared ones. A browser that never signed in (a new device, a
+//   cleared cookie jar) has no such cookie and CAN be kept out by a stranger for as long as the stranger keeps sending guesses; the lock ends by itself
+//   15 minutes after the last counted attempt, or sooner with the command in docs/security.md ("Recovery from a lockout").
+//   The honest limit with a proxy too: an attacker who sends 20 failures per 15 minutes from many addresses keeps "account" full and so refuses a
+//   NEW sign-in from a browser without the cookie (a signed-in browser keeps working).
 //
 // No user enumeration
 //   The buckets are keyed by what was TYPED, whether or not such an account exists, so "unknown email" and "wrong password" run

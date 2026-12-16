@@ -3,6 +3,7 @@ import { TwoFactorPanel } from "@/components/security/two-factor-panel";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
+import { LOGIN_LIMITS } from "@/lib/login-limit";
 import type { PanelState } from "@/lib/security-panel";
 import { pendingSetup, twoFactorState, unusedRecoveryCodes } from "@/lib/two-factor";
 
@@ -31,7 +32,10 @@ export default async function SecurityPage() {
       </section>
       <TwoFactorPanel initial={initial} />
       <p className="note-line" style={{ marginTop: 24 }}>
-        Wrong passwords are limited (5 tries from one address, then a wait of up to 15 minutes), and a lost password has no email reset in this version.
+        Wrong passwords are limited. A browser you have signed in with before has {LOGIN_LIMITS.known} tries of its own per {LOGIN_LIMITS.windowMinutes} minutes, which a stranger cannot use up.
+        Any other browser shares its tries with everyone who types the same email: {LOGIN_LIMITS.pair} wrong tries from one address, and without a reverse proxy in front of Spectravo
+        (the default) every visitor counts as one address, so {LOGIN_LIMITS.pair} wrong tries from anybody, then a wait of up to {LOGIN_LIMITS.windowMinutes} minutes. A stranger can therefore keep a
+        new or cleaned-out browser from signing in for as long as he keeps guessing; a browser you used before still gets in. A lost password has no email reset in this version.
         See docs/security.md in the project for the details and for the way out of a lockout.
       </p>
     </SvShell>
