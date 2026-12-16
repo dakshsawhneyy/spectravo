@@ -15,7 +15,13 @@
 // The comparison is on the whole host (name and port), exactly; never "ends with" or "contains": app.example.com.evil.test and
 // evilapp.example.com must not pass for app.example.com.
 
-export type CsrfVerdict = { ok: true } | { ok: false; reason: "cross_site_fetch" | "origin_null" | "origin_mismatch" | "no_origin_with_cookie" };
+// The SCHEME is compared too (S-137 F2): an Origin of http://app.example in front of an https app (a man in the middle on plain http,
+// which shares the cookie's "site") is not the app's origin. The app's scheme is https when APP_BASE_URL starts with https:// or the
+// proxy sent X-Forwarded-Proto: https (the same rule as the session cookie's Secure flag and HSTS), or when the request itself arrived
+// over https; otherwise http. Consequence: behind an https proxy, set APP_BASE_URL=https://your.domain (docs/security.md).
+import { isHttpsRequest } from "@/lib/security-headers";
+
+export type CsrfVerdict = { ok: true } | { ok: false; reason: "cross_site_fetch" | "origin_null" | "origin_mismatch" | "origin_scheme" | "no_origin_with_cookie" };
 
 const READ_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -38,7 +44,12 @@ export function ownHosts(headers: HeaderBag, appBaseUrl: string | undefined): Se
   return hosts;
 }
 
-export function checkRequestOrigin(input: { method: string; headers: HeaderBag; appBaseUrl?: string }): CsrfVerdict {
+/** The scheme this request's own origin must have. */
+export function expectedScheme(headers: HeaderBag, appBaseUrl: string | undefined, requestProtocol?: string): "http:" | "https:" {
+  return isHttpsRequest(headers, appBaseUrl) || requestProtocol?.toLowerCase() === "https:" ? "https:" : "http:";
+}
+
+export function checkRequestOrigin(input: { method: string; headers: HeaderBag; appBaseUrl?: string; requestProtocol?: string }): CsrfVerdict {
   if (READ_ONLY.has(input.method.toUpperCase())) return { ok: true };
   const h = input.headers;
 
@@ -58,6 +69,8 @@ export function checkRequestOrigin(input: { method: string; headers: HeaderBag; 
     if ((url.protocol !== "http:" && url.protocol !== "https:") || !ownHosts(h, input.appBaseUrl).has(url.host.toLowerCase())) {
       return { ok: false, reason: "origin_mismatch" };
     }
+    // Right host, but is it the right SCHEME? (Sec-Fetch-Site above already stops modern browsers; this is for the ones without it.)
+    if (url.protocol !== expectedScheme(h, input.appBaseUrl, input.requestProtocol)) return { ok: false, reason: "origin_scheme" };
     return { ok: true };
   }
 

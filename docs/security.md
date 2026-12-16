@@ -65,6 +65,12 @@ CSRF = a page on another site making your browser change something in Spectravo.
 (3) `src/proxy.ts` (rules in `src/lib/csrf.ts`) runs on every non-read request, actions and route handlers alike, and refuses one that
 the browser says is cross-site (`Sec-Fetch-Site`), whose `Origin` is not this app's host (exact match, also the host of `APP_BASE_URL`
 and the first `X-Forwarded-Host`), whose `Origin` is `null`, or that carries a cookie but no `Origin`/`Sec-Fetch-Site` at all.
+The **scheme** of the `Origin` must be the app's own (S-137 F2): `https` when `APP_BASE_URL` starts with `https://`, or the proxy sent
+`X-Forwarded-Proto: https`, or the request arrived over https; otherwise `http`. So `http://app.example` is refused on an https app
+(a man in the middle on plain http), and `https://127.0.0.1:3000` on a plain-http app. **Behind an https proxy set
+`APP_BASE_URL=https://your.domain`** (nginx does not send `X-Forwarded-Proto` unless told to); without either, every form post is refused
+with the word `origin_scheme` in the `X-Spectravo-Refused` header. Opening an https-configured app through an http SSH tunnel
+(`http://localhost:3000`) is refused the same way: use the https address.
 A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
 Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check.
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.

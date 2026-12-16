@@ -196,6 +196,7 @@ try {
   };
   await send("POST /api/hello from another site's Origin is refused (403)", "/api/hello", { origin: "https://evil.example" }, true, "origin_mismatch");
   await send("a Server Action call (Next-Action header) from another site's Origin is refused (403)", "/", { origin: "https://evil.example", "next-action": "0".repeat(40), "content-type": "text/plain;charset=UTF-8" }, true, "origin_mismatch");
+  await send("the app's own host with the OTHER scheme (an https Origin on this http app) is refused", "/api/hello", { origin: own.replace(/^http:/, "https:") }, true, "origin_scheme");
   await send("Origin: null is refused", "/api/hello", { origin: "null" }, true, "origin_null");
   await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/hello", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
   await send("a cookie and no Origin at all is refused", "/api/hello", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");

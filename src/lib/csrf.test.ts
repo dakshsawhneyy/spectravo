@@ -57,9 +57,10 @@ describe("S-136 CSRF: checkRequestOrigin", () => {
 
   it("behind a proxy: the first X-Forwarded-Host and the host of APP_BASE_URL are the app's own host; nothing else", () => {
     const v = (origin: string, extra: Record<string, string> = {}, base?: string) => checkRequestOrigin({ method: "POST", headers: h({ host: "web:3000", origin, ...extra }), appBaseUrl: base }).ok;
-    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org" })).toBe(true);
-    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org, other.test" })).toBe(true);
-    expect(v("https://other.test", { "x-forwarded-host": "spectravo.example.org, other.test" })).toBe(false);
+    const https = { "x-forwarded-proto": "https" };
+    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org", ...https })).toBe(true);
+    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org, other.test", ...https })).toBe(true);
+    expect(v("https://other.test", { "x-forwarded-host": "spectravo.example.org, other.test", ...https })).toBe(false);
     expect(v("https://spectravo.example.org", {}, "https://spectravo.example.org")).toBe(true);
     expect(v("https://spectravo.example.org", {}, "not a url")).toBe(false);
     expect(v("https://evil.example", {}, "https://spectravo.example.org")).toBe(false);
@@ -110,5 +111,47 @@ describe("S-136 CSRF: the proxy that runs it (real NextRequest objects)", () => 
       expect(res.status).not.toBe(403);
       expect(res.headers.get("x-middleware-next")).toBe("1");
     }
+  });
+});
+
+// S-137 F2: the scheme is compared as well as the host. The Skeptic's repro: Origin https://127.0.0.1:3537 on an http app, no Sec-Fetch-Site.
+describe("S-137 F2: the Origin's scheme must be the app's scheme", () => {
+  const v = (origin: string, headers: Record<string, string> = {}, o: { appBaseUrl?: string; requestProtocol?: string } = {}) =>
+    checkRequestOrigin({ method: "POST", headers: h({ host: APP, origin, cookie: "spectravo_session=x", ...headers }), ...o });
+
+  it("an https Origin on a plain-http app (same host) is refused, with its own reason", () => {
+    expect(v(`https://${APP}`)).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v(`https://${APP}`, {}, { requestProtocol: "http:" })).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v(`https://${APP}`, {}, { appBaseUrl: `http://${APP}` })).toEqual({ ok: false, reason: "origin_scheme" });
+  });
+
+  it("an http Origin on an https app (same host) is refused, however the app learned it is https: APP_BASE_URL, the proxy's header, or the request itself", () => {
+    expect(v(`http://${APP}`, {}, { appBaseUrl: `https://${APP}` })).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v(`http://${APP}`, { "x-forwarded-proto": "https" })).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v(`http://${APP}`, {}, { requestProtocol: "https:" })).toEqual({ ok: false, reason: "origin_scheme" });
+  });
+
+  it("the same scheme passes: http on an http app, https on an https app (each way the app can know it is https)", () => {
+    expect(v(`http://${APP}`).ok).toBe(true);
+    expect(v(`https://${APP}`, {}, { appBaseUrl: `https://${APP}` }).ok).toBe(true);
+    expect(v(`https://${APP}`, { "x-forwarded-proto": "https" }).ok).toBe(true);
+    expect(v(`https://${APP}`, { "x-forwarded-proto": "https, http" }).ok).toBe(true);
+    expect(v(`https://${APP}`, {}, { requestProtocol: "https:" }).ok).toBe(true);
+  });
+
+  it("the scheme rule bites also without a cookie (it is about the Origin, not about holding a session)", () => {
+    expect(checkRequestOrigin({ method: "POST", headers: h({ host: APP, origin: `https://${APP}` }) })).toEqual({ ok: false, reason: "origin_scheme" });
+  });
+
+  it("a request that says it is same-origin is still checked for the scheme of its Origin", () => {
+    expect(v(`https://${APP}`, { "sec-fetch-site": "same-origin" })).toEqual({ ok: false, reason: "origin_scheme" });
+  });
+
+  it("through the proxy: a NextRequest with the other scheme gets 403 and the fixed word origin_scheme; the right scheme passes", () => {
+    const res = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("x-spectravo-refused")).toBe("origin_scheme");
+    const ok = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
+    expect(ok.status).not.toBe(403);
   });
 });

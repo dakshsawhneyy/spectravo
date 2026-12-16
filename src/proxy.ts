@@ -18,7 +18,7 @@ export function proxy(request: NextRequest) {
     return res;
   };
 
-  const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL });
+  const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL, requestProtocol: request.nextUrl.protocol });
   if (!verdict.ok) {
     // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person.
     return setHeaders(new NextResponse("Request refused: it did not come from this site.", { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
