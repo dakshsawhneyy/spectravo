@@ -731,6 +731,41 @@ describe.skipIf(!url)("OAuth connect round trip (Postgres + fake platform)", () 
       if (s.ok) assertNoSecrets(s.url, secrets, "the authorize address");
     });
 
+    it("a self-test line that quotes a token, the secret or the code is stored with it cut out; a self-test that throws never undoes the connect", async () => {
+      const c = await newCtx();
+      await saveKeys(c, "x");
+      const original = providers.x;
+      providers.x = {
+        ...original,
+        oauth: {
+          ...original.oauth!,
+          selfTest: async ({ accessToken, app }) => [
+            { ok: true, text: `ok with ${accessToken} and ${app.clientSecret} (${"y".repeat(400)})` },
+            { ok: false, text: `Bearer ${accessToken}` },
+          ],
+        },
+      };
+      try {
+        await connectAs(c, "x", ALICE);
+        const row = (await connRows(c, "x"))[0];
+        const stored = JSON.stringify(row.last_check);
+        const creds = conns.credentialsFromRow(row);
+        expect(stored).not.toContain(creds.accessToken);
+        expect(stored).not.toContain(fakeX.clientSecret);
+        expect(stored).toContain("[hidden]");
+        expect((row.last_check as Array<{ text: string }>)[0].text.length).toBeLessThanOrEqual(300);
+        // a self-test that blows up: the connection stays
+        providers.x = { ...original, oauth: { ...original.oauth!, selfTest: async () => { throw new Error("boom"); } } };
+        const c2 = await newCtx();
+        await saveKeys(c2, "x");
+        const r = await connectAs(c2, "x", BOB);
+        expect(r.location).toBe("/connect/x?done=1");
+        expect(await connRows(c2, "x")).toHaveLength(1);
+      } finally {
+        providers.x = original;
+      }
+    });
+
     it("saved Client Secret: AES-256-GCM ciphertext bound to workspace and platform (test 61e, platform half)", async () => {
       const a = await newCtx();
       const b = await newCtx();
