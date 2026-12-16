@@ -177,6 +177,34 @@ try {
     }
   }
 
+  // ---- S-136 step 2 (live half): the built server refuses cross-site writes -----------------------------------------
+  // The unit tests (src/lib/csrf.test.ts) call the rules; this proves the built app actually runs them in front of a route handler
+  // and a Server Action call. No database is needed: a refused request never reaches the code, and an allowed one may answer 503.
+  const own = `http://127.0.0.1:${port}`;
+  const send = async (label, p, headers, expectRefused, reason) => {
+    try {
+      const res = await fetch(`${own}${p}`, { method: "POST", redirect: "manual", headers });
+      const got = res.headers.get("x-spectravo-refused");
+      const ok = expectRefused ? res.status === 403 && (!reason || got === reason) : res.status !== 403;
+      check(`CSRF: ${label}`, ok, `HTTP ${res.status}${got ? `, refused: ${got}` : ""}`);
+    } catch (e) {
+      check(`CSRF: ${label}`, false, e.message);
+    }
+  };
+  await send("POST /api/hello from another site's Origin is refused (403)", "/api/hello", { origin: "https://evil.example" }, true, "origin_mismatch");
+  await send("a Server Action call (Next-Action header) from another site's Origin is refused (403)", "/", { origin: "https://evil.example", "next-action": "0".repeat(40), "content-type": "text/plain;charset=UTF-8" }, true, "origin_mismatch");
+  await send("Origin: null is refused", "/api/hello", { origin: "null" }, true, "origin_null");
+  await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/hello", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
+  await send("a cookie and no Origin at all is refused", "/api/hello", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");
+  await send("the app's own Origin is NOT refused", "/api/hello", { origin: own }, false);
+  await send("curl style (no Origin, no cookie) is NOT refused", "/api/hello", {}, false);
+  try {
+    const res = await fetch(`${own}/`, { redirect: "manual", headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" } });
+    check("CSRF: a GET is never refused by the CSRF rule (it changes nothing)", res.status !== 403, `HTTP ${res.status}`);
+  } catch (e) {
+    check("CSRF: a GET is never refused by the CSRF rule", false, e.message);
+  }
+
   if (process.platform === "linux") {
     const ss = spawnSync("ss", ["-ltn", `sport = :${port}`], { encoding: "utf8" });
     if (ss.status === 0) {

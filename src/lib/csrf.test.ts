@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { checkRequestOrigin } from "./csrf";
+import { proxy } from "../proxy";
+
+// S-136 step 2: what is refused and what is let through. Every row is one request a real browser or tool could send.
+const APP = "app.example.test:3000";
+const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
+const post = (headers: Record<string, string>, appBaseUrl?: string) => checkRequestOrigin({ method: "POST", headers: h({ host: APP, ...headers }), appBaseUrl });
+
+describe("S-136 CSRF: checkRequestOrigin", () => {
+  it("lets reads through whatever they say (a GET changes nothing)", () => {
+    for (const m of ["GET", "HEAD", "OPTIONS", "get"]) {
+      expect(checkRequestOrigin({ method: m, headers: h({ host: APP, origin: "https://evil.example", "sec-fetch-site": "cross-site", cookie: "x=1" }) }).ok, m).toBe(true);
+    }
+  });
+
+  it("refuses a cross-origin POST (the attack): Origin is another site", () => {
+    expect(post({ origin: "https://evil.example", cookie: "spectravo_session=x" })).toEqual({ ok: false, reason: "origin_mismatch" });
+    expect(post({ origin: "https://evil.example" })).toEqual({ ok: false, reason: "origin_mismatch" });
+  });
+
+  it("refuses every state-changing method, not only POST", () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "TRACE", "PROPFIND"]) {
+      expect(checkRequestOrigin({ method, headers: h({ host: APP, origin: "https://evil.example" }) }).ok, method).toBe(false);
+    }
+  });
+
+  it("refuses when the browser says cross-site or same-site, even if Origin looks right", () => {
+    expect(post({ "sec-fetch-site": "cross-site", origin: `http://${APP}` })).toEqual({ ok: false, reason: "cross_site_fetch" });
+    expect(post({ "sec-fetch-site": "same-site", origin: `http://${APP}` })).toEqual({ ok: false, reason: "cross_site_fetch" });
+    expect(post({ "sec-fetch-site": "cross-site" })).toEqual({ ok: false, reason: "cross_site_fetch" });
+  });
+
+  it("refuses Origin: null (sandboxed frame, file:// page) and garbage origins", () => {
+    expect(post({ origin: "null" })).toEqual({ ok: false, reason: "origin_null" });
+    for (const o of ["not a url", "javascript:alert(1)", "ftp://app.example.test:3000", "//app.example.test:3000"]) expect(post({ origin: o }).ok, o).toBe(false);
+  });
+
+  it("compares the WHOLE host: a look-alike host or another port does not pass", () => {
+    for (const o of [
+      "http://app.example.test:3000.evil.example",
+      "http://evil-app.example.test:3000",
+      "http://app.example.test:3001",
+      "http://app.example.test",
+      "http://xapp.example.test:3000",
+      "http://app.example.test:3000@evil.example",
+    ]) {
+      expect(post({ origin: o }).ok, o).toBe(false);
+    }
+  });
+
+  it("lets the app's own origin through (the real form post), in either case, with or without a cookie", () => {
+    expect(post({ origin: `http://${APP}`, cookie: "spectravo_session=x", "sec-fetch-site": "same-origin" }).ok).toBe(true);
+    expect(post({ origin: `HTTP://${APP.toUpperCase()}` }).ok).toBe(true);
+  });
+
+  it("behind a proxy: the first X-Forwarded-Host and the host of APP_BASE_URL are the app's own host; nothing else", () => {
+    const v = (origin: string, extra: Record<string, string> = {}, base?: string) => checkRequestOrigin({ method: "POST", headers: h({ host: "web:3000", origin, ...extra }), appBaseUrl: base }).ok;
+    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org" })).toBe(true);
+    expect(v("https://spectravo.example.org", { "x-forwarded-host": "spectravo.example.org, other.test" })).toBe(true);
+    expect(v("https://other.test", { "x-forwarded-host": "spectravo.example.org, other.test" })).toBe(false);
+    expect(v("https://spectravo.example.org", {}, "https://spectravo.example.org")).toBe(true);
+    expect(v("https://spectravo.example.org", {}, "not a url")).toBe(false);
+    expect(v("https://evil.example", {}, "https://spectravo.example.org")).toBe(false);
+  });
+
+  it("no Origin at all: a browser-looking request (it has a cookie) is refused; curl (no cookie) is let through; a browser that says same-origin/none is let through", () => {
+    expect(post({ cookie: "spectravo_session=x" })).toEqual({ ok: false, reason: "no_origin_with_cookie" });
+    expect(post({}).ok).toBe(true);
+    expect(post({ "sec-fetch-site": "same-origin", cookie: "a=b" }).ok).toBe(true);
+    expect(post({ "sec-fetch-site": "none", cookie: "a=b" }).ok).toBe(true);
+  });
+
+  it("an empty Origin header counts as no Origin", () => {
+    expect(post({ origin: "", cookie: "a=b" }).ok).toBe(false);
+    expect(post({ origin: "" }).ok).toBe(true);
+  });
+});
+
+describe("S-136 CSRF: the proxy that runs it (real NextRequest objects)", () => {
+  it("the matcher covers pages, actions and API routes, and skips only the build's own static files", async () => {
+    const { config } = await import("../proxy");
+    expect(config.matcher).toHaveLength(1);
+    const re = new RegExp(`^${config.matcher[0]}$`);
+    for (const p of ["/", "/api/hello", "/api/health", "/compose/abc", "/posts/1", "/connect/x", "/api/oauth/x/callback", "/any/new/route"]) expect(re.test(p), p).toBe(true);
+    for (const p of ["/_next/static/chunks/a.js", "/_next/image"]) expect(re.test(p), p).toBe(false);
+  });
+
+  const req = (method: string, headers: Record<string, string>, url = "http://app.example.test:3000/api/hello") => new NextRequest(url, { method, headers: { host: APP, ...headers } });
+
+  it("answers 403 and says which rule, with a fixed word and no header value", async () => {
+    const res = proxy(req("POST", { origin: "https://evil.example", cookie: "spectravo_session=secret-session-value" }));
+    expect(res.status).toBe(403);
+    expect(res.headers.get("x-spectravo-refused")).toBe("origin_mismatch");
+    const body = await res.text();
+    expect(body).not.toContain("evil.example");
+    expect(body).not.toContain("secret-session-value");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("refuses a Server Action call (Next-Action header) from another site before Next sees it", () => {
+    const res = proxy(req("POST", { origin: "https://evil.example", "next-action": "deadbeef", "content-type": "text/plain;charset=UTF-8" }, "http://app.example.test:3000/"));
+    expect(res.status).toBe(403);
+  });
+
+  it("passes the app's own POST and every GET on (the response carries Next's 'continue' marker, not 403)", () => {
+    for (const r of [req("POST", { origin: `http://${APP}` }), req("GET", { origin: "https://evil.example" }), req("GET", {})]) {
+      const res = proxy(r);
+      expect(res.status).not.toBe(403);
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+    }
+  });
+});

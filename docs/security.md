@@ -56,3 +56,44 @@ IPv6 addresses count as their `/64`.
 Not built yet. There is no email service in Spectravo, so there is no "send me a reset link". The planned self-host answer is a command
 you run on the machine that hosts it (it needs access to the database, which is the same trust as owning the box). Until then the
 only way back in is to change the hash by hand in the database, which needs a hash made by `hashPassword` in `src/lib/auth.ts`.
+
+## CSRF: every route that can change something
+
+CSRF = a page on another site making your browser change something in Spectravo. Three layers, none the only one:
+(1) the session cookie is `SameSite=Lax`, so a browser does not send it on a cross-site POST; (2) Next.js compares `Origin` with
+`Host` on every Server Action, **but lets a request with no `Origin` through** and does nothing for plain route handlers;
+(3) `src/proxy.ts` (rules in `src/lib/csrf.ts`) runs on every non-read request, actions and route handlers alike, and refuses one that
+the browser says is cross-site (`Sec-Fetch-Site`), whose `Origin` is not this app's host (exact match, also the host of `APP_BASE_URL`
+and the first `X-Forwarded-Host`), whose `Origin` is `null`, or that carries a cookie but no `Origin`/`Sec-Fetch-Site` at all.
+A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
+Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check.
+`src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
+
+| Entry | Kind | Changes data | Session check | CSRF |
+|---|---|---|---|---|
+| `actions.ts#setupAction` | Server Action | creates the first account | no (refuses once an account exists) | covered: proxy + Next Origin check |
+| `actions.ts#loginAction` | Server Action | session row, login_attempts | no (rate limited) | covered: proxy + Next Origin check (stops "login CSRF") |
+| `actions.ts#logoutAction` | Server Action | deletes the session | uses the cookie sent | covered: proxy + Next Origin check |
+| `actions.ts#connectBlueskyAction` | Server Action | saves a connection | yes | covered: proxy + Next Origin check |
+| `actions.ts#cancelAction` | Server Action | cancels a scheduled post | yes | covered: proxy + Next Origin check |
+| `actions.ts#rescheduleAction` | Server Action | schedules / reschedules | yes | covered: proxy + Next Origin check |
+| `actions.ts#postItNowAction` | Server Action | post now | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#saveDraftAction` | Server Action | autosave a draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#moveDraftAction` | Server Action | schedule / post now from the composer | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#switchSameAction` | Server Action | replaces tab texts | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#discardDraftAction` | Server Action | deletes a draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#copyIntoNewPostAction` | Server Action | new draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#recordSuggestionAction` | Server Action | suggestion log | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#recordCopyAction` | Server Action | "copied" log | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#resolveSuggestionAction` | Server Action | suggestion status | yes | covered: proxy + Next Origin check |
+| `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
+| `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
+| `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
+
+There are no "settings" routes yet (alert channels are environment variables). The OAuth callback and `/connect/*` do not exist on
+this branch (another branch builds them); when they land they must be added to this table or the test fails.
+
+**Finding F1 (not fixed here, flagged):** `/api/hello` is the M1 smoke test ("delete in M2", still used by `scripts/smoke.sh` and the CI
+compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot
+hurt posts or tokens, and the compose file only publishes the port on `127.0.0.1`, but on a public server it is an open write path.
+Fix when the smoke test moves to `/api/health` plus a real flow: delete the route. Not done here because CI depends on it.
