@@ -9,7 +9,7 @@
 // into one file, dist/worker.mjs, and the same image runs it with `node`.
 import { writeFileSync } from "node:fs";
 import { configuredChannels } from "@/lib/alerts";
-import { assertBootMode } from "@/lib/deployment-mode";
+import { bootOrExit } from "@/lib/boot-check";
 import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
 import { sweepExpiredStates } from "@/lib/oauth/state-store";
@@ -67,7 +67,8 @@ function every(name: string, everyMs: number, fn: () => Promise<unknown>): { sta
 
 async function main() {
   // M5 (design 16a, test 58): refuse to start in a mode this build does not have, before anything else is touched.
-  assertBootMode();
+  // bootOrExit prints one sentence and exits 1 (test: src/worker/boot-refusal.test.ts starts this real file).
+  if (!bootOrExit()) return;
   const boss = createBoss("worker");
   await boss.start();
   await boss.createQueue(HELLO_QUEUE); // no-op if it already exists
