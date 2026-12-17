@@ -27,12 +27,24 @@ export const BLUESKY_PROFILE = "https://bsky.app/profile/dakshsawhney.bsky.socia
 export const FIRST_POST_URL = "https://bsky.app/profile/dakshsawhney.bsky.social/post/3n3quzbxeekjt";
 export const BUILD_START = "1 Dec 2026";
 
-export type PlatformState = "live" | "wip";
-export const PLATFORMS: { id: "bluesky" | "x" | "linkedin" | "threads"; name: string; state: PlatformState; note: string }[] = [
-  { id: "bluesky", name: "Bluesky", state: "live", note: "Works today" },
-  { id: "x", name: "X", state: "wip", note: "In progress" },
-  { id: "linkedin", name: "LinkedIn", state: "wip", note: "In progress" },
-  { id: "threads", name: "Threads", state: "wip", note: "In progress" },
+// What v0.1 (the self-hosted version) does today. The ONE list the page's status section reads: change it here when the
+// software changes (S-147, 17 Dec 2026): Bluesky works; LinkedIn and X are in progress; Threads, Instagram and YouTube
+// are not part of v0.1. "coming" = planned, not built.
+export type Availability = "live" | "wip" | "coming" | "no";
+export const AVAILABILITY_LABEL: Record<Availability, string> = { live: "Works today", wip: "In progress", coming: "Coming", no: "Not in v0.1" };
+export const PLATFORMS: { id: "bluesky" | "linkedin" | "x" | "threads" | "instagram" | "youtube"; name: string; state: Availability }[] = [
+  { id: "bluesky", name: "Bluesky", state: "live" },
+  { id: "linkedin", name: "LinkedIn", state: "wip" },
+  { id: "x", name: "X", state: "wip" },
+  { id: "threads", name: "Threads", state: "no" },
+  { id: "instagram", name: "Instagram", state: "no" },
+  { id: "youtube", name: "YouTube", state: "no" },
+];
+/** Features that are not finished are listed as such, never as if they worked. */
+export const FEATURES_STATUS: { name: string; detail: string; state: Availability }[] = [
+  { name: "Scheduling, safe retries and failure alerts", detail: "For Bluesky, as shown on this page.", state: "live" },
+  { name: "Write-once composer", detail: "One idea in, an editable version for each platform out.", state: "coming" },
+  { name: "Hosted version", detail: "v0.1 is self-hosted only. Not launched; the waitlist below measures interest.", state: "no" },
 ];
 
 export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`;

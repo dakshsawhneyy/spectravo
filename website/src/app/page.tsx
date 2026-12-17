@@ -6,6 +6,7 @@ import { Footer } from "~/components/footer";
 import { Header } from "~/components/header";
 import { HeroStory } from "~/components/hero-story";
 import { Install } from "~/components/install";
+import { Status } from "~/components/status";
 import { Steps } from "~/components/steps";
 import { Told } from "~/components/told";
 import { faces, shot } from "~/lib/assets";
@@ -27,6 +28,7 @@ export default function Home() {
         <Steps />
         <Told states={states} faces={f} />
         <Features />
+        <Status />
         <Install />
         <Compare />
         <Faq />

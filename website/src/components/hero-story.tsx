@@ -174,12 +174,12 @@ export function HeroStory({ states, faces = {}, shots = [] }: { states: DemoStat
         <div className="story-pin">
           <div className="story-intro wrap">
             <p className="text-[13.5px] font-medium text-muted">
-              <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · posting to Bluesky today
+              <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · v0.1 posts to Bluesky today
             </p>
             <h1 className="mt-7 text-[clamp(2.6rem,6.4vw,5.2rem)] font-[640] leading-[1.04] tracking-[-0.026em]">
               Write it once.
               <br />
-              <span className="dim">Post it</span> <span className="spectrum">everywhere.</span>
+              <span className="dim">Post it</span> <span className="spectrum">on time.</span>
             </h1>
             <p className="lead mx-auto mt-6 max-w-[33rem]">
               The open-source social scheduler you run yourself. It posts on time, and tells you when it&apos;s live, or the
@@ -273,7 +273,7 @@ export function HeroStory({ states, faces = {}, shots = [] }: { states: DemoStat
             {BUDDIES.map((k) => {
               const s = label[k];
               const name = s ? s.label : "Your post";
-              const line = s ? s.short : "You write it once. Spectravo carries it out: to Bluesky today, more platforms next.";
+              const line = s ? s.short : "You write it. Spectravo carries it out: to Bluesky today; X and LinkedIn are in progress.";
               return (
                 <li key={k} className="buddy-member" tabIndex={0} aria-label={`${name}: ${line}`}>
                   <span className="buddy-tip" aria-hidden>

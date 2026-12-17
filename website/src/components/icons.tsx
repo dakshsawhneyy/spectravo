@@ -27,15 +27,8 @@ export const LinkedInIcon = (p: P) => (
   </svg>
 );
 
-/** Simplified Threads-style "@" mark. */
-export const ThreadsIcon = (p: P) => (
-  <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round">
-    <path d="M16.5 11.2c-.4-2.6-2.1-3.9-4.4-3.9-2.6 0-4.2 1.9-4.2 4.6 0 2.8 1.7 4.6 4.3 4.6 2.2 0 3.8-1.3 3.8-3.4 0-2.4-2.4-3.1-4.6-2.7" />
-    <path d="M12 21.5c-5.6 0-9.2-3.6-9.2-9.5S6.4 2.5 12 2.5c4.6 0 7.7 2.5 8.7 6.6" />
-  </svg>
-);
-
-export const PLATFORM_ICON = { bluesky: BlueskyIcon, x: XIcon, linkedin: LinkedInIcon, threads: ThreadsIcon } as const;
+// Only platforms Spectravo works on or is building get an icon; Threads is not in v0.1, so it has none.
+export const PLATFORM_ICON = { bluesky: BlueskyIcon, x: XIcon, linkedin: LinkedInIcon } as const;
 
 export const ArrowRight = (p: P) => (
   <svg {...base(p)} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">

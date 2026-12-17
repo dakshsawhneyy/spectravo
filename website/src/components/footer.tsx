@@ -10,7 +10,7 @@ export function Footer({ home = "" }: { home?: string }) {
         <div className="max-w-sm">
           <Logo href={home || "#top"} label={home ? "Spectravo, home" : undefined} />
           <p className="mt-4 text-[14px] leading-relaxed text-muted">
-            Write once, post everywhere. An open-source social scheduler you run yourself. Built in public by Daksh Sawhney.
+            An open-source social scheduler you run yourself. v0.1 posts to Bluesky; X and LinkedIn are in progress. Built in public by Daksh Sawhney.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-x-14 gap-y-2 text-[14px]">
