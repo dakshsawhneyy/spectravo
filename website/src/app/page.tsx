@@ -9,6 +9,7 @@ import { Install } from "~/components/install";
 import { Status } from "~/components/status";
 import { Steps } from "~/components/steps";
 import { Told } from "~/components/told";
+import { Waitlist } from "~/components/waitlist";
 import { faces, shot } from "~/lib/assets";
 import { demoStates } from "~/lib/demo-states";
 
@@ -32,6 +33,7 @@ export default function Home() {
         <Install />
         <Compare />
         <Faq />
+        <Waitlist />
         <Closing />
       </main>
       <Footer />

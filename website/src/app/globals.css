@@ -149,6 +149,13 @@ body {
   .kbd { font-family: var(--font-mono); font-size: .9em; background: var(--subtle); padding: 1px 6px; border-radius: 6px; box-shadow: var(--sh-ring); }
   .link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
   .link:hover { text-decoration-color: currentColor; }
+
+  /* Form fields (the hosted-version waitlist). 16px so iOS does not zoom on focus; the global :focus-visible ring applies. */
+  .field { display: block; width: 100%; min-height: 46px; padding: 10px 14px; border-radius: 12px; background: var(--surface); color: var(--fg);
+           font: inherit; font-size: 16px; line-height: 1.4; box-shadow: 0 0 0 1px var(--line-strong); }
+  .field::placeholder { color: var(--faint); }
+  .field:disabled { background: var(--subtle); color: var(--muted); cursor: not-allowed; }
+  .btn:disabled { background: var(--subtle); color: var(--muted); box-shadow: 0 0 0 1px var(--line-strong); cursor: not-allowed; transform: none; }
 }
 
 
