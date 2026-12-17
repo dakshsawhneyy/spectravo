@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ALERT_CHANNELS } from "@/db/schema";
 import { SETTINGS_NOTICES, accountRows, alertWords, checkTimeZone, currentZoneName, timeZoneChoices, type ConnectionRow } from "@/lib/settings-view";
 
 // M6 (S-146): the words of the settings screen. No database.
@@ -105,9 +106,33 @@ describe("connected accounts", () => {
 // ---- the page source: only the three things, and no secret column on the screen ------------------------------------------
 describe("the settings page", () => {
   const page = readFileSync("src/app/settings/page.tsx", "utf8");
-  it("has only three settings blocks plus the download", () => {
-    expect([...page.matchAll(/data-testid="(settings-(?!notice)[a-z]+)"/g)].map((m) => m[1])).toEqual(["settings-timezone", "settings-alerts", "settings-accounts", "settings-export"]);
+  it("has only three settings blocks: time zone, alerts, connected accounts", () => {
+    expect([...page.matchAll(/data-testid="(settings-(?!notice)[a-z]+)"/g)].map((m) => m[1])).toEqual(["settings-timezone", "settings-alerts", "settings-accounts"]);
     expect(page.match(/<form /g)).toHaveLength(1);
+    expect(page.match(/<section /g)).toHaveLength(4); // the hero + the three blocks
+    expect(page.match(/<select /g)).toHaveLength(1);
+    expect(page.match(/<input /g) ?? []).toHaveLength(0);
+  });
+  it("the time zone block is a select named timezone, filled from the saved value, with one save button", () => {
+    expect(page).toContain('name="timezone"');
+    expect(page).toContain("defaultValue={currentZoneName(timeZone)}");
+    expect(page.match(/type="submit"/g)).toHaveLength(1);
+  });
+  it("the alert block only reads: it has no field, and names no channel other than the two the code supports", () => {
+    const block = page.slice(page.indexOf('data-testid="settings-alerts"'), page.indexOf('data-testid="settings-accounts"'));
+    expect(block).not.toMatch(/<form|<input|<select|<button/);
+    expect(page).toContain("alertWords(configuredChannels()");
+    expect([...ALERT_CHANNELS]).toEqual(["discord", "ntfy"]); // the channels that exist today; alertWords names exactly these
+  });
+  it("the account block only lists: no form, no button, no connect action; every row comes from accountRows", () => {
+    const block = page.slice(page.indexOf('data-testid="settings-accounts"'));
+    expect(block).not.toMatch(/<form|<input|<select|<button|action=/);
+    expect(block).toContain("accounts.map");
+    expect(block).toContain('data-testid="account-row"');
+  });
+  it("is not the place for the download, the week, the composer or any other setting", () => {
+    expect(page).not.toMatch(/\/api\/export|download|data-testid="settings-export"/);
+    expect(page).not.toMatch(/theme|language|password|api key|webhook url|notification|billing|team/i);
   });
   it("reads connections with named columns only (never a token column, never select *)", () => {
     const sql = [...page.matchAll(/"(select [^"]*from connections[^"]*)"/g)].map((m) => m[1]);
@@ -119,11 +144,6 @@ describe("the settings page", () => {
     expect(page).toContain("Boolean(process.env.DISCORD_WEBHOOK_URL?.trim())");
     expect(page).toContain("Boolean(process.env.NTFY_TOPIC?.trim())");
     expect([...page.matchAll(/process\.env\.[A-Z_]+/g)].length).toBe(2);
-  });
-  it("downloads through the export route, as a file", () => {
-    expect(page).toContain('href="/api/export?format=json"');
-    expect(page).toContain('href="/api/export?format=csv"');
-    expect(page.match(/ download /g)).toHaveLength(2);
   });
   it("the one write goes through the server action, which checks the session", () => {
     const action = readFileSync("src/app/settings-actions.ts", "utf8");

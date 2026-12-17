@@ -11,7 +11,8 @@ import { SETTINGS_NOTICES, accountRows, alertWords, currentZoneName, timeZoneCho
 
 export const dynamic = "force-dynamic";
 
-// /settings (M6, S-146): only what is needed. Time zone, the alert channel, the connected accounts, and the way out (download everything).
+// /settings (M6, S-146): only what is needed. Time zone, the alert channel, the connected accounts. Nothing else: the export's entry points
+// are wired in by the integration card, not on this page.
 // The alert channel is READ here, not written: its address and topic are secrets and live in .env (work/builder/m3-design.md, section 6).
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ c?: string; e?: string }> }) {
   const user = await getCurrentUser();
@@ -105,21 +106,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </li>
           ))}
         </ul>
-      </section>
-
-      <section className="card pad stack-gap st-block" aria-labelledby="dlH" data-testid="settings-export">
-        <div className="conn-line">
-          <span className="ptile"><Icon id="share" /></span>
-          <div>
-            <h2 className="sec" id="dlH">Take your data with you</h2>
-            <p className="sec-sub">Every post, each platform&apos;s text, its status and times, and the links. No logins, passwords or keys are ever in it.</p>
-          </div>
-        </div>
-        <div className="dl-row">
-          <a className="btn btn-primary" href="/api/export?format=json" download data-testid="download-json">Download everything (JSON)</a>
-          <a className="btn btn-ghost" href="/api/export?format=csv" download data-testid="download-csv">Download as a spreadsheet (CSV)</a>
-        </div>
-        <p className="note-line">JSON keeps everything, including each try to send. The spreadsheet has one line per platform of each post.</p>
       </section>
     </SvShell>
   );
