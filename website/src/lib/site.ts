@@ -43,8 +43,8 @@ export const PLATFORMS: { id: "bluesky" | "linkedin" | "x" | "threads" | "instag
 /** Features that are not finished are listed as such, never as if they worked. */
 export const FEATURES_STATUS: { name: string; detail: string; state: Availability }[] = [
   { name: "Scheduling, safe retries and failure alerts", detail: "For Bluesky, as shown on this page.", state: "live" },
-  { name: "Write-once composer", detail: "One idea in, an editable version for each platform out.", state: "coming" },
-  { name: "Hosted version", detail: "v0.1 is self-hosted only. Not launched; the waitlist below measures interest.", state: "no" },
+  { name: "Write-once composer", detail: "Write one text, get an editable version for each platform. A platform with no connected account is copy-only; today only Bluesky posts for you. In the code on the main branch; not part of a release yet.", state: "wip" },
+  { name: "Hosted version", detail: "The first release (v0.1) is self-hosted only. Not launched; the waitlist below measures interest.", state: "no" },
 ];
 
 export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`;
@@ -52,14 +52,17 @@ export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`;
 // ---- Hosted-version waitlist (Buttondown free plan, S-144 option C; S-147) ----
 // The ONLY place the Buttondown username lives. It is public (it is part of any embed form's URL), so it is not a secret,
 // but it is NOT set yet: Daksh has not created the account. While it still starts with "REPLACE_" (or PRIVACY_CONTACT is
-// null), the form on the page is
+// null, or PRIVACY_APPROVED is false), the form on the page is
 // switched off (disabled fields, no action URL, a visible "not live" note) so nothing real can be submitted.
-// To go live: replace the value with the real username (letters, digits, "-" or "_"), rebuild, and re-check the page.
+// To go live: replace the value with the real username (letters, digits, "-" or "_"), set PRIVACY_CONTACT, and set PRIVACY_APPROVED
+// to true once Daksh has approved the privacy text; then rebuild and re-check the page.
 export const BUTTONDOWN_USERNAME = "REPLACE_WITH_BUTTONDOWN_USERNAME";
 if (!/^[A-Za-z0-9_-]+$/.test(BUTTONDOWN_USERNAME)) throw new Error("BUTTONDOWN_USERNAME may only contain letters, digits, '-' and '_'");
 /** Buttondown's embed-subscribe endpoint: a plain HTML form POST (their docs say do not use fetch). */
 export const WAITLIST_ACTION = `https://buttondown.com/api/emails/embed-subscribe/${BUTTONDOWN_USERNAME}`;
 /** Contact address for the privacy notice (deletion requests). Daksh has not chosen one yet, so the page shows it as a gap. */
 export const PRIVACY_CONTACT: string | null = null;
-/** The form only goes live when BOTH are set: a real username, and a contact address for deletion requests. */
-export const WAITLIST_LIVE = !BUTTONDOWN_USERNAME.startsWith("REPLACE_") && PRIVACY_CONTACT !== null;
+/** Daksh has read and approved the privacy notice (src/components/waitlist-privacy.tsx). Set to true ONLY then: it removes every DRAFT label. */
+export const PRIVACY_APPROVED = false;
+/** The form only goes live when ALL are set: a real username, a contact address for deletion requests, and the approved privacy text. */
+export const WAITLIST_LIVE = !BUTTONDOWN_USERNAME.startsWith("REPLACE_") && PRIVACY_CONTACT !== null && PRIVACY_APPROVED;

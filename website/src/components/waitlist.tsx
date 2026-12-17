@@ -4,7 +4,7 @@ import { WAITLIST_ACTION, WAITLIST_LIVE } from "~/lib/site";
 
 // "Want a hosted version?": a plain HTML form that POSTs to Buttondown's embed-subscribe URL (S-144 option C). No fetch and
 // no script: the visitor lands on a Buttondown page to confirm, which is what Buttondown's docs ask for.
-// While WAITLIST_LIVE is false (no Buttondown username / contact yet, see src/lib/site.ts) the whole form is disabled and has
+// While WAITLIST_LIVE is false (no Buttondown username / contact yet, or privacy text not approved; see src/lib/site.ts) the whole form is disabled and has
 // no action URL, so nothing can be submitted, and a visible note says so.
 // The optional answer is stored by Buttondown as subscriber metadata ("metadata__<key>" field), next to the email.
 const QUESTION = "Which platforms would you want, and what would you pay per month?";
@@ -20,7 +20,7 @@ export function Waitlist() {
             Want a hosted version?
           </h2>
           <p className="lead mt-4 max-w-[30rem]">
-            v0.1 is self-hosted only, and a hosted version is not built or launched. If you&apos;d want someone else to run it, leave your email: that is how we
+            The first release (v0.1) is self-hosted only, and a hosted version is not built or launched. If you&apos;d want someone else to run it, leave your email: that is how we
             find out whether to build one.
           </p>
         </div>
