@@ -122,8 +122,9 @@ worker publishes it. Things worth knowing:
   Failures and misses from the 60 days before the current week stay on the current week until you deal with them.
 - **Settings** (top menu): your time zone, which alert channel is on (read from `.env`, never shown), and which accounts are
   connected. Nothing else is configurable.
-- **Export**: Settings has "Download everything" (JSON) and "Download as a spreadsheet" (CSV). They hold your posts, each
-  platform's text, status, times and links, and your account names. They never hold a login, token, key or password hash.
+- **Export**: the footer of every page says "Your data: Download everything (JSON) / Spreadsheet (CSV)", and the bottom of
+  the Week page has the same two buttons plus three smaller spreadsheets (schedule, every try to send, connected accounts).
+  Settings has no download. The files hold your posts, each platform's text, status, times and links, and your account names. They never hold a login, token, key or password hash.
   In the CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet cannot run it as a
   formula; the JSON keeps your text exactly.
 
