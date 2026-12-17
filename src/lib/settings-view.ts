@@ -162,6 +162,6 @@ export function accountRows(connections: readonly ConnectionRow[], timeZone: str
 
 /** The words after a save or a refusal on the settings page. */
 export const SETTINGS_NOTICES: Record<string, { good: boolean; text: string }> = {
-  tz_saved: { good: true, text: "Time zone saved. The Week screen and the composer now use it. Posts you already scheduled keep the time zone they were scheduled in." },
+  tz_saved: { good: true, text: "Time zone saved. The Week screen now shows its times in it. Posts you already scheduled keep the time zone they were scheduled in." },
   tz_bad: { good: false, text: "That is not a time zone name Spectravo knows. Pick one from the list, for example Asia/Kolkata or America/New_York. Nothing was changed." },
 };

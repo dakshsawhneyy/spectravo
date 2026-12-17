@@ -27,7 +27,7 @@ describe.skipIf(!url)("saving the time zone (Postgres)", () => {
   const tzOf = async (id: string) => (await p.pool.query("select timezone from users where id = $1", [id])).rows[0].timezone as string;
   const me = () => ({ userId: p.userId, workspaceId: p.workspaceId });
 
-  it("saves a real zone for the signed-in user, and the composer's default (the same column) follows", async () => {
+  it("saves a real zone for the signed-in user (the column the composer falls back to and the Week screen reads)", async () => {
     expect(await tzOf(p.userId)).toBe("UTC");
     expect(await saveTimeZone(me(), "Asia/Kolkata")).toBe(true);
     expect(await tzOf(p.userId)).toBe("Asia/Kolkata");

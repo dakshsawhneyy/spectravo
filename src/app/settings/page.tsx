@@ -55,7 +55,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <span className="ptile"><Icon id="clock" /></span>
           <div>
             <h2 className="sec" id="tzH">Time zone</h2>
-            <p className="sec-sub">Your clock. The Week screen and the composer use it.</p>
+            <p className="sec-sub">Your clock for the Week screen. The composer uses your browser&apos;s clock, and falls back to this one when the browser does not say.</p>
           </div>
         </div>
         <form action={saveTimezoneAction} className="st-form">
