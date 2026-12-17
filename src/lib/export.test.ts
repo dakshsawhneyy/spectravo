@@ -1,30 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CSV_COLUMNS, csvCell, exportCsv, exportFileName, exportJson, type ExportData, type ExportVariant } from "@/lib/export";
+import { CSV_COLUMNS, CSV_COLUMNS_BY_TABLE, CSV_TABLES, collectExport, csvCell, csvHeader, csvLine, exportCsv, exportFileName, exportJson, streamExport, EXPORT_BATCH, type ExportData, type ExportVariant } from "@/lib/export";
+import { parseCsv } from "@/test-support/csv-parse";
 
 // M6 (S-146): export, the parts that need no database. The data side (and the secret grep over a real export) is export.int.test.ts.
-
-// ---- a tiny RFC 4180 reader, so the tests check what a spreadsheet would see, not what the writer meant ----
-function parseCsv(text: string): string[][] {
-  const src = text.replace(/^\uFEFF/, "");
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
-    else if (ch === "\r" && src[i + 1] === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; i++; }
-    else cell += ch;
-  }
-  if (cell !== "" || row.length > 0) { row.push(cell); rows.push(row); }
-  return rows;
-}
 
 const variant = (over: Partial<ExportVariant> = {}): ExportVariant => ({
   id: "v1", platform: "bluesky", account: "me.test", status: "published", text: "Shipped it", followsMainText: true, includedInSchedule: true, position: 0,
@@ -124,9 +103,20 @@ describe("the export code cannot reach a secret column or table", () => {
     expect(code).not.toMatch(/\b\w+\.\*/);
   });
   it("every query is limited to the signed-in workspace", () => {
-    const queries = [...code.matchAll(/pool\.query\(\s*(?:`([^`]*)`|"([^"]*)")/g)].map((m) => m[1] ?? m[2]);
+    // every SQL text in the file: a quoted/back-ticked string that starts a select (the paging query lives in a named constant).
+    // The user's time-zone query is a db.query call too; it is pinned word for word by the next test. So is the one that reads the clock.
+    const queries = [...code.matchAll(/(?:`([^`]*)`|"([^"]*)")/g)].map((m) => m[1] ?? m[2]).filter((q) => /^\s*select\b/i.test(q) && !/^\s*select now\(\)/i.test(q));
+    expect([...code.matchAll(/\bdb\.query\(/g)]).toHaveLength(9);
     expect(queries).toHaveLength(7);
     for (const q of queries) expect(q, q).toMatch(/workspace_id\s*=\s*\$[12]/);
+  });
+  it("no query is unbounded: the ones that page carry a limit and a cursor, the rest are one small table or one batch of ids", () => {
+    const queries = [...code.matchAll(/(?:`([^`]*)`|"([^"]*)")/g)].map((m) => m[1] ?? m[2]).filter((q) => /^\s*select\b/i.test(q));
+    const paged = queries.filter((q) => /from posts\b|from publish_attempts a\b/i.test(q));
+    expect(paged).toHaveLength(2);
+    for (const q of paged) { expect(q).toMatch(/\blimit \$\d/i); expect(q).toMatch(/order by/i); expect(q).toMatch(/\$\d::timestamptz is null or|\$\d::uuid is null or/); }
+    const others = queries.filter((q) => !paged.includes(q));
+    for (const q of others) expect(q, q).toMatch(/any\(\$2::uuid\[\]\)|from connections where workspace_id = \$1|from users where id = \$1/);
   });
   it("the user's row is read for the time zone only (not the password hash, not the two-factor secret)", () => {
     expect(code).toContain('"select timezone from users where id = $1 and workspace_id = $2"');
@@ -134,8 +124,109 @@ describe("the export code cannot reach a secret column or table", () => {
   it("the route checks the session, never caches, and forces a download", () => {
     expect(route).toContain("getCurrentUser()");
     expect(route).toMatch(/if \(!user\) return new Response\([^)]*\{ status: 401/);
+    expect(route.indexOf("getCurrentUser()")).toBeLessThan(route.indexOf("streamExport("));
     expect(route).toContain('"Cache-Control": "no-store"');
     expect(route).toContain("attachment; filename=");
     expect(route).toContain('"X-Content-Type-Options": "nosniff"');
+  });
+  it("the route is a GET only (a read, so no CSRF token applies) and streams: it never collects the whole export", () => {
+    expect(route).toMatch(/export async function GET\(/);
+    expect(route).not.toMatch(/export async function (POST|PUT|PATCH|DELETE)\b/);
+    expect(route).toContain("new ReadableStream");
+    expect(route).not.toMatch(/collectExport|exportJson\(|exportCsv\(/);
+  });
+  it("the route does not log (a driver error can carry connection details)", () => {
+    expect(route.replace(/^\s*\/\/.*$/gm, "")).not.toMatch(/console\./);
+  });
+});
+
+// ---- the stream is lazy and bounded --------------------------------------------------------------------------------------
+type Call = { text: string; values: unknown[] };
+function fakeDb(pages: Array<Array<Record<string, unknown>>>) {
+  const calls: Call[] = [];
+  let postPage = 0;
+  return {
+    calls,
+    db: {
+      query: async (text: string, values: unknown[] = []) => {
+        calls.push({ text, values });
+        if (/from posts\b/.test(text)) return { rows: pages[postPage++] ?? [] };
+        if (/from users/.test(text)) return { rows: [{ timezone: "Asia/Kolkata" }] };
+        return { rows: [] }; // connections, variants, attempts...: none
+      },
+    },
+  };
+}
+const postRow = (n: number) => ({ id: `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`, body: `post ${n}`, created_at: new Date("2026-12-01T00:00:00Z"), updated_at: new Date("2026-12-01T00:00:00Z"), cursor_ts: "2026-12-01 00:00:00+00" });
+const who = { workspaceId: "w", userId: "u" };
+
+describe("streaming", () => {
+  it("reads one batch only when the reader asks for the next piece, and stops reading when the reader leaves", async () => {
+    const { db, calls } = fakeDb([[postRow(1), postRow(2)], [postRow(3), postRow(4)], [postRow(5)]]);
+    const gen = streamExport(who, { format: "csv", table: "posts" }, new Date("2026-12-17T00:00:00Z"), { db, batchSize: 2 });
+    const postQueries = () => calls.filter((c) => /from posts\b/.test(c.text)).length;
+    expect((await gen.next()).value).toBe(csvHeader("posts"));
+    expect(postQueries()).toBe(0); // header sent, nothing read yet
+    await gen.next();
+    expect(postQueries()).toBe(1); // one batch for the first piece
+    await gen.next();
+    expect(postQueries()).toBe(2);
+    await gen.return(undefined); // the browser went away
+    expect(postQueries()).toBe(2); // and the third batch was never read
+    for (const c of calls.filter((x) => /from posts\b/.test(x.text))) expect(c.values[4]).toBe(2); // limit = the batch size
+  });
+  it("walks the pages with the last row as the cursor, and ends on a short page", async () => {
+    const { db, calls } = fakeDb([[postRow(1), postRow(2)], [postRow(3)]]);
+    const out = await collectExport(who, { format: "csv", table: "posts" }, new Date("2026-12-17T00:00:00Z"), { db, batchSize: 2 });
+    expect(parseCsv(out)).toHaveLength(1 + 3);
+    const page = calls.filter((c) => /from posts\b/.test(c.text));
+    expect(page).toHaveLength(2); // the short second page ended it: no wasted third query
+    expect(page[0].values.slice(2, 4)).toEqual([null, null]);
+    expect(page[1].values.slice(2, 4)).toEqual(["2026-12-01 00:00:00+00", postRow(2).id]);
+  });
+  it("JSON from pages is one valid document, with the pages joined by commas", async () => {
+    const { db } = fakeDb([[postRow(1), postRow(2)], [postRow(3)]]);
+    const out = await collectExport(who, { format: "json" }, new Date("2026-12-17T00:00:00Z"), { db, batchSize: 2 });
+    const d = JSON.parse(out);
+    expect(d.posts.map((p: { text: string }) => p.text)).toEqual(["post 1", "post 2", "post 3"]);
+    expect(d.timezone).toBe("Asia/Kolkata");
+    expect(d.accounts).toEqual([]);
+    const none = JSON.parse(await collectExport(who, { format: "json" }, new Date(), { db: fakeDb([]).db }));
+    expect(none.posts).toEqual([]);
+  });
+  it("the default batch is a few hundred rows, not a table", () => {
+    expect(EXPORT_BATCH).toBeGreaterThanOrEqual(50);
+    expect(EXPORT_BATCH).toBeLessThanOrEqual(1000);
+  });
+});
+
+// ---- the formula defence, every character, every table -------------------------------------------------------------------
+describe("CSV formula protection", () => {
+  const STARTS = ["=", "+", "-", "@", "\t", "\r"];
+  it("a cell that starts with = + - @ tab or CR gets a leading apostrophe (and the plain forms do not)", () => {
+    for (const ch of STARTS) {
+      const cell = csvCell(`${ch}2+5`);
+      expect(cell.replace(/^"/, "").startsWith(`'${ch}`), JSON.stringify(ch)).toBe(true);
+    }
+    for (const safe of ["a=b", "1+1", "hello -", "x@y.test", " =1", "'=1"]) expect(csvCell(safe)).toBe(safe);
+  });
+  it("the defence applies in the middle of a line too: every cell of every table goes through csvCell", () => {
+    const evil = STARTS.map((c) => `${c}x`);
+    const line = csvLine(evil);
+    const cells = parseCsv(line)[0];
+    expect(cells).toHaveLength(STARTS.length);
+    cells.forEach((c, i) => expect(c).toBe(`'${evil[i]}`));
+  });
+  it("posts and schedule tables defang the text, the zone and the error sentence (pure rows, no database)", async () => {
+    const hostile = variant({ text: "=1+1", scheduledTimezone: "-1", account: "@me", link: "+http://x", attempts: [{ number: 1, status: "failed", startedAt: "2026-12-16T09:00:00.000Z", finishedAt: null, errorCode: null, errorMessage: "\tboom", link: null }] });
+    const rows = parseCsv(exportCsv(data([hostile], "=post")));
+    const col = (n: string) => CSV_COLUMNS.indexOf(n as (typeof CSV_COLUMNS)[number]);
+    for (const [name, want] of [["post_text", "'=post"], ["text", "'=1+1"], ["scheduled_timezone", "'-1"], ["account", "'@me"], ["link", "'+http://x"], ["last_error", "'\tboom"]] as const) expect(rows[1][col(name)], name).toBe(want);
+  });
+  it("every table has a header with only named, non-secret columns", () => {
+    for (const t of CSV_TABLES) {
+      expect(parseCsv(csvHeader(t))[0]).toEqual([...CSV_COLUMNS_BY_TABLE[t]]);
+      for (const c of CSV_COLUMNS_BY_TABLE[t]) expect(c).not.toMatch(/token|secret|password|hash|cipher|key|session|cookie|totp|credential/i);
+    }
   });
 });

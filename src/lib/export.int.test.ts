@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
 import { encrypt } from "@/lib/crypto";
-import { exportCsv, exportJson, loadExport } from "@/lib/export";
+import { collectExport, CSV_COLUMNS_BY_TABLE, CSV_TABLES, type CsvTable } from "@/lib/export";
+import { parseCsv } from "@/test-support/csv-parse";
 
 // M6 (S-146): the export of a REAL database, and the test that no secret is in it.
 // Real Postgres; skipped when TEST_DATABASE_URL is not set (CI sets it).
@@ -63,6 +64,8 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
   const secrets: Record<string, string> = {};
   let json = "";
   let csv = "";
+  const csvTables = {} as Record<CsvTable, string>;
+  let hostileVariantId = "";
 
   beforeAll(async () => {
     for (const m of ["log", "warn", "info"] as const) vi.spyOn(console, m).mockImplementation(() => {});
@@ -152,9 +155,17 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
     const ou = await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [otherWs, `m6x-${randomUUID()}@example.test`]);
     await pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, 'TOP SECRET OF SOMEONE ELSE')", [otherWs, ou.rows[0].id, randomUUID()]);
 
-    const data = await loadExport({ workspaceId: ws, userId: p.userId }, new Date("2026-12-17T08:00:00Z"));
-    json = exportJson(data);
-    csv = exportCsv(data);
+    // --- a hostile text in every place a spreadsheet would read it: it must come out of every CSV table defanged
+    const evilPost = await mk("=HYPERLINK(\"http://evil.example\",\"x\")", "failed", { error: "@SUM(1+1) refused" });
+    await pool.query("update post_variants set scheduled_timezone = '-1+1' where id = $1", [evilPost.variantId]);
+    await pool.query("update connections set account_label = '+evil.test' where id = $1", [p.connectionId]);
+
+    const now = new Date("2026-12-17T08:00:00Z");
+    const who = { workspaceId: ws, userId: p.userId };
+    json = await collectExport(who, { format: "json" }, now);
+    csv = await collectExport(who, { format: "csv", table: "posts" }, now);
+    for (const table of CSV_TABLES) csvTables[table] = await collectExport(who, { format: "csv", table }, now);
+    hostileVariantId = evilPost.variantId;
   }, 90_000);
   afterAll(async () => {
     vi.restoreAllMocks();
@@ -171,8 +182,8 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
     if ((sec.rowCount ?? 0) > 0) expect(names).toEqual(expect.arrayContaining(["two-factor secret", "recovery code hash", "known browser hash"]));
   });
 
-  it("neither the JSON nor the CSV contains any seeded secret value (token, ciphertext, hash, key, app password)", () => {
-    for (const [file, text] of [["json", json], ["csv", csv]] as const) {
+  it("neither the JSON nor any CSV table contains any seeded secret value (token, ciphertext, hash, key, app password)", () => {
+    for (const [file, text] of [["json", json], ...Object.entries(csvTables)] as Array<[string, string]>) {
       const leaked = Object.entries(secrets).filter(([, v]) => v && text.includes(v)).map(([n]) => n);
       expect(leaked, `${file} leaks`).toEqual([]);
     }
@@ -180,14 +191,16 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
 
   it("neither file has the SHAPE of a secret (hash, token, key, webhook, long blob), whatever it is called", () => {
     expect(findSecretShapes(json), "json").toEqual([]);
-    expect(findSecretShapes(csv), "csv").toEqual([]);
+    for (const [table, text] of Object.entries(csvTables)) expect(findSecretShapes(text), `csv ${table}`).toEqual([]);
   });
 
-  it("no key in the JSON is named like a secret", () => {
+  it("no key in the JSON is named like a secret, and no CSV table has a column named like one", () => {
     const names = [...keyNames(JSON.parse(json))].filter((k) => SECRET_KEY_NAMES.test(k));
     expect(names).toEqual([]);
-    const header = csv.replace(/^\uFEFF/, "").split("\r\n")[0].split(",");
-    expect(header.filter((h) => SECRET_KEY_NAMES.test(h))).toEqual([]);
+    for (const [table, text] of Object.entries(csvTables)) {
+      const header = text.replace(/^\uFEFF/, "").split("\r\n")[0].split(",");
+      expect(header.filter((h) => SECRET_KEY_NAMES.test(h)), `csv ${table}`).toEqual([]);
+    }
   });
 
   it("a token that a failure message carried is scrubbed out of the export", () => {
@@ -216,12 +229,110 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
   it("does not hold another workspace's data", () => {
     expect(json).not.toContain("TOP SECRET OF SOMEONE ELSE");
     expect(csv).not.toContain("TOP SECRET OF SOMEONE ELSE");
-    expect(JSON.parse(json).posts).toHaveLength(3);
+    expect(JSON.parse(json).posts).toHaveLength(4);
   });
 
   it("the CSV has one line per platform of each post and the text survives (quotes, comma, line break, emoji)", () => {
     const body = csv.replace(/^\uFEFF/, "");
     expect(body.split("\r\n")[0]).toContain("post_id,post_created_at,post_text,variant_id,platform");
     expect(body).toContain('"He said ""ship it"", then\nleft \u{1F680}"');
+  });
+
+  // ---- the other tables, the formula defence end to end, and the bounded batches --------------------------------------
+  const col = (table: CsvTable, name: string) => CSV_COLUMNS_BY_TABLE[table].indexOf(name);
+
+  it("every CSV table has its header and one line per row, and every line has the header's width", () => {
+    const rows = Object.fromEntries(CSV_TABLES.map((t) => [t, parseCsv(csvTables[t])])) as Record<CsvTable, string[][]>;
+    for (const t of CSV_TABLES) {
+      expect(rows[t][0], t).toEqual([...CSV_COLUMNS_BY_TABLE[t]]);
+      for (const r of rows[t]) expect(r, t).toHaveLength(CSV_COLUMNS_BY_TABLE[t].length);
+    }
+    expect(rows.posts).toHaveLength(1 + 4); // four posts, one version each
+    expect(rows.schedule).toHaveLength(1 + 4); // all four have a scheduled time
+    expect(rows.attempts).toHaveLength(1 + 2); // the two failed ones tried once
+    expect(rows.accounts).toHaveLength(1 + 1);
+    expect(rows.accounts[1][col("accounts", "platform")]).toBe("bluesky");
+  });
+
+  it("the attempts table is a summary: number, status, times, a scrubbed sentence; the live link", () => {
+    const rows = parseCsv(csvTables.attempts).slice(1);
+    const leaky = rows.find((r) => r[col("attempts", "error_message")].startsWith("Bluesky refused"))!;
+    expect(leaky[col("attempts", "error_message")]).toBe("Bluesky refused: [hidden] and [hidden]");
+    expect(leaky[col("attempts", "attempt")]).toBe("1");
+    expect(leaky[col("attempts", "status")]).toBe("failed");
+    expect(leaky[col("attempts", "error_code")]).toBe("rejected");
+  });
+
+  it("a text a spreadsheet would run is defanged in EVERY table that carries it (post, zone, error sentence, account name)", () => {
+    const cell = (t: CsvTable, name: string, pick: (r: string[]) => boolean = () => true) => parseCsv(csvTables[t]).slice(1).find(pick)![col(t, name)];
+    expect(cell("posts", "post_text", (r) => r[3] === hostileVariantId)).toBe("'=HYPERLINK(\"http://evil.example\",\"x\")");
+    expect(cell("posts", "text", (r) => r[3] === hostileVariantId)).toBe("'=HYPERLINK(\"http://evil.example\",\"x\")");
+    expect(cell("posts", "last_error", (r) => r[3] === hostileVariantId)).toBe("'@SUM(1+1) refused");
+    expect(cell("posts", "account")).toBe("'+evil.test");
+    expect(cell("schedule", "scheduled_timezone", (r) => r[1] === hostileVariantId)).toBe("'-1+1");
+    expect(cell("schedule", "text", (r) => r[1] === hostileVariantId)).toBe("'=HYPERLINK(\"http://evil.example\",\"x\")");
+    expect(cell("attempts", "error_message", (r) => r[1] === hostileVariantId)).toBe("'@SUM(1+1) refused");
+    expect(cell("accounts", "account")).toBe("'+evil.test");
+    // and no cell in any table starts with a formula character any more
+    for (const t of CSV_TABLES) for (const r of parseCsv(csvTables[t]).slice(1)) for (const c of r) expect(c, `${t}: ${c.slice(0, 20)}`).not.toMatch(/^[=+\-@\t\r]/);
+  });
+
+  it("JSON keeps the text exactly (only the spreadsheet files are defended)", () => {
+    const d = JSON.parse(json);
+    expect(d.posts.find((x: { id: string }) => x.id).text).toBeTruthy();
+    expect(d.posts.some((x: { text: string }) => x.text === '=HYPERLINK("http://evil.example","x")')).toBe(true);
+    expect(d.accounts[0].account).toBe("+evil.test");
+  });
+
+  it("small batches give byte-for-byte the same files as big ones, and no query reads more rows than a batch", async () => {
+    const who = { workspaceId: p.workspaceId, userId: p.userId };
+    const now = new Date("2026-12-17T08:00:00Z");
+    const big = 200;
+    for (const size of [1, 2, 3]) {
+      const seen: number[] = [];
+      const db = { query: async (t: string, v?: unknown[]) => { const r = await p.pool.query(t, v); if (/from posts|from publish_attempts a/.test(t)) seen.push(r.rows.length); return r; } };
+      const reqs = [{ format: "json" as const }, ...CSV_TABLES.map((table) => ({ format: "csv" as const, table }))];
+      for (const req of reqs) {
+        const small = await collectExport(who, req, now, { batchSize: size, db });
+        const whole = await collectExport(who, req, now, { batchSize: big });
+        expect(small, `${JSON.stringify(req)} at ${size}`).toBe(whole);
+      }
+      expect(Math.max(...seen), `batch ${size}`).toBeLessThanOrEqual(size);
+    }
+  });
+
+  it("a long history streams in pages: 1,000 posts created in the same instant, none lost or doubled, no page over 200 rows", async () => {
+    const o = await p.pool.query("insert into workspaces (name) values ('m6 export bulk') returning id");
+    const bulkWs = o.rows[0].id as string;
+    try {
+      const u = await p.pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [bulkWs, `m6b-${randomUUID()}@example.test`]);
+      // one statement = one transaction = ONE created_at for all 1,000 rows: the paging has to tell them apart by id
+      await p.pool.query(
+        "insert into posts (workspace_id, user_id, client_request_id, body) select $1, $2, gen_random_uuid(), 'bulk post ' || g from generate_series(1, 1000) g",
+        [bulkWs, u.rows[0].id],
+      );
+      await p.pool.query("insert into post_variants (workspace_id, post_id, pending_platform, body, status) select workspace_id, id, 'bluesky', body, 'draft' from posts where workspace_id = $1", [bulkWs]);
+      const pages: number[] = [];
+      const db = { query: async (t: string, v?: unknown[]) => { const r = await p.pool.query(t, v); if (/from posts\s+where workspace_id/.test(t)) pages.push(r.rows.length); return r; } };
+      const who = { workspaceId: bulkWs, userId: u.rows[0].id as string };
+      const cut = new Date(Date.now() + 60_000);
+      const out = await collectExport(who, { format: "csv", table: "posts" }, cut, { db });
+      const rows = parseCsv(out).slice(1);
+      expect(rows).toHaveLength(1000);
+      expect(new Set(rows.map((r) => r[0])).size).toBe(1000);
+      expect(pages).toEqual([200, 200, 200, 200, 200, 0]);
+      const doc = JSON.parse(await collectExport(who, { format: "json" }, cut, { db }));
+      expect(doc.posts).toHaveLength(1000);
+      expect(new Set(doc.posts.map((x: { id: string }) => x.id)).size).toBe(1000);
+    } finally {
+      await p.pool.query("delete from workspaces where id = $1", [bulkWs]);
+    }
+  }, 60_000);
+
+  it("a post made after the export started is not in it", async () => {
+    const who = { workspaceId: p.workspaceId, userId: p.userId };
+    const early = await collectExport(who, { format: "json" }, new Date(), { cut: new Date("2020-01-01T00:00:00Z") });
+    expect(JSON.parse(early).posts).toHaveLength(0);
+    expect(early).toMatch(/"posts": \[\]\n\}\n$/);
   });
 });
