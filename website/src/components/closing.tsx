@@ -20,7 +20,7 @@ export function Closing() {
         </p>
 
         <div className="mt-10 flex w-full max-w-[720px] items-center gap-3 rounded-[20px] bg-[#0b1f16] p-2 pl-5 text-left shadow-[0_30px_60px_-30px_#000000b0]">
-          <code tabIndex={0} role="region" aria-label="Install command (scrolls sideways)" className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3 font-mono text-[13.5px] text-[#e6efe9] [scrollbar-width:none]">
+          <code tabIndex={0} role="region" aria-label="Install command, closing section (scrolls sideways)" className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3 font-mono text-[13.5px] text-[#e6efe9] [scrollbar-width:none]">
             <span className="select-none text-[#5fd39a]">$ </span>
             {ONE_LINE}
           </code>

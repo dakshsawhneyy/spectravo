@@ -339,7 +339,7 @@ details.faq[open] .chev { transform: rotate(45deg); }
 }
 [data-theme="dark"] .band-ink { --bg: #050706; }
 .band-brand, [data-theme="dark"] .band-brand {
-  --bg: #1f7a52; --fg: #ffffff; --muted: #d6f0e1; --line: #ffffff2e;
+  --bg: #1f7a52; --fg: #ffffff; --muted: #eaf8f0; --line: #ffffff2e;
 }
 [data-theme="dark"] .band-brand { --bg: #17603f; }
 .band-ink .link, .band-deep .link { text-decoration-color: #ffffff55; }
@@ -348,8 +348,8 @@ details.faq[open] .chev { transform: rotate(45deg); }
 @layer components {
   .btn-light { background: #ffffff; color: #12402c; box-shadow: 0 1px 2px #0000002e, 0 8px 20px -10px #00000066; }
   .btn-light:hover { background: #eefaf3; }
-  .btn-glass { background: #ffffff1f; color: #ffffff; box-shadow: inset 0 0 0 1px #ffffff40; }
-  .btn-glass:hover { background: #ffffff2e; }
+  .btn-glass { background: #0000002e; color: #ffffff; box-shadow: inset 0 0 0 1px #ffffff40; }
+  .btn-glass:hover { background: #00000047; }
 }
 
 /* Closing: the whole crew on the band's floor, each with its own idle bob */
