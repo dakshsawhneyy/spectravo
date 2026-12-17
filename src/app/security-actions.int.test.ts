@@ -218,6 +218,78 @@ describe.skipIf(!url)("S-137 the /security actions (real Postgres)", () => {
     });
   });
 
+  describe("S-141 R2: the known-browser rule also holds for the password check on /security (switching 2FA on or off)", () => {
+    const BUCKETS = ["pair", "account", "ip"] as const;
+    /** Strangers have filled one shared bucket (as if they sent that many wrong guesses): a browser WITHOUT the known cookie is refused now. */
+    async function strangersFill(bucket: (typeof BUCKETS)[number]) {
+      const limit = await import("@/lib/login-limit");
+      const key = limit.bucketKeys(email, "unknown")[bucket];
+      for (let i = 0; i < limit.LOGIN_LIMITS[bucket]; i++) await pool.query("insert into login_attempts (bucket, key_hash) values ($1, $2)", [bucket, key]);
+    }
+
+    for (const bucket of BUCKETS) {
+      it(`switch ON, ${bucket} bucket full: refused 'Too many attempts' without the known cookie, and it works WITH it (2FA is then really on)`, async () => {
+        await signedIn(); // a real sign-in: session + known-browser cookie in this browser's jar
+        const cookie = browser.jar.get("spectravo_known")!;
+        expect(cookie).toBeTruthy();
+        const started = await act.startTwoFactorAction();
+        await strangersFill(bucket);
+
+        browser.jar.delete("spectravo_known"); // the same session, but a browser the server has no 'known' record for
+        const refused = await act.confirmTwoFactorAction({ state: "pending" }, form({ password, code: totp(started.secret!, now()) }));
+        expect(refused.message).toBe(messages.PANEL_MESSAGES.locked);
+        expect(await tf.twoFactorState(userId, workspaceId)).toBe("pending"); // nothing was switched on
+
+        browser.jar.set("spectravo_known", cookie);
+        const done = await act.confirmTwoFactorAction({ state: "pending" }, form({ password, code: totp(started.secret!, now()) }));
+        expect(done).toMatchObject({ state: "on", ok: true });
+        expect(await tf.twoFactorState(userId, workspaceId)).toBe("on");
+      }, 60_000);
+
+      it(`switch OFF, ${bucket} bucket full: refused 'Too many attempts' without the known cookie, and it works WITH it (2FA is then really off)`, async () => {
+        const { secret } = await turnOn();
+        await signedIn();
+        const cookie = browser.jar.get("spectravo_known")!;
+        await strangersFill(bucket);
+
+        browser.jar.delete("spectravo_known");
+        const refused = await act.disableTwoFactorAction({ state: "on" }, form({ password, code: totp(secret, now() + 30) }));
+        expect(refused).toMatchObject({ state: "on", message: messages.PANEL_MESSAGES.locked });
+        expect(await tf.twoFactorState(userId, workspaceId)).toBe("on");
+
+        browser.jar.set("spectravo_known", cookie);
+        const done = await act.disableTwoFactorAction({ state: "on" }, form({ password, code: totp(secret, now() + 30) }));
+        expect(done).toMatchObject({ state: "off", ok: true });
+        expect(await tf.twoFactorState(userId, workspaceId)).toBe("off");
+      }, 60_000);
+    }
+
+    it("the exemption does not skip the password: a known browser with the WRONG password gets 'wrong password' (counted in its own bucket, 10 tries, then locked), shared buckets full or not", async () => {
+      await signedIn();
+      await act.startTwoFactorAction();
+      await strangersFill("pair");
+      const limit = await import("@/lib/login-limit");
+      for (let i = 0; i < limit.LOGIN_LIMITS.known; i++) {
+        const r = await act.confirmTwoFactorAction({ state: "pending" }, form({ password: "not-the-password", code: "000000" }));
+        expect(r.message, `try ${i + 1}`).toBe(messages.PANEL_MESSAGES.wrong_password);
+      }
+      const eleventh = await act.confirmTwoFactorAction({ state: "pending" }, form({ password: "not-the-password", code: "000000" }));
+      expect(eleventh.message).toBe(messages.PANEL_MESSAGES.locked);
+    }, 120_000);
+
+    it("a known-browser cookie that was made for ANOTHER email does not lift the lock on this person's password check", async () => {
+      await signedIn();
+      const other = (await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [workspaceId, `sec3-${randomUUID()}@example.test`])).rows[0].id as string;
+      const foreign = randomBytes(32).toString("base64url");
+      await pool.query("insert into known_browsers (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '1 day')", [workspaceId, other, sha(foreign)]);
+      const started = await act.startTwoFactorAction();
+      await strangersFill("pair");
+      browser.jar.set("spectravo_known", foreign);
+      const r = await act.confirmTwoFactorAction({ state: "pending" }, form({ password, code: totp(started.secret!, now()) }));
+      expect(r.message).toBe(messages.PANEL_MESSAGES.locked);
+    });
+  });
+
   describe("F4 / T3: switching 2FA off needs a CODE, not only the password", () => {
     it("the right password with an EMPTY code (the `required` attribute removed in the browser) is refused, 2FA stays on, nobody is signed out", async () => {
       const { secret } = await turnOn();
