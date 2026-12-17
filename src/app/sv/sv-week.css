@@ -55,6 +55,12 @@
 .sv .acc-row[data-kind="bad"] { background: var(--st-missed-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-missed) 30%, transparent); }
 .sv .acc-row .link-btn { min-height: 44px; }
 .sv .dl-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sv .dl-more { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sv .dl-more li { display: grid; gap: 0; }
+.sv .wk-export { margin-top: 40px; }
+.sv .wk-zone { font-size: 12px; white-space: nowrap; }
+.sv footer .foot-data { flex-basis: 100%; max-width: none; }
+.sv footer .link-btn { display: inline; min-height: 0; padding: 0; }
 
 @media (max-width: 640px) {
   .sv .wk-row { padding: 12px 14px 12px 12px; gap: 12px; }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { Icon, IconSprite } from "@/components/sv/icons";
+import { ExportFooterLinks } from "@/components/sv/export-links";
 import { ThemeToggle } from "@/components/sv/theme-toggle";
 import "@/app/sv/sv.css";
 import "@/app/sv/sv-pages.css";
@@ -54,6 +55,7 @@ export function SvShell({
             Buddies are original characters made with Gemini by Daksh Sawhney. Fonts: Geist and Bricolage Grotesque (SIL OFL). {footnote}
           </p>
           <p>Spectravo is open source and built in public.</p>
+          <ExportFooterLinks />
         </footer>
       </div>
     </div>

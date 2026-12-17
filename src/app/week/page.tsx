@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Icon } from "@/components/sv/icons";
+import { ExportCard, EXPORT_CARD_ID } from "@/components/sv/export-links";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { WeekSectionView } from "@/components/sv/week-list";
 import { getCurrentUser } from "@/lib/auth";
@@ -9,7 +10,7 @@ import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isValidTimeZone } from "@/lib/schedule-time";
 import { loadWeek, WEEK_ROW_LIMIT } from "@/lib/week-load";
-import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, needsYouLine, visibleSections, weekHref, weekRange } from "@/lib/week-view";
+import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, countPosts, laterLine, needsYouLine, visibleSections, weekHref, weekRange } from "@/lib/week-view";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
   const sections = buildWeek(data.rows, { timeZone, now, graceMinutes, maxAttempts: MAX_ATTEMPTS });
   const total = WEEK_SECTIONS.reduce((n, s) => n + sections[s].length, 0);
-  const needs = needsYouLine(sections.failed.length, sections.missed.length, sections.paused.length);
+  const needs = needsYouLine(countPosts(sections.failed), countPosts(sections.missed), countPosts(sections.paused));
   const later = laterLine(data.later);
 
   return (
@@ -94,10 +95,11 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       ) : null}
       {data.truncated ? (
         <p className="note-line" role="status" data-testid="week-truncated">
-          This week has more than {WEEK_ROW_LIMIT} lines, so the oldest ones are left out here. Download everything from Settings to see all of them.
+          This week has more than {WEEK_ROW_LIMIT} lines, so the oldest ones are left out here. <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.
         </p>
       ) : null}
       <p className="note-line wk-later">Drafts and cancelled posts are not on this screen: they are on <Link className="link-btn" href="/">Posts</Link>.</p>
+      <ExportCard />
     </SvShell>
   );
 }

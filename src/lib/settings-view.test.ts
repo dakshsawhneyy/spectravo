@@ -156,16 +156,25 @@ describe("the settings page", () => {
 
 describe("the week page", () => {
   const page = readFileSync("src/app/week/page.tsx", "utf8");
-  it("checks the session, reads only this workspace's week, and shows the four sections in order", () => {
+  // The rows moved out of the page into src/components/sv/week-list.tsx (75909fd) so a test can render them; the guards follow them.
+  const list = readFileSync("src/components/sv/week-list.tsx", "utf8");
+  it("checks the session, reads only this workspace's week, and shows the sections through the row component", () => {
     expect(page).toMatch(/if \(!user\) redirect\("\/"\)/);
     expect(page).toContain("loadWeek(user.workspaceId, range)");
-    expect(page).toContain("WEEK_SECTIONS.map");
+    expect(page).toContain("visibleSections(sections).map");
+    expect(page).toContain("<WeekSectionView");
   });
   it("opens the platform's page in a new tab without handing it our page (noopener noreferrer), and only from a checked link", () => {
-    expect(page).toContain('target="_blank" rel="noopener noreferrer"');
-    expect(page).toContain("r.platformLink.href");
+    expect(list).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(list).toContain("r.platformLink.href");
   });
   it("has no drag, no import, no analytics: nothing on the screen can change a post", () => {
     expect(page).not.toMatch(/<form|action=|draggable|onDrop|import file|analytics/i);
+    expect(list).not.toMatch(/<form|action=|draggable|onDrop|import file|analytics/i);
+  });
+  it("no longer sends people to Settings for the download (Settings has no download); it links to the card on this page", () => {
+    expect(page).not.toMatch(/from Settings/);
+    expect(page).toContain("<ExportCard />");
+    expect(page).toContain("#${EXPORT_CARD_ID}");
   });
 });
