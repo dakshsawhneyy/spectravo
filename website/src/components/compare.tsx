@@ -62,7 +62,7 @@ export function Compare() {
 
         <div className="relative mt-20">
           <Art name="buddy-scheduled" label="sleepy buddy" className="absolute -top-[92px] right-8 z-10 size-[110px]" />
-          <div className="panel overflow-x-auto !rounded-[22px]">
+          <div role="region" aria-label="Comparison table (scrolls sideways on small screens)" tabIndex={0} className="panel overflow-x-auto !rounded-[22px]">
             <table className="w-full min-w-[720px] border-collapse text-left text-[14.5px]">
               <caption className="sr-only">Spectravo compared with typical hosted and self-hosted schedulers</caption>
               <thead>
