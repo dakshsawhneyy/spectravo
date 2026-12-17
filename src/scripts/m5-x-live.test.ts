@@ -381,7 +381,9 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     const texts = tweetPosts().map((p) => (JSON.parse(p.body) as { text: string }).text);
     expect(texts.filter((t) => t.includes("X1")).length).toBe(2); // X1 once, X4's copy once
     expect(results().earlier_runs.length).toBe(1);
-    expect(results().spend.carried_usd).toBeGreaterThan(0.03); // the first run's ceilings count toward the same $0.55
+    expect(results().spend.carried_usd).toBeCloseTo(first.spend.ceiling_sum_usd, 6); // the first run's ceilings count toward the same $0.55
+    const own = (results().spend.calls as Array<{ ceiling_usd: number }>).reduce((n, c) => n + c.ceiling_usd, 0);
+    expect(results().spend.ceiling_sum_usd).toBeCloseTo(first.spend.ceiling_sum_usd + own, 6); // the second run adds to them, it does not start from zero
     expect(results().earlier_runs[0].posts.length).toBe(first.posts.length);
   });
   it("a results file that is not ours (or is damaged) is never overwritten and nothing is sent", async () => {
