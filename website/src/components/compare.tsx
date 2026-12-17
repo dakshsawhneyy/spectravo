@@ -2,54 +2,53 @@ import { Art } from "./art";
 
 type Cell = { t: string; good?: boolean };
 const COLS = ["Spectravo", "Typical hosted scheduler", "Typical self-hosted scheduler"];
-// Every claim about other tools needs evidence (S-147, 17 Dec 2026). `src` is NOT shown on the page: the research notes live in
-// the ops workspace (C:\spectravo\work\research\), not in this public repo. It says where each right-hand cell comes from, so a
-// reviewer can re-check it. The columns are generalisations ("typical"), never claims about one named product. Where the
-// research does not support a word, the cell says "Varies" instead. Research checked 30 Nov - 1 Dec 2026; prices and
-// compose files change, so re-check before this table is sharpened. Line numbers refer to those files as read on 17 Dec 2026.
+// Every claim about other tools needs evidence (S-147, 17 Dec 2026). `src` is NOT shown on the page: it lists PUBLIC links a
+// reviewer can re-check. The columns are generalisations ("typical"), never claims about one named product. Where we cannot
+// back a word up, the cell says "Varies". Prices and compose files change, so re-check before this table is sharpened.
+// (The line-by-line research notes behind these cells are kept privately, outside this repo.)
 const ROWS: { k: string; cells: [Cell, Cell, Cell]; src: string }[] = [
   {
     k: "What you pay",
     cells: [{ t: "$0 software; a small server if you want it always on. X charges its own per-post fee", good: true }, { t: "Monthly, often per channel or per seat" }, { t: "$0 software; a server if you want it always on", good: true }],
-    // hosted: pain-commercial-schedulers.md:26 (Buffer $6/channel/month, Hootsuite $99/user/month), postiz-teardown.md:9 (Cloud $29, 5 channels), skimbly-teardown.md:10 ($21-$99 by account count).
-    // self-hosted: postiz-teardown.md:7 (AGPL-3.0, self-host free). X fee: work/research/m5-platform-check.md.
-    src: "pain-commercial-schedulers.md:26; postiz-teardown.md:7,9; skimbly-teardown.md:10; m5-platform-check.md",
+    // hosted: Buffer lists $6 per channel per month and Hootsuite Standard $99 per user per month on their public pricing pages.
+    // self-hosted: Postiz is AGPL-3.0 and free to self-host. The X fee is X's own pay-per-use price.
+    src: "https://buffer.com/pricing; https://www.hootsuite.com/plans; https://github.com/gitroomhq/postiz-app; https://docs.x.com/x-api/getting-started/pricing",
   },
   {
     k: "Where your posts and logins live",
     cells: [{ t: "Your machine", good: true }, { t: "The provider's servers, because they run the service" }, { t: "Your machine", good: true }],
-    // True by definition of "hosted" (someone else runs it), not a researched fact: no research file tests where a hosted tool stores logins.
-    src: "definition of hosted vs self-hosted (not researched); hosted-mode-platform-terms.md:200 covers connect flows only",
+    // True by definition of "hosted" (someone else runs it), not a researched fact: we have not tested where any hosted tool stores logins.
+    src: "definition of hosted vs self-hosted (not researched)",
   },
   {
     k: "Setup",
     cells: [{ t: "Docker; app, worker and Postgres start together", good: true }, { t: "Sign up, nothing to install", good: true }, { t: "Varies; some need many services" }],
-    // hosted: skimbly-teardown.md:10 (7-day trial, sign-up), hosted-mode-platform-terms.md:200 (Buffer one-click connect). self-hosted: postiz-teardown.md:17 (9 services on 30 Nov 2026).
-    src: "skimbly-teardown.md:10; hosted-mode-platform-terms.md:200; postiz-teardown.md:17",
+    // hosted: signing up with nothing to install is what a hosted service is. self-hosted: Postiz's docker-compose.yaml starts 9 services (counted 17 Dec 2026).
+    src: "https://github.com/gitroomhq/postiz-app/blob/main/docker-compose.yaml",
   },
   {
     k: "When a post fails",
     cells: [{ t: "The reason on the post's page; optional ping to Discord or your phone", good: true }, { t: "Varies" }, { t: "Varies" }],
-    // Deliberately vague: research finds failure emails (Skimbly) and public incidents (Buffer, 23,977 posts, Aug 2026) but no pattern to generalise.
-    src: "pain-commercial-schedulers.md:35; skimbly-teardown.md:12,29",
+    // Deliberately vague: public incident write-ups exist (e.g. Buffer's status page) but there is no pattern to generalise.
+    src: "https://status.buffer.com/incidents/01KZM8N79JRJ6F7RVZBJKSCZYG/write-up",
   },
   {
     k: "Platforms today",
     cells: [{ t: "Bluesky works today; X and LinkedIn are in progress" }, { t: "Many", good: true }, { t: "Many", good: true }],
-    // skimbly-teardown.md:9 (7 networks), postiz-teardown.md:16 (38 provider files). Spectravo cell: this page's own status list (src/lib/site.ts).
-    src: "skimbly-teardown.md:9; postiz-teardown.md:16",
+    // Postiz's repo has dozens of provider files (hosted Cloud and self-host share them). Spectravo cell: this page's own status list (src/lib/site.ts).
+    src: "https://github.com/gitroomhq/postiz-app/tree/main/libraries/nestjs-libraries/src/integrations/social",
   },
   {
     k: "Maturity",
     cells: [{ t: "Pre-launch, built in public" }, { t: "Varies, from brand-new to years old" }, { t: "Varies" }],
-    // Was "Mature" (unsupported): the research includes a hosted tool "Crafted in 2026" (skimbly-teardown.md:14) next to Postiz Cloud, created July 2023 (postiz-teardown.md:7).
-    src: "skimbly-teardown.md:14; postiz-teardown.md:7",
+    // Was "Mature" (unsupported): Postiz's repo was created in July 2023 while other hosted tools are brand-new, so no single word fits.
+    src: "https://github.com/gitroomhq/postiz-app (created July 2023)",
   },
   {
     k: "Source code",
     cells: [{ t: "Open (AGPL-3.0)", good: true }, { t: "Varies; some hosted tools are open source" }, { t: "Open in the ones we checked", good: true }],
-    // Was hosted "Closed" (contradicted): Postiz sells a hosted Cloud and is AGPL-3.0 (postiz-teardown.md:7,9). Skimbly's and Buffer's licences are not in the research (UNKNOWN), so no "Closed".
-    src: "postiz-teardown.md:7,9; shared/product.md:53 (Mixpost Lite, MIT)",
+    // Was hosted "Closed" (contradicted): Postiz sells a hosted Cloud and is AGPL-3.0. Other hosted tools' licences are UNKNOWN to us, so no "Closed".
+    src: "https://github.com/gitroomhq/postiz-app (AGPL-3.0); https://github.com/inovector/mixpost (MIT)",
   },
 ];
 
