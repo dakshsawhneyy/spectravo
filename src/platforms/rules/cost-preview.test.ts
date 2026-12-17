@@ -9,15 +9,15 @@ describe("X cost line (S5a)", () => {
   it("no link = $0.015 and says there is no link", () => {
     const c = xCost("Shipped the installer today.", day("2026-12-06"));
     expect(c).toMatchObject({ amount: 0.015, display: "$0.015", trigger: null });
-    expect(xCostLines(c).price).toBe("About $0.015 to post (no link in the text).");
-    expect(xCostLines(c).short).toBe("About $0.015 to post.");
+    expect(xCostLines(c).price).toBe("Estimated cost: about $0.015 to post (no link in the text).");
+    expect(xCostLines(c).short).toBe("About $0.015 to post (estimated).");
   });
 
   it("a BARE domain triggers the link rate and the line names the triggering text", () => {
     const c = xCost("Still free, built in public. spectravo.dev #buildinpublic", day("2026-12-06"));
     expect(c).toMatchObject({ amount: 0.2, display: "$0.20", trigger: "spectravo.dev", withoutDisplay: "$0.015" });
-    expect(xCostLines(c).price).toBe("About $0.20 because spectravo.dev counts as a link (without it: $0.015).");
-    expect(xCostLines(c).short).toBe("About $0.20 to post, because spectravo.dev counts as a link.");
+    expect(xCostLines(c).price).toBe("Estimated cost: about $0.20 because spectravo.dev counts as a link (without it: $0.015).");
+    expect(xCostLines(c).short).toBe("About $0.20 to post (estimated), because spectravo.dev counts as a link.");
   });
 
   it("a full https link names that link; the FIRST link is named when there are several", () => {
@@ -34,16 +34,16 @@ describe("X cost line (S5a)", () => {
   });
 
   it("fresh price: dated line, no warning", () => {
-    const c = xCost("hi", day("2026-12-06"));
-    expect(c).toMatchObject({ stale: false, ageDays: 1, checkedOnLabel: "5 Dec 2026" });
-    expect(xCostLines(c).source).toBe("Price from X's page, checked 5 Dec 2026.");
+    const c = xCost("hi", day("2026-12-08"));
+    expect(c).toMatchObject({ stale: false, ageDays: 1, checkedOnLabel: "7 Dec 2026" });
+    expect(xCostLines(c).source).toBe("Price from X's page, checked 7 Dec 2026.");
   });
 
   it("stale price (injected clock): exactly 90 days is still fresh, 91 warns, and the warning says how old", () => {
-    expect(xCost("hi", day("2027-03-05")).stale).toBe(false); // 5 Dec + 90 days
-    const old = xCost("hi", day("2027-03-06"));
+    expect(xCost("hi", day("2027-03-07")).stale).toBe(false); // 7 Dec + 90 days
+    const old = xCost("hi", day("2027-03-08"));
     expect(old).toMatchObject({ stale: true, ageDays: 91 });
-    expect(xCostLines(old).source).toBe("Price from X's page, checked 5 Dec 2026. That was 91 days ago, so it may be out of date.");
+    expect(xCostLines(old).source).toBe("Price from X's page, checked 7 Dec 2026. That was 91 days ago, so it may be out of date.");
     expect(xCostLines(xCost("hi", day("2028-01-01"))).source).toMatch(/may be out of date/);
   });
 
