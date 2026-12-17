@@ -115,6 +115,18 @@ worker publishes it. Things worth knowing:
 - If the **worker itself** is not running, nothing can alert you (the thing that sends alerts is the worker). The home page
   and the post page still show the truth when you open them.
 
+## See your week, and take your data with you
+
+- **Week** (top menu): one list per question, for one week (Monday to Sunday, in your time zone): *Coming up*, *Live* (with a
+  link to the real post), *Failed* (with the reason) and *Missed* (it was not sent late). One line per platform of each post.
+  Failures and misses from the 60 days before the current week stay on the current week until you deal with them.
+- **Settings** (top menu): your time zone, which alert channel is on (read from `.env`, never shown), and which accounts are
+  connected. Nothing else is configurable.
+- **Export**: Settings has "Download everything" (JSON) and "Download as a spreadsheet" (CSV). They hold your posts, each
+  platform's text, status, times and links, and your account names. They never hold a login, token, key or password hash.
+  In the CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet cannot run it as a
+  formula; the JSON keeps your text exactly.
+
 ## Develop it
 
 You need Node 22+. Most tests need no database; the integration tests (scheduling, the sweeper, break-it) need a Postgres.
