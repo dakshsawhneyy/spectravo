@@ -8,6 +8,10 @@ import { getAppSummary, isOAuthPlatform } from "@/lib/platform-apps";
 import { CONNECT_OK_CODES, connectMessage } from "@/lib/oauth/messages";
 import { SSH_TUNNEL_LINES, checkConnectAllowed, openAtLink, redirectUriFor } from "@/lib/oauth/origin";
 import { getProvider } from "@/providers";
+import { WizardSteps, ChecklistView } from "@/components/wizard/wizard-steps";
+import { CheckPasted } from "@/components/wizard/check-pasted";
+import { X_WIZARD } from "@/wizard/x.steps";
+import { xChecklist } from "@/wizard/wizard-model";
 import { acknowledgeCallbackAction, saveAppKeysAction, startOAuthAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +35,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
 
   const pool = getPool();
   const u = await pool.query("select display_name from users where id = $1 and workspace_id = $2", [user.userId, user.workspaceId]);
-  const conn = await pool.query("select account_label, status from connections where workspace_id = $1 and platform = $2 order by created_at limit 1", [user.workspaceId, platform]);
-  const connection = conn.rows[0] as { account_label: string; status: string } | undefined;
+  const conn = await pool.query("select account_label, status, scopes, last_check from connections where workspace_id = $1 and platform = $2 order by created_at limit 1", [user.workspaceId, platform]);
+  const connection = conn.rows[0] as { account_label: string; status: string; scopes: string | null; last_check: { creditsUsd?: number | null; creditsCheckedAt?: string | null; error?: string | null } | null } | undefined;
   const app = await getAppSummary(user.workspaceId, platform);
   const available = Boolean(getProvider(platform)?.oauth);
   const callbackChanged = Boolean(app && callback && app.redirectUri !== callback);
@@ -40,6 +44,51 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   const notice = connectMessage(e, platform);
   const block = guard.ok ? null : guard.block;
   const canPressConnect = guard.ok && available && Boolean(app) && !callbackChanged;
+
+  const isX = platform === "x";
+  // The same two blocks serve both layouts: inside the wizard's steps (X) and in the two plain cards (everything else, unchanged).
+  const keysBlock = (
+    <>
+      <form action={saveAppKeysAction} className="form-col">
+        <input type="hidden" name="platform" value={platform} />
+        <label className="sr-only" htmlFor="cid">Client ID</label>
+        <input id="cid" className="in" name="clientId" required placeholder="Client ID" autoComplete="off" defaultValue={app?.clientId ?? ""} />
+        <label className="sr-only" htmlFor="csec">Client Secret</label>
+        <input id="csec" className="in" name="clientSecret" type="password" required placeholder={app ? "Client Secret (saved; paste a new one to replace it)" : "Client Secret"} autoComplete="off" />
+        <div><button type="submit" className="btn btn-primary">{app ? "Replace keys" : "Save keys"}</button></div>
+      </form>
+      {isX ? <CheckPasted name={name} idBox="cid" secretBox="csec" /> : null}
+      {/* after "Save keys" the notice above already says this; the note stays for every other visit (S-135 F8: it was shown twice) */}
+      {app && e !== "keys_saved" ? <p className="note-line">Saved. The secret is stored encrypted and is never shown again.</p> : null}
+      {callbackChanged ? (
+        <form action={acknowledgeCallbackAction} className="form-col">
+          <input type="hidden" name="platform" value={platform} />
+          <p className="alert bad" role="alert">{connectMessage("callback_changed", platform)}</p>
+          <div><button type="submit" className="btn btn-ghost">I updated it in {name}</button></div>
+        </form>
+      ) : null}
+    </>
+  );
+  const connectBlock = (
+    <>
+      {connection ? (
+        <p className="sec-sub">{connection.status === "active" ? "Connected as" : "The saved login stopped working for"} <strong>@{connection.account_label}</strong></p>
+      ) : (
+        <p className="sec-sub">Not connected yet.</p>
+      )}
+      <form action={startOAuthAction}>
+        <input type="hidden" name="platform" value={platform} />
+        <button type="submit" className="btn btn-primary" disabled={!canPressConnect}>{connection ? `Reconnect ${name}` : `Connect ${name}`}</button>
+      </form>
+    </>
+  );
+  // Which step to open first: where the person is (no keys yet -> 1; keys saved -> Connect; connected -> the checklist).
+  const openStep = connection ? 11 : app ? 10 : 1;
+  const checklist = (
+    <ChecklistView
+      items={xChecklist({ connected: Boolean(connection), scopes: connection?.scopes ?? null, accountLabel: connection?.account_label ?? null, lastCheck: connection?.last_check ?? null })}
+    />
+  );
 
   return (
     <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
@@ -73,45 +122,27 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      <section className="card pad stack-gap" aria-labelledby="appH">
-        <h2 className="sec" id="appH">1. Your {name} app</h2>
-        {callback ? (
-          <>
-            <label className="note-line" htmlFor="cb">The address {name} must send you back to (copy it into your app&apos;s settings exactly):</label>
-            <input id="cb" className="in" readOnly value={callback} />
-          </>
-        ) : null}
-        <form action={saveAppKeysAction} className="form-col">
-          <input type="hidden" name="platform" value={platform} />
-          <label className="sr-only" htmlFor="cid">Client ID</label>
-          <input id="cid" className="in" name="clientId" required placeholder="Client ID" autoComplete="off" defaultValue={app?.clientId ?? ""} />
-          <label className="sr-only" htmlFor="csec">Client Secret</label>
-          <input id="csec" className="in" name="clientSecret" type="password" required placeholder={app ? "Client Secret (saved; paste a new one to replace it)" : "Client Secret"} autoComplete="off" />
-          <div><button type="submit" className="btn btn-primary">{app ? "Replace keys" : "Save keys"}</button></div>
-        </form>
-        {/* after "Save keys" the notice above already says this; the note stays for every other visit (S-135 F8: it was shown twice) */}
-        {app && e !== "keys_saved" ? <p className="note-line">Saved. The secret is stored encrypted and is never shown again.</p> : null}
-        {callbackChanged ? (
-          <form action={acknowledgeCallbackAction} className="form-col">
-            <input type="hidden" name="platform" value={platform} />
-            <p className="alert bad" role="alert">{connectMessage("callback_changed", platform)}</p>
-            <div><button type="submit" className="btn btn-ghost">I updated it in {name}</button></div>
-          </form>
-        ) : null}
-      </section>
+      {isX ? (
+        <WizardSteps def={X_WIZARD} name={name} callback={callback} openStep={openStep} slots={{ paste: keysBlock, connect: connectBlock, checklist }} />
+      ) : (
+        <>
+          <section className="card pad stack-gap" aria-labelledby="appH">
+            <h2 className="sec" id="appH">1. Your {name} app</h2>
+            {callback ? (
+              <>
+                <label className="note-line" htmlFor="cb">The address {name} must send you back to (copy it into your app&apos;s settings exactly):</label>
+                <input id="cb" className="in" readOnly value={callback} />
+              </>
+            ) : null}
+            {keysBlock}
+          </section>
 
-      <section className="card pad stack-gap" aria-labelledby="connH">
-        <h2 className="sec" id="connH">2. {connection ? "Reconnect" : "Connect"}</h2>
-        {connection ? (
-          <p className="sec-sub">{connection.status === "active" ? "Connected as" : "The saved login stopped working for"} <strong>@{connection.account_label}</strong></p>
-        ) : (
-          <p className="sec-sub">Not connected yet.</p>
-        )}
-        <form action={startOAuthAction}>
-          <input type="hidden" name="platform" value={platform} />
-          <button type="submit" className="btn btn-primary" disabled={!canPressConnect}>{connection ? `Reconnect ${name}` : `Connect ${name}`}</button>
-        </form>
-      </section>
+          <section className="card pad stack-gap" aria-labelledby="connH">
+            <h2 className="sec" id="connH">2. {connection ? "Reconnect" : "Connect"}</h2>
+            {connectBlock}
+          </section>
+        </>
+      )}
     </SvShell>
   );
 }
