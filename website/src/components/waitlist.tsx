@@ -1,4 +1,5 @@
 import { Art } from "./art";
+import { PrivacyDetails, PrivacyLine } from "./waitlist-privacy";
 import { WAITLIST_ACTION, WAITLIST_LIVE } from "~/lib/site";
 
 // "Want a hosted version?": a plain HTML form that POSTs to Buttondown's embed-subscribe URL (S-144 option C). No fetch and
@@ -31,7 +32,7 @@ export function Waitlist() {
             </p>
           )}
           {/* No action attribute until live: a disabled form with a real URL would still name a (placeholder) address. */}
-          <form method="post" action={live ? WAITLIST_ACTION : undefined} aria-describedby={live ? undefined : "waitlist-status"}>
+          <form method="post" action={live ? WAITLIST_ACTION : undefined} aria-describedby={live ? "waitlist-privacy-line" : "waitlist-status waitlist-privacy-line"}>
             <fieldset disabled={!live} className="grid min-w-0 gap-5 border-0 p-0">
               <legend className="sr-only">Join the hosted-version waitlist</legend>
               <div>
@@ -55,8 +56,10 @@ export function Waitlist() {
               </div>
             </fieldset>
           </form>
+          <PrivacyLine />
         </div>
       </div>
+      <PrivacyDetails />
     </section>
   );
 }
