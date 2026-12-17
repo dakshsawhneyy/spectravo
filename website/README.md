@@ -34,3 +34,15 @@ Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in th
   `cd website && npm install && npm run build`.
 - **No invented numbers.** No star counts, user counts or testimonials until they are real.
 - Not a clone of any reference site: own layout, own copy, Geist only, green primary.
+- **What works today** is one list in `src/lib/site.ts` (`PLATFORMS`, `FEATURES_STATUS`), shown in the "What works in v0.1"
+  section. Change it there when the software changes. Competitor claims in `src/components/compare.tsx` carry the research
+  file and line that supports each cell in a comment; where the research does not back a word, the cell says "Varies".
+
+## Hosted-version waitlist ("Want a hosted version?")
+
+A plain HTML `<form method="post">` to Buttondown's embed-subscribe URL (no `fetch`, no script). Config lives in ONE place,
+`src/lib/site.ts`: `BUTTONDOWN_USERNAME` (currently a `REPLACE_...` placeholder) and `PRIVACY_CONTACT` (currently `null`). While
+either is unset the form is disabled, has no action URL and says "Not live yet". To go live: Daksh creates the Buttondown account,
+approves the privacy text in `src/components/waitlist-privacy.tsx` (it is marked DRAFT; remove the marker only then), picks the
+contact address and the retention rule, and both values are filled in. Nothing secret is involved (the username is public).
+Never commit a subscriber export.
