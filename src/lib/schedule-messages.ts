@@ -1,4 +1,5 @@
 import { PLATFORM_IDS, PLATFORM_RULES, isPlatformId, type PlatformId } from "@/platforms/rules";
+import { alreadySendingMessage } from "@/lib/platform-name";
 
 // Plain-language sentences for the short codes that travel in the URL after a schedule / cancel /
 // reschedule (?p=... on the dashboard, ?m=... on a post page). Only a fixed code ever goes in a URL,
@@ -24,7 +25,7 @@ export const SCHEDULE_MESSAGES: Record<string, string> = {
   connection_inactive: "The account needs to be reconnected before scheduling. Nothing was scheduled.",
   unavailable: "Nothing was scheduled. The database did not answer. Try again in a moment.",
   bad_request: "That request was not valid. Reload the page and try again.",
-  already_sending: "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.",
+  already_sending: alreadySendingMessage("bluesky"),
   already_live: "It already went out, so it can no longer be changed.",
   already_cancelled: "It is already cancelled.",
   not_changeable: "It cannot be changed in its current state.",
@@ -59,7 +60,11 @@ export function withPlatforms(message: string, platforms: PlatformId[]): string 
  * Look a code up in a message table. Codes come from the URL, so they are attacker-chosen:
  * a plain `table[code]` would also answer for `constructor`, `toString`, `__proto__` ... and the
  * page would show an empty alert box. Only the table's OWN keys count.
+ *
+ * `platform` (M5): the one sentence that names a platform (the "it is being sent" one) says the name of the
+ * platform of the post the page is about. Without it the Bluesky text is returned, exactly as before.
  */
-export function messageFor(table: Record<string, string>, code: string | undefined): string | undefined {
+export function messageFor(table: Record<string, string>, code: string | undefined, platform?: string): string | undefined {
+  if (code === "already_sending" && platform && Object.hasOwn(table, code)) return alreadySendingMessage(platform);
   return code !== undefined && Object.hasOwn(table, code) ? table[code] : undefined;
 }

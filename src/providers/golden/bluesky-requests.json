@@ -1,0 +1,128 @@
+[
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.server.createSession",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "59"
+    },
+    "body": "{\"identifier\":\"fake.test\",\"password\":\"aaaa-bbbb-cccc-dddd\"}"
+  },
+  {
+    "method": "GET",
+    "path": "/xrpc/com.atproto.identity.resolveHandle?handle=friend.test",
+    "headers": {
+      "accept": "application/json",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate"
+    },
+    "body": ""
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.repo.createRecord",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "authorization": "Bearer <token-1>",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "639"
+    },
+    "body": "{\"repo\":\"did:plc:faketestaccount000000000\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"3kgolden000a2\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Golden post: https://example.com/a?x=1 #devlog hello @friend.test\",\"facets\":[{\"index\":{\"byteStart\":13,\"byteEnd\":38},\"features\":[{\"$type\":\"app.bsky.richtext.facet#link\",\"uri\":\"https://example.com/a?x=1\"}]},{\"index\":{\"byteStart\":39,\"byteEnd\":46},\"features\":[{\"$type\":\"app.bsky.richtext.facet#tag\",\"tag\":\"devlog\"}]},{\"index\":{\"byteStart\":53,\"byteEnd\":65},\"features\":[{\"$type\":\"app.bsky.richtext.facet#mention\",\"did\":\"did:plc:friend000000000000000000\"}]}],\"createdAt\":\"<time>\"}}"
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.repo.createRecord",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "authorization": "Bearer <token-1>",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "206"
+    },
+    "body": "{\"repo\":\"did:plc:faketestaccount000000000\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"3kgolden000b2\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"Plain golden post\",\"createdAt\":\"<time>\"}}"
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.repo.createRecord",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "authorization": "Bearer <token-1>",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "204"
+    },
+    "body": "{\"repo\":\"did:plc:faketestaccount000000000\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"3kgolden000c2\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"After a renewal\",\"createdAt\":\"<time>\"}}"
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.server.refreshSession",
+    "headers": {
+      "authorization": "Bearer <token-2>",
+      "accept": "application/json",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "0"
+    },
+    "body": ""
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.repo.createRecord",
+    "headers": {
+      "content-type": "application/json",
+      "accept": "application/json",
+      "authorization": "Bearer <token-3>",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "204"
+    },
+    "body": "{\"repo\":\"did:plc:faketestaccount000000000\",\"collection\":\"app.bsky.feed.post\",\"rkey\":\"3kgolden000c2\",\"record\":{\"$type\":\"app.bsky.feed.post\",\"text\":\"After a renewal\",\"createdAt\":\"<time>\"}}"
+  },
+  {
+    "method": "GET",
+    "path": "/xrpc/com.atproto.repo.getRecord?repo=did%3Aplc%3Afaketestaccount000000000&collection=app.bsky.feed.post&rkey=3kgolden000a2",
+    "headers": {
+      "accept": "application/json",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate"
+    },
+    "body": ""
+  },
+  {
+    "method": "POST",
+    "path": "/xrpc/com.atproto.server.refreshSession",
+    "headers": {
+      "authorization": "Bearer <token-4>",
+      "accept": "application/json",
+      "accept-language": "*",
+      "sec-fetch-mode": "cors",
+      "user-agent": "node",
+      "accept-encoding": "gzip, deflate",
+      "content-length": "0"
+    },
+    "body": ""
+  }
+]

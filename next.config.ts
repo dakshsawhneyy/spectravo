@@ -41,6 +41,12 @@ const nextConfig: NextConfig = {
     },
   },
 
+  // `next dev` prints every request address. The OAuth callback's address carries the one-time `code` and the `state`, and the design says
+  // the route handler logs nothing about the request (S-135 F5): keep the callback out of the dev request log. (A production server,
+  // `next start` and the Docker image, never logged request addresses; this option does not touch production builds.)
+  // Proof: `node scripts/check-callback-logging.mjs --dev` (0 sentinels) and, as the control that the check can see a leak, `--canary`.
+  logging: { incomingRequests: { ignore: [/\/api\/oauth\//] } },
+
   async headers() {
     return [
       { source: "/:path*", headers: everyPage },

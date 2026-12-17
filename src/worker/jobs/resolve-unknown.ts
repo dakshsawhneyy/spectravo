@@ -19,6 +19,7 @@
 import { enqueueAlerts } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { RESOLVED_ABSENT_CODE } from "@/lib/retry-policy";
+import { noRecordMessage } from "@/lib/platform-name";
 import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
@@ -161,9 +162,9 @@ async function finish(
       const a = await client.query(
         `update publish_attempts set status = 'failed', finished_at = now(),
                 error_code = $2,
-                error_message = 'Bluesky has no record of this post. Nothing was posted.'
+                error_message = $3
           where id = $1 and status = 'unknown'`,
-        [r.attempt_id, RESOLVED_ABSENT_CODE],
+        [r.attempt_id, RESOLVED_ABSENT_CODE, noRecordMessage(r.platform)],
       );
       if (a.rowCount === 1) {
         settled = true;

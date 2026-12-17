@@ -11,7 +11,7 @@
 //     words, run through scrub() as a last line of defence, and given a link.
 //   * All HTTP goes through providerFetch (IPv4, 12 s limit, redirects never followed).
 import { ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
-import { formatInZone } from "@/lib/schedule-time";
+import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import type { SqlClient } from "@/lib/queue";
 
@@ -108,6 +108,28 @@ export async function enqueueAlerts(
   return channels.length;
 }
 
+/**
+ * M5: the same, for an alert about an ACCOUNT (the login ended / ends soon), which has no post. The row carries `connection_id`
+ * instead of `post_variant_id` (the database allows exactly one of the two). `discriminator` is whatever makes the real-world
+ * event unique (e.g. the connection's hard_expires_at as epoch seconds), so a replay cannot make a second row.
+ */
+export async function enqueueConnectionAlerts(
+  client: SqlClient,
+  input: { workspaceId: string; connectionId: string; kind: Extract<AlertKind, "connection_expiring" | "connection_expired">; discriminator: string | number },
+  config: AlertConfig = readAlertConfig(),
+): Promise<number> {
+  const channels = configuredChannels(config);
+  for (const channel of channels) {
+    await client.query(
+      `insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key)
+       values ($1, $2, $3, $4, $5)
+       on conflict (dedupe_key) do nothing`,
+      [input.workspaceId, input.connectionId, input.kind, channel, `${input.kind}:conn:${input.connectionId}:${input.discriminator}:${channel}`],
+    );
+  }
+  return channels.length;
+}
+
 // ---- the words ------------------------------------------------------------------------------
 
 export type AlertContext = {
@@ -128,6 +150,8 @@ export type AlertContext = {
   /** Spectravo's own status page for the post. */
   statusUrl: string;
   graceMinutes: number;
+  /** M5, account alerts: the date after which the login stops working (LinkedIn: 60 days after connecting). */
+  hardExpiresAt?: Date | null;
 };
 
 export type AlertMessage = { title: string; body: string; link: string; urgent: boolean };
@@ -186,6 +210,38 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
           .filter(Boolean)
           .join("\n"),
         link: c.profileUrl ?? c.statusUrl,
+        urgent: true,
+      };
+    // M5: account-level kinds. They carry no post: the words come from the connection (platform, account, date) only.
+    case "connection_expired":
+      return {
+        title: `Your ${c.platformName} login ended`,
+        body: [
+          `The saved ${c.platformName} login for @${c.accountLabel} no longer works.`,
+          `Posts that were waiting for ${c.platformName} are paused, not lost. Reconnect to resume them: ${c.statusUrl}`,
+        ].join("\n"),
+        link: c.statusUrl,
+        urgent: true,
+      };
+    case "connection_expiring":
+      return {
+        title: `Your ${c.platformName} login ends soon`,
+        body: [
+          `The saved ${c.platformName} login for @${c.accountLabel} stops working ${c.hardExpiresAt ? `on ${formatUtc(c.hardExpiresAt)}` : "soon"}.`,
+          `Reconnecting before then takes one click: ${c.statusUrl}`,
+        ].join("\n"),
+        link: c.statusUrl,
+        urgent: false,
+      };
+    case "check_needed":
+      return {
+        title: `Please check ${c.platformName}: it did not confirm your post`,
+        body: [
+          `${quoted} (to @${c.accountLabel})`,
+          `${c.platformName} did not confirm this post, so it may or may not be live. Look at your profile there, then tell Spectravo what you found.`,
+          `Open it: ${c.statusUrl}`,
+        ].join("\n"),
+        link: c.statusUrl,
         urgent: true,
       };
   }

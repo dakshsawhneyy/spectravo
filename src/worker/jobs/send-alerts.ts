@@ -17,6 +17,7 @@ import { buildAlertMessage, readAlertConfig, sendToChannel, type AlertConfig, ty
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import { getPool } from "@/lib/db";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
+import { platformName } from "@/lib/platform-name";
 
 export const ALERT_EVERY_MS = 10_000;
 export const ALERT_LEASE_SECONDS = 120;
@@ -27,22 +28,24 @@ export const ALERT_RETRY_DELAYS_S = [30, 120, 600, 1800, 3600, 10800, 21600] as 
 
 export type DispatchSummary = { sent: number; retrying: number; gaveUp: number };
 
-const PLATFORM_NAMES: Record<string, string> = { bluesky: "Bluesky" };
-
 type LeasedRow = {
   id: string;
   kind: AlertKind;
   channel: AlertChannel;
   tries: number;
-  post_id: string;
-  body: string;
-  status: string;
+  /** Set for an account-level alert (no post): the connection the alert is about. */
+  connection_id: string | null;
+  /** The next five are NULL for an account-level alert. */
+  post_id: string | null;
+  body: string | null;
+  status: string | null;
   scheduled_at: Date | null;
   scheduled_timezone: string | null;
   external_url: string | null;
   platform: string;
   account_label: string;
-  attempt_count: number;
+  hard_expires_at: Date | null;
+  attempt_count: number | null;
   error_message: string | null;
 };
 
@@ -59,17 +62,19 @@ async function lease(): Promise<LeasedRow[]> {
           set tries = a.tries + 1, next_try_at = now() + make_interval(secs => $2::double precision)
          from picked
         where a.id = picked.id
-       returning a.id, a.kind, a.channel, a.tries, a.workspace_id, a.post_variant_id
+       returning a.id, a.kind, a.channel, a.tries, a.workspace_id, a.post_variant_id, a.connection_id
      )
-     select l.id, l.kind, l.channel, l.tries,
+     select l.id, l.kind, l.channel, l.tries, l.connection_id,
             v.post_id, v.body, v.status, v.scheduled_at, v.scheduled_timezone, v.external_url,
-            c.platform, c.account_label,
+            c.platform, c.account_label, c.hard_expires_at,
             (select count(*)::int from publish_attempts x where x.post_variant_id = v.id) as attempt_count,
             (select x.error_message from publish_attempts x where x.post_variant_id = v.id
               order by x.attempt_number desc limit 1) as error_message
        from leased l
-       join post_variants v on v.workspace_id = l.workspace_id and v.id = l.post_variant_id
-       join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
+       -- M5: an alert is about a post (post_variant_id) OR about an account (connection_id), never both. Both shapes are scoped
+       -- to the alert row's OWN workspace, so an alert can only ever be written from its own tenant's rows (test 61f).
+       left join post_variants v on v.workspace_id = l.workspace_id and v.id = l.post_variant_id
+       join connections c on c.workspace_id = l.workspace_id and c.id = coalesce(v.connection_id, l.connection_id)
       order by l.id`,
     [BATCH, ALERT_LEASE_SECONDS],
   );
@@ -79,17 +84,19 @@ async function lease(): Promise<LeasedRow[]> {
 function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
   return {
     kind: row.kind,
-    platformName: PLATFORM_NAMES[row.platform] ?? row.platform,
+    platformName: platformName(row.platform),
     accountLabel: row.account_label,
-    postBody: row.body,
+    postBody: row.body ?? "",
     scheduledAt: row.scheduled_at ? new Date(row.scheduled_at) : null,
     timeZone: row.scheduled_timezone,
     externalUrl: row.external_url,
     errorMessage: row.error_message,
-    attemptsMade: row.attempt_count,
+    attemptsMade: row.attempt_count ?? 0,
     profileUrl: row.platform === "bluesky" ? `https://bsky.app/profile/${encodeURIComponent(row.account_label)}` : null,
-    statusUrl: `${config.appBaseUrl}/posts/${row.post_id}`,
+    // A post alert opens the post; an account alert opens that platform's connect page.
+    statusUrl: row.post_id ? `${config.appBaseUrl}/posts/${row.post_id}` : `${config.appBaseUrl}/connect/${encodeURIComponent(row.platform)}`,
     graceMinutes: Math.round(missedGraceSeconds() / 60),
+    hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
   };
 }
 

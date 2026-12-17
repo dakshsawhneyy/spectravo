@@ -129,3 +129,55 @@ export function lintSecretScanWorkflow(name: string, text: string): string[] {
   if (!runs.some((r) => /GITLEAKS_SHA256/.test(r) && /sha256sum -c/.test(r))) add("the scanner download is not checksum-verified");
   return problems;
 }
+
+/**
+ * The M5 built-server gates must run in CI, not only by hand (S-135 F4; tests 58, 60 and 64). Returns plain-words problems (empty = fine).
+ * `ci` is the text of .github/workflows/ci.yml, `pkg` the text of package.json. The job must: run `npm ci`, run the hosted-gate script (real
+ * docker build, and its canary), build clean, and only then run the callback-logging script (built, dev and canary).
+ */
+export function lintM5BuiltChecks(ci: string, pkg: string): string[] {
+  const problems: string[] = [];
+  let workflow: Json;
+  let scripts: Json;
+  try {
+    workflow = asObject(yaml.load(ci));
+    scripts = asObject(asObject(JSON.parse(pkg)).scripts);
+  } catch (err) {
+    return [`cannot read ci.yml or package.json: ${(err as Error).message.split("\n")[0]}`];
+  }
+  const want: [string, RegExp][] = [
+    ["check:hosted-gate", /^node scripts\/check-hosted-gate\.mjs$/],
+    ["check:callback-logging", /^node scripts\/check-callback-logging\.mjs$/],
+  ];
+  for (const [name, re] of want) {
+    if (typeof scripts[name] !== "string" || !re.test(scripts[name] as string)) problems.push(`package.json script "${name}" must run the script it is named after`);
+  }
+  const runs: string[] = [];
+  for (const [jobName, job] of Object.entries(asObject(workflow.jobs))) {
+    const steps = asObject(job).steps;
+    if (!Array.isArray(steps)) continue;
+    const list = steps.map((s) => (typeof asObject(s).run === "string" ? (asObject(s).run as string).trim() : ""));
+    if (list.some((r) => /check:hosted-gate/.test(r))) {
+      runs.push(...list.map((r) => `${jobName}: ${r}`));
+      const at = (re: RegExp) => list.findIndex((r) => re.test(r));
+      const gate = at(/^npm run check:hosted-gate -- --docker$/);
+      const canary = at(/^npm run check:hosted-gate -- --canary$/);
+      const build = list.lastIndexOf("npm run build");
+      const logging = at(/^npm run check:callback-logging$/);
+      const loggingDev = at(/^npm run check:callback-logging -- --dev$/);
+      const loggingCanary = at(/^npm run check:callback-logging -- --canary$/);
+      if (at(/^npm ci( |$)/) < 0) problems.push(`${jobName}: no \`npm ci\` step`);
+      if (gate < 0) problems.push(`${jobName}: no step runs the hosted gate with the real Docker build (npm run check:hosted-gate -- --docker)`);
+      if (canary < 0) problems.push(`${jobName}: no step runs the hosted gate canary (npm run check:hosted-gate -- --canary)`);
+      if (logging < 0) problems.push(`${jobName}: no step runs the built-server check (npm run check:callback-logging)`);
+      if (loggingDev < 0) problems.push(`${jobName}: no step runs the dev-server check (npm run check:callback-logging -- --dev)`);
+      if (loggingCanary < 0) problems.push(`${jobName}: no step runs the logging canary (npm run check:callback-logging -- --canary)`);
+      if (logging >= 0 && (build < 0 || build > logging || build < Math.max(gate, canary))) {
+        problems.push(`${jobName}: the clean \`npm run build\` must come after the hosted gate runs and before the built-server check (the gate leaves a build with its dummy file)`);
+      }
+      return problems;
+    }
+  }
+  if (runs.length === 0) problems.push("no job in ci.yml runs `npm run check:hosted-gate`");
+  return problems;
+}

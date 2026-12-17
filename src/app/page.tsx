@@ -16,6 +16,7 @@ import { artFor } from "@/components/sv/art";
 import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import { safeReturnPath } from "@/lib/return-path";
+import { connectFirstMessage } from "@/lib/platform-name";
 import { connectBlueskyAction, loginAction, setupAction } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ const MESSAGES: Record<string, string> = {
   bad_login: "That email and password do not match.",
   need_code: "Your password is right. This account also needs the 6-digit code from your authenticator app (or a recovery code): type it in the last box and sign in again.",
   bad_code: "That code did not work. Type the newest 6-digit code from your authenticator app, or one of your recovery codes.",
-  no_connection: "Connect Bluesky first.",
+  no_connection: connectFirstMessage("bluesky"),
   not_discardable: "That post was scheduled or sent at some point, so it cannot be discarded. Cancel it instead.",
   ...SCHEDULE_MESSAGES,
   ...CONNECT_ERRORS,

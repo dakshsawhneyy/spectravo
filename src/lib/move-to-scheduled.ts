@@ -147,11 +147,40 @@ function describeStates(rows: Row[]): MoveFailure {
  * Frozen (design F4): an attempt of this tab may be live. `started`, `unknown`, `succeeded`, or a proven-absent
  * `unknown` that is waiting for a retry with the same key. This SQL fragment sits INSIDE the compare-and-set,
  * never in an earlier SELECT, so a worker claim that wins the race also wins this check.
+ *
+ * Which attempts freeze a tab's text (design 6d, M5 rev 2: R2c). ONE reason only: an attempt that may be live, where a changed text could
+ * produce a second, different post. So the rule is an explicit allowlist, decided one code at a time, never "any error":
+ *
+ *   by STATUS  `started`, `unknown` (this covers every `unknown_*` code and `duplicate_content` while undecided), `succeeded`
+ *   by CODE    FROZEN_ERROR_CODES below (a `failed` attempt whose code says "this may still be live")
+ *
+ * Every other code leaves the text editable: the platform proved nothing was posted (or a person looked): see NOT_FROZEN_ERROR_CODES.
+ * A new code is NOT frozen until someone adds it here, with a row in the design's table 6d and a test (move-to-scheduled-frozen.int.test.ts
+ * has a row for every code in both lists, and fails on a code that is in neither).
  */
+export const FROZEN_ERROR_CODES = [
+  "not_found_after_unknown", // Bluesky: the sticky-key reason of M3
+  "x_not_seen", // X: a post that may still land late (timeline lag UNKNOWN)
+] as const;
+
+/** Decided as NOT freezing (table 6d). Listed so that a test can tell "decided" from "forgotten". */
+export const NOT_FROZEN_ERROR_CODES = [
+  "confirmed_absent_by_user", // a person looked and it is not there
+  "duplicate_of_earlier", // X refused it: nothing was posted
+  "connection_expired", // proven not sent; the post is paused
+  "auth_rejected", // proven not sent; not retryable by the chain
+  "auth_refreshed_resent", // proven not sent; the D13 counter
+  "refresh_unavailable_after_401", // proven not sent
+  "refresh_rejected", // proven not sent
+  "refresh_failed", // proven not sent
+] as const;
+
+const sqlList = (codes: readonly string[]) => codes.map((c) => `'${c.replace(/'/g, "''")}'`).join(", ");
+
 export const FROZEN_SQL = `exists (
   select 1 from publish_attempts a
    where a.workspace_id = v.workspace_id and a.post_variant_id = v.id
-     and (a.status in ('started', 'unknown', 'succeeded') or a.error_code = 'not_found_after_unknown'))`;
+     and (a.status in ('started', 'unknown', 'succeeded') or a.error_code in (${sqlList(FROZEN_ERROR_CODES)})))`;
 
 export async function moveToScheduled(input: MoveInput): Promise<MoveResult> {
   const ws = input.workspaceId;
@@ -225,7 +254,7 @@ async function refreshRefusal(client: PoolClient, input: MoveInput, original: Mo
     const rows = await readRows(client, input.workspaceId, { variantId: scope.variantId });
     if (rows.length === 0) return fail("not_found", "That post does not exist.");
     const wasAllowed = (FROM_STATES.variant as readonly string[]).includes(rows[0].status);
-    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule");
+    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule", rows[0].platform ?? undefined);
     return original; // still in an allowed state: the race was a different one (the original text stays)
   }
   const rows = (await readRows(client, input.workspaceId, { postId: scope.postId })).filter((r) => r.included && r.connection_id !== null);
@@ -264,7 +293,7 @@ async function moveInTransaction(client: PoolClient, boss: Awaited<ReturnType<ty
   } else {
     const one = all.find((r) => r.id === scope.variantId);
     if (!one) return fail("not_found", "That post does not exist.");
-    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule");
+    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule", one.platform ?? undefined);
     set = [one];
   }
 

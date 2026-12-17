@@ -351,6 +351,20 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     await mod.pool.query("update connections set status = 'active' where id = $1", [connectionId]);
   });
 
+  it("S-135 F7: a platform nobody has a provider for fails BEFORE any request, in plain words with the platform's name (not its raw id)", async () => {
+    const { variantId } = await newPost("no provider for this one");
+    await mod.pool.query("update connections set platform = 'x' where id = $1", [connectionId]);
+    try {
+      expect(await mod.publishVariant(variantId, () => null)).toBe("claimed-and-finished");
+    } finally {
+      await mod.pool.query("update connections set platform = 'bluesky' where id = $1", [connectionId]);
+    }
+    const a = await attempts(variantId);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ status: "failed", error_code: "no_provider", error_message: "Spectravo cannot post to X yet. Nothing was posted." });
+    expect(a[0].error_message).not.toContain('"');
+  });
+
   it("rejects empty and too-long text before touching the database", async () => {
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "  " })).toMatchObject({ ok: false, code: "empty" });
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "over_limit" });
