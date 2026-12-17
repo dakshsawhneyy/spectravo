@@ -342,6 +342,8 @@ details.faq[open] .chev { transform: rotate(45deg); }
   --bg: #1f7a52; --fg: #ffffff; --muted: #eaf8f0; --line: #ffffff2e;
 }
 [data-theme="dark"] .band-brand { --bg: #17603f; }
+/* The global ring is var(--accent), which is the band colour here (1.00:1 light, 1.64:1 dark). White is >= 3:1 on both (S-147 R3-A, WCAG 2.4.7). */
+.band-brand :focus-visible { outline-color: #ffffff; }
 .band-ink .link, .band-deep .link { text-decoration-color: #ffffff55; }
 
 /* Buttons for the brand band */
