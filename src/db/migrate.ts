@@ -11,6 +11,7 @@
 // worker wait for it to finish successfully, so they never see a half-built database.
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { assertBootMode } from "@/lib/deployment-mode";
+import { assertAllMigrationsApplied } from "@/db/migration-guard";
 import { getDb, getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss } from "@/lib/queue";
 
@@ -22,6 +23,8 @@ async function main() {
 
   console.log(`migrate: applying drizzle migrations from ${migrationsFolder}`);
   await migrate(getDb(), { migrationsFolder });
+  // drizzle skips (without an error) a migration stamped earlier than one the database already ran: refuse to start instead (S-140 N1)
+  await assertAllMigrationsApplied(getPool(), migrationsFolder);
   console.log("migrate: drizzle migrations done");
 
   // The job queue (pg-boss) has its own tables, created in the same database.
