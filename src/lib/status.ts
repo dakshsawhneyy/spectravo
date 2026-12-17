@@ -10,11 +10,12 @@
 //   published                       -> live       (with the link)
 //   failed                          -> failed     (plain reason)
 //   cancelled                       -> cancelled  (the user cancelled; nothing was posted)
+//   paused                          -> paused     (a login stopped working; nothing was posted, nothing was lost)
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
-import { liveDetail, notSureDetail, sendingDetail } from "@/lib/platform-name";
+import { liveDetail, notSureDetail, platformName, sendingDetail } from "@/lib/platform-name";
 
-export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "other";
+export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
 
 export type VariantView = {
   status: string;
@@ -86,6 +87,16 @@ export function describeVariant(v: VariantView): Shown {
       detail:
         `${due} but Spectravo could not send it within ${v.graceMinutes ?? 15} minutes of that time (the worker was probably not running), so it was NOT posted late. ` +
         "Nothing was posted. Post it now, or pick a new time.",
+      link: null,
+      inFlight: false,
+    };
+  }
+  if (v.status === "paused") {
+    const name = platformName(platform);
+    return {
+      state: "paused",
+      label: "Paused",
+      detail: `Spectravo stopped sending this because the login for ${name} no longer works. Nothing was posted and nothing was lost. Reconnect ${name} to resume it.`,
       link: null,
       inFlight: false,
     };

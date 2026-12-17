@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, weekHref, weekRange,
+  FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, visibleSections, weekHref, weekRange,
   type WeekRowInput,
 } from "@/lib/week-view";
 
@@ -106,6 +106,28 @@ describe("one row", () => {
     expect(r.detail).toContain("not posted late");
     expect(r.detail).toContain("Nothing was posted");
   });
+  it("a paused post says its login stopped, that nothing was posted or lost, and what to do; the time is in the person's zone", () => {
+    const past = toWeekRow(row({ variantId: "v1", status: "paused", platform: "x", at: new Date("2026-12-15T09:00:00Z") }), OPTS);
+    expect(past.state).toBe("paused");
+    expect(past.label).toBe("Paused");
+    expect(past.platformName).toBe("X");
+    expect(past.when).toBe("Was due Tue, 15 Dec 2026, 14:30");
+    expect(past.detail).toContain("login for X no longer works");
+    expect(past.detail).toContain("Nothing was posted and nothing was lost");
+    expect(past.detail).toContain("Reconnect X");
+    expect(past.openHref).toBe("/posts/p1");
+    expect(past.platformLink).toBeNull();
+    expect(toWeekRow(row({ variantId: "v2", status: "paused" }), OPTS).when).toBe("Due Fri, 18 Dec 2026, 14:30");
+  });
+  it("a scheduled post is shown in whatever zone the person chose, for the same moment", () => {
+    const india = toWeekRow(row({ variantId: "v1" }), OPTS);
+    const newYork = toWeekRow(row({ variantId: "v1" }), { ...OPTS, timeZone: "America/New_York" });
+    const utc = toWeekRow(row({ variantId: "v1" }), { ...OPTS, timeZone: "UTC" });
+    expect(india.when).toBe("Goes out Fri, 18 Dec 2026, 14:30");
+    expect(newYork.when).toBe("Goes out Fri, 18 Dec 2026, 04:00");
+    expect(utc.when).toBe("Goes out Fri, 18 Dec 2026, 09:00");
+    expect(india.at.getTime()).toBe(newYork.at.getTime());
+  });
   it("an overdue scheduled post is Queued and asks if the worker is running; a retrying one says when it tries again", () => {
     const overdue = toWeekRow(row({ variantId: "v1", at: new Date("2026-12-17T07:00:00Z"), scheduledAt: new Date("2026-12-17T07:00:00Z") }), OPTS);
     expect(overdue.state).toBe("queued");
@@ -153,7 +175,7 @@ describe("grouping and order", () => {
     expect(w.missed.map((r) => r.key)).toEqual(["f"]);
     expect(sectionOf("draft")).toBeNull();
     expect(sectionOf("cancelled")).toBeNull();
-    expect(sectionOf("paused")).toBeNull();
+    expect(sectionOf("paused")).toBe("paused");
   });
   it("coming up is soonest first; the others newest first", () => {
     expect(w.coming[0].at.getTime()).toBeLessThan(w.coming[2].at.getTime());
@@ -168,9 +190,11 @@ describe("grouping and order", () => {
     ], OPTS);
     expect(mixed.coming.map((r) => r.platform)).toEqual(["bluesky", "x", "linkedin"]);
   });
-  it("always has the four sections, in the order of the questions", () => {
-    expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed"]);
-    expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed"]);
+  it("always has the four sections, in the order of the questions; Paused is a fifth that only shows when something is in it", () => {
+    expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed", "paused"]);
+    expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed", "paused"]);
+    expect(visibleSections(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed"]);
+    expect(visibleSections(buildWeek([row({ variantId: "p", status: "paused" })], OPTS))).toEqual(["coming", "live", "failed", "missed", "paused"]);
   });
 });
 
@@ -196,6 +220,9 @@ describe("the words", () => {
   });
   it("a failure or a miss is never hidden behind a success: the top line counts them and says nothing was posted", () => {
     expect(needsYouLine(0, 0)).toBeNull();
+    expect(needsYouLine(0, 0, 0)).toBeNull();
+    expect(needsYouLine(0, 0, 1)).toBe("1 post is paused. Nothing was posted for it.");
+    expect(needsYouLine(1, 2, 3)).toBe("1 post failed, 2 posts were missed and 3 posts are paused. Nothing was posted for them.");
     expect(needsYouLine(1, 0)).toBe("1 post failed. Nothing was posted for it.");
     expect(needsYouLine(2, 1)).toBe("2 posts failed and 1 post was missed. Nothing was posted for them.");
     expect(needsYouLine(0, 3)).toBe("3 posts were missed. Nothing was posted for them.");

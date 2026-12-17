@@ -3,6 +3,7 @@
 // One ROW = one platform of one post (not one post): the question this screen answers is "where did it go?".
 // Four sections, always the same four, in the order a person asks the questions:
 //   Coming up (waiting for its time) · Live (went out) · Failed (we tried, it did not work) · Missed (its time came and Spectravo was not running).
+// A fifth, Paused (a platform login stopped working, so the post is on hold), appears only when something is in it.
 // The state words (Scheduled, Live, Failed, Missed ...) come from describeVariant (src/lib/status.ts), the one place that names a state, so a
 // state is called the same on this screen, on the Posts list and on the post page.
 import { platformName } from "@/lib/platform-name";
@@ -108,8 +109,13 @@ export function weekHref(monday: string, currentMonday: string): string {
 
 // ---- the rows ---------------------------------------------------------------------------------------------------------
 
-export type WeekSection = "coming" | "live" | "failed" | "missed";
-export const WEEK_SECTIONS: readonly WeekSection[] = ["coming", "live", "failed", "missed"];
+export type WeekSection = "coming" | "live" | "failed" | "missed" | "paused";
+export const WEEK_SECTIONS: readonly WeekSection[] = ["coming", "live", "failed", "missed", "paused"];
+
+/** The first four are always on the screen (each teaches something when empty). "Paused" is rare, so it only appears when a post is in it. */
+export function visibleSections(sections: Record<WeekSection, unknown[]>): WeekSection[] {
+  return WEEK_SECTIONS.filter((s) => s !== "paused" || sections[s].length > 0);
+}
 
 /** What the database gives for one variant. `at` is the moment this row belongs to (see week-load.ts). */
 export type WeekRowInput = {
@@ -170,6 +176,7 @@ export function sectionOf(status: string): WeekSection | null {
   if (status === "published") return "live";
   if (status === "failed") return "failed";
   if (status === "missed") return "missed";
+  if (status === "paused") return "paused";
   if (status === "scheduled" || status === "publishing") return "coming";
   return null; // drafts, cancelled: not on this screen
 }
@@ -220,6 +227,10 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
       when = `Was due ${at}`;
       detail = `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. Nothing was posted.`;
       break;
+    case "paused":
+      when = `${input.at.getTime() <= opts.now.getTime() ? "Was due" : "Due"} ${at}`;
+      detail = shown.detail;
+      break;
     default:
       when = at;
   }
@@ -242,7 +253,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
 
 /** Sort and group. Coming up: soonest first. The other three: newest first. */
 export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekSection, WeekRow[]> {
-  const out: Record<WeekSection, WeekRow[]> = { coming: [], live: [], failed: [], missed: [] };
+  const out: Record<WeekSection, WeekRow[]> = { coming: [], live: [], failed: [], missed: [], paused: [] };
   for (const r of rows) {
     const section = sectionOf(r.status);
     if (section) out[section].push(toWeekRow(r, opts));
@@ -250,7 +261,7 @@ export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekS
   const byPlatform = (r: WeekRow) => (r.platform ? PLATFORM_IDS.indexOf(r.platform) : 99);
   const tie = (a: WeekRow, b: WeekRow) => byPlatform(a) - byPlatform(b) || a.key.localeCompare(b.key);
   out.coming.sort((a, b) => a.at.getTime() - b.at.getTime() || tie(a, b));
-  for (const s of ["live", "failed", "missed"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || tie(a, b));
+  for (const s of ["live", "failed", "missed", "paused"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || tie(a, b));
   return out;
 }
 
@@ -293,18 +304,27 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
         what: `The time of the post came while Spectravo was not running, so it was NOT posted late. Nothing went out.`,
         empty: `Nothing was missed. Spectravo has to be running when a post is due; if it is not running for more than ${graceMinutes} minutes, the post is marked missed instead of being sent late.`,
       };
+    case "paused":
+      return {
+        title: "Paused",
+        what: "Posts on hold because the login for a platform stopped working. Nothing was posted and nothing was lost. Reconnect the platform to resume them.",
+        empty: "Nothing is paused. If a login stops working, the posts waiting for it are held here instead of being lost.",
+      };
   }
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The line at the top when something needs the person: "1 failed and 2 missed". null when nothing does. */
-export function needsYouLine(failed: number, missed: number): string | null {
-  if (failed + missed === 0) return null;
+/** The line at the top when something needs the person: "1 post failed and 2 posts were missed". null when nothing does. */
+export function needsYouLine(failed: number, missed: number, paused = 0): string | null {
+  const total = failed + missed + paused;
+  if (total === 0) return null;
   const parts: string[] = [];
   if (failed > 0) parts.push(`${plural(failed, "post", "posts")} failed`);
   if (missed > 0) parts.push(`${plural(missed, "post", "posts")} ${missed === 1 ? "was" : "were"} missed`);
-  return `${parts.join(" and ")}. Nothing was posted for ${failed + missed === 1 ? "it" : "them"}.`;
+  if (paused > 0) parts.push(`${plural(paused, "post", "posts")} ${paused === 1 ? "is" : "are"} paused`);
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+  return `${said}. Nothing was posted for ${total === 1 ? "it" : "them"}.`;
 }
 
 /** "3 more posts are scheduled after this week." null for 0. */

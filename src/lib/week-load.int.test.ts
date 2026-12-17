@@ -153,6 +153,21 @@ describe.skipIf(!url)("the week screen's query (Postgres)", () => {
     }
   });
 
+  it("a paused post (a login stopped working) is on the current week whatever its time, and on its own week otherwise", async () => {
+    await variant("paused-old", { status: "paused", scheduledAt: "2026-11-02T09:00:00" });
+    await variant("paused-in", { status: "paused", scheduledAt: "2026-12-18T09:00:00" });
+    await variant("paused-far", { status: "paused", scheduledAt: "2027-02-01T09:00:00" });
+    const now = await week(null);
+    expect(labels(now.sections.paused.map((r) => r.key))).toEqual(["paused-far", "paused-in", "paused-old"]);
+    const far = now.sections.paused.find((r) => r.key === posts.get("paused-far"))!;
+    expect(far.label).toBe("Paused");
+    expect(far.detail).toContain("Nothing was posted");
+    const last = await week("2026-12-07");
+    expect(last.sections.paused).toEqual([]);
+    const next = await week("2026-12-21");
+    expect(next.sections.paused).toEqual([]);
+  });
+
   it("an enormous week is cut at the limit and says so", async () => {
     const range = weekRange({ now: NOW, timeZone: "UTC" });
     for (let i = 0; i < 300; i++) {

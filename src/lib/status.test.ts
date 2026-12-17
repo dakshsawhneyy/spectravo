@@ -23,6 +23,13 @@ describe("status wording", () => {
     expect(s.link).toBeNull();
   });
 
+  it("paused says the login stopped, names the platform, and promises nothing was lost", () => {
+    const s = describeVariant({ status: "paused", externalUrl: null, attempt: null, platform: "linkedin" });
+    expect(s).toMatchObject({ state: "paused", label: "Paused", link: null, inFlight: false });
+    expect(s.detail).toContain("login for LinkedIn no longer works");
+    expect(s.detail).toContain("Nothing was posted and nothing was lost");
+  });
+
   it("failed shows the plain reason and stops refreshing", () => {
     const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky refused this post. Nothing was posted." } });
     expect(s).toMatchObject({ state: "failed", inFlight: false });

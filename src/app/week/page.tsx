@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Face, artFor } from "@/components/sv/art";
-import { Icon, PIcon } from "@/components/sv/icons";
+import { Icon } from "@/components/sv/icons";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
+import { WeekSectionView } from "@/components/sv/week-list";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isValidTimeZone } from "@/lib/schedule-time";
 import { loadWeek, WEEK_ROW_LIMIT } from "@/lib/week-load";
-import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, needsYouLine, sectionWords, weekHref, weekRange, type WeekRow, type WeekSection } from "@/lib/week-view";
+import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, needsYouLine, visibleSections, weekHref, weekRange } from "@/lib/week-view";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
   const sections = buildWeek(data.rows, { timeZone, now, graceMinutes, maxAttempts: MAX_ATTEMPTS });
   const total = WEEK_SECTIONS.reduce((n, s) => n + sections[s].length, 0);
-  const needs = needsYouLine(sections.failed.length, sections.missed.length);
+  const needs = needsYouLine(sections.failed.length, sections.missed.length, sections.paused.length);
   const later = laterLine(data.later);
 
   return (
@@ -65,6 +65,8 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
             {sections.failed.length > 0 ? <a href="#week-failed">See failed</a> : null}
             {sections.failed.length > 0 && sections.missed.length > 0 ? " · " : null}
             {sections.missed.length > 0 ? <a href="#week-missed">See missed</a> : null}
+            {(sections.failed.length > 0 || sections.missed.length > 0) && sections.paused.length > 0 ? " · " : null}
+            {sections.paused.length > 0 ? <a href="#week-paused">See paused</a> : null}
           </span>
         </p>
       ) : null}
@@ -81,8 +83,8 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
         </section>
       ) : null}
 
-      {WEEK_SECTIONS.map((s) => (
-        <Section key={s} section={s} rows={sections[s]} range={range} graceMinutes={graceMinutes} />
+      {visibleSections(sections).map((s) => (
+        <WeekSectionView key={s} section={s} rows={sections[s]} tense={range.tense} graceMinutes={graceMinutes} />
       ))}
 
       {later ? (
@@ -97,49 +99,5 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       ) : null}
       <p className="note-line wk-later">Drafts and cancelled posts are not on this screen: they are on <Link className="link-btn" href="/">Posts</Link>.</p>
     </SvShell>
-  );
-}
-
-function Section({ section, rows, range, graceMinutes }: { section: WeekSection; rows: WeekRow[]; range: { tense: "past" | "current" | "future" }; graceMinutes: number }) {
-  const w = sectionWords(section, range.tense, graceMinutes);
-  const id = `week-${section}`;
-  return (
-    <section className="wk-sec" id={id} aria-labelledby={`${id}-h`} data-testid={id}>
-      <div className="stack-gap">
-        <h2 className="sec" id={`${id}-h`}>
-          {w.title} <span className="note-line" data-testid={`${id}-count`}>({rows.length})</span>
-        </h2>
-        <p className="sec-sub">{w.what}</p>
-      </div>
-      {rows.length === 0 ? (
-        <p className="empty" data-testid={`${id}-empty`}>{w.empty}</p>
-      ) : (
-        <ul className="wk-list">
-          {rows.map((r) => (
-            <li key={r.key} className="wk-row" data-state={r.state} data-testid="week-row">
-              <Face art={artFor(r.state)} size={44} className="face" />
-              <div className="wk-main">
-                <div className="wk-top">
-                  <span className="wk-plat">
-                    {r.platform ? <PIcon id={r.platform} /> : null}
-                    {r.platformName}
-                  </span>
-                  <span className="tchip" data-state={r.state}>{r.label}</span>
-                  <span className="wk-when">{r.when}</span>
-                </div>
-                <p className="wk-text">{r.text}</p>
-                {r.detail ? <p className="wk-detail">{r.detail}</p> : null}
-                <div className="wk-links">
-                  <Link className="link-btn" href={r.openHref}>Open post</Link>
-                  {r.platformLink ? (
-                    <a className="link-btn" href={r.platformLink.href} target="_blank" rel="noopener noreferrer">{r.platformLink.text}</a>
-                  ) : null}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

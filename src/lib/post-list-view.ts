@@ -23,7 +23,7 @@ export type RowSummary = {
 };
 
 // The state that matters most wins the row. A failure is never hidden behind a success.
-const PRIORITY: Array<ShownState | "draft"> = ["failed", "missed", "unknown", "publishing", "retrying", "queued", "scheduled", "cancelled", "live", "draft"];
+const PRIORITY: Array<ShownState | "draft"> = ["failed", "missed", "paused", "unknown", "publishing", "retrying", "queued", "scheduled", "cancelled", "live", "draft"];
 
 export function firstLine(text: string, max = 90): string {
   const line = text.trim().split(/\r?\n/)[0] ?? "";

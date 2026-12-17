@@ -38,6 +38,7 @@ export function artFor(state: string): ArtKey {
       return "failed";
     case "unsure":
     case "cancelled":
+    case "paused":
       return "unsure";
     default:
       return "post";

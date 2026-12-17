@@ -6,6 +6,8 @@
 //                  still waiting from earlier (a post that is overdue must not vanish from the screen just because the week turned)
 //   * failed / missed -> when it was due, inside the week; on the CURRENT week also the 60 days before it, so a failure from last
 //                  week does not disappear when the calendar turns
+//   * paused    -> when it was due, inside the week; on the CURRENT week every paused post, whatever its time (it is waiting for the
+//                  person to reconnect a login, so it must not vanish because its time is long past or still far away)
 // Drafts and cancelled posts are not on this screen (the Posts page has them).
 import { getPool } from "@/lib/db";
 import { isPlatformId } from "@/platforms/rules";
@@ -41,10 +43,11 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
            select status, error_message, attempt_number as n from publish_attempts
             where post_variant_id = v.id order by attempt_number desc limit 1
          ) a on true
-        where v.workspace_id = $1 and v.status in ('scheduled', 'publishing', 'published', 'failed', 'missed'))
+        where v.workspace_id = $1 and v.status in ('scheduled', 'publishing', 'published', 'failed', 'missed', 'paused'))
      select * from v
       where (status = 'published' and at >= $2::timestamptz and at < $3::timestamptz)
          or (status in ('scheduled', 'publishing') and at < $3::timestamptz and ($4::boolean or at >= $2::timestamptz))
+         or (status = 'paused' and ($4::boolean or (at >= $2::timestamptz and at < $3::timestamptz)))
          or (status in ('failed', 'missed') and at < $3::timestamptz and at >= (case when $4::boolean then $5::timestamptz else $2::timestamptz end))
       order by at desc, variant_id
       limit $6`,
