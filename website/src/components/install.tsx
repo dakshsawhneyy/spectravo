@@ -17,7 +17,7 @@ export function Install() {
         <p className="lead mx-auto mt-4 max-w-[34rem]">Linux, or Windows through WSL (macOS should work, but isn&apos;t tested yet). You need Docker with Compose 2.24 or newer.</p>
 
         <div className="mt-10 flex items-center gap-3 rounded-[20px] bg-[var(--code-bg)] p-2 pl-5 text-left shadow-[0_30px_60px_-30px_#000000a0]">
-          <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3 font-mono text-[13.5px] text-[var(--code-fg)] [scrollbar-width:none]">
+          <code tabIndex={0} role="region" aria-label="Install command (scrolls sideways)" className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-3 font-mono text-[13.5px] text-[var(--code-fg)] [scrollbar-width:none]">
             <span className="select-none text-[#5fd39a]">$ </span>
             {ONE_LINE}
           </code>
@@ -37,7 +37,7 @@ export function Install() {
             Prefer to clone it yourself?
             <span className="chev text-muted">+</span>
           </summary>
-          <pre className="mx-3 mb-3 overflow-x-auto rounded-xl bg-[var(--code-bg)] p-4 font-mono text-[13px] leading-[1.9] text-[var(--code-fg)]">{MANUAL}</pre>
+          <pre tabIndex={0} aria-label="Clone and install commands (scrolls sideways)" className="mx-3 mb-3 overflow-x-auto rounded-xl bg-[var(--code-bg)] p-4 font-mono text-[13px] leading-[1.9] text-[var(--code-fg)]">{MANUAL}</pre>
         </details>
       </div>
     </section>
