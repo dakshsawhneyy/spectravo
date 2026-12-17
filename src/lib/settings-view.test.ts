@@ -1,0 +1,151 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { SETTINGS_NOTICES, accountRows, alertWords, checkTimeZone, currentZoneName, timeZoneChoices, type ConnectionRow } from "@/lib/settings-view";
+
+// M6 (S-146): the words of the settings screen. No database.
+const active = (platform: string, accountLabel: string, over: Partial<ConnectionRow> = {}): ConnectionRow => ({ platform, accountLabel, status: "active", statusReason: null, hardExpiresAt: null, ...over });
+
+describe("time zone", () => {
+  it("accepts a real zone name and trims it", () => {
+    expect(checkTimeZone(" Asia/Kolkata ")).toEqual({ ok: true, timeZone: "Asia/Kolkata" });
+    expect(checkTimeZone("UTC")).toEqual({ ok: true, timeZone: "UTC" });
+  });
+  it("refuses anything else, in plain words, and never guesses", () => {
+    for (const bad of ["", "   ", "Mars/Olympus", "IST", "<script>", "x".repeat(200), null, undefined, 5, {}]) {
+      const r = checkTimeZone(bad);
+      expect(r.ok, String(bad)).toBe(false);
+      if (!r.ok) expect(r.message.length).toBeGreaterThan(10);
+    }
+  });
+  it("lists every known zone once, sorted, always with UTC and the current value", () => {
+    const list = timeZoneChoices("Asia/Kolkata", () => ["Europe/London", "Asia/Kolkata", "America/New_York"]);
+    expect(list).toEqual(["America/New_York", "Asia/Kolkata", "Europe/London", "UTC"]);
+    expect(timeZoneChoices("Pacific/Auckland", () => [])).toEqual(["Pacific/Auckland", "UTC"]);
+    expect(timeZoneChoices("Nonsense/Zone", () => { throw new Error("no Intl list"); })).toEqual(["UTC"]);
+  });
+  it("the real list of this server has Asia/Kolkata (not only the old spelling Asia/Calcutta) and more than 300 names", () => {
+    const real = timeZoneChoices("UTC");
+    expect(real).toContain("Asia/Kolkata");
+    expect(real).not.toContain("Asia/Calcutta");
+    expect(real.length).toBeGreaterThan(300);
+  });
+  it("a stored old spelling shows under its current name; a name the table does not know is left alone", () => {
+    expect(currentZoneName("Asia/Calcutta")).toBe("Asia/Kolkata");
+    expect(currentZoneName("Europe/London")).toBe("Europe/London");
+    expect(timeZoneChoices("Asia/Calcutta", () => [])).toEqual(["Asia/Kolkata", "UTC"]);
+  });
+  it("refuses abbreviations that the runtime would accept but that can mean two places (IST, EST)", () => {
+    for (const abbr of ["IST", "EST", "PST8PDT", "CET"]) expect(checkTimeZone(abbr).ok, abbr).toBe(false);
+    expect(checkTimeZone("Etc/GMT+5").ok).toBe(true);
+    expect(checkTimeZone("America/Argentina/Buenos_Aires").ok).toBe(true);
+  });
+});
+
+describe("alerts", () => {
+  it("says which channel is on, and never a topic, an address or a token", () => {
+    const w = alertWords(["ntfy"], { discord: false, ntfy: true });
+    expect(w.on).toBe(true);
+    expect(w.headline).toBe("Alerts go out via ntfy.");
+    expect(alertWords(["discord", "ntfy"], { discord: true, ntfy: true }).headline).toBe("Alerts go out via Discord and ntfy.");
+  });
+  it("off says what that means and the one way to turn it on", () => {
+    const w = alertWords([], { discord: false, ntfy: false });
+    expect(w.on).toBe(false);
+    expect(w.headline).toContain("Nothing will tell you");
+    expect(w.lines.join(" ")).toContain("NTFY_TOPIC");
+    expect(w.lines.join(" ")).toContain("DISCORD_WEBHOOK_URL");
+  });
+  it("a setting that is there but refused is named, so a typo does not look like 'off for no reason'", () => {
+    const w = alertWords([], { discord: true, ntfy: true });
+    expect(w.lines.join(" ")).toContain("DISCORD_WEBHOOK_URL is set but Spectravo ignores it");
+    expect(w.lines.join(" ")).toContain("NTFY_TOPIC is set but Spectravo ignores it");
+  });
+});
+
+describe("connected accounts", () => {
+  it("with nothing connected: Bluesky can be connected, X and LinkedIn and Threads are honestly 'coming soon'", () => {
+    const rows = accountRows([], "UTC");
+    expect(rows.map((r) => [r.platform, r.kind])).toEqual([["bluesky", "none"], ["x", "soon"], ["linkedin", "soon"], ["threads", "soon"]]);
+    expect(rows[0].link).toEqual({ href: "/#connect", text: "Connect Bluesky" });
+    expect(rows[1].link).toBeNull();
+    expect(rows[1].line).toContain("cannot post to X yet");
+  });
+  it("a connected account shows its name, not anything that logs in", () => {
+    const rows = accountRows([active("bluesky", "me.test")], "UTC");
+    expect(rows[0]).toMatchObject({ kind: "ok", headline: "Connected as @me.test" });
+    expect(JSON.stringify(rows)).not.toMatch(/token|secret|password|enc\b/i);
+  });
+  it("a login that stopped is said plainly, with the way to fix it", () => {
+    const rows = accountRows([active("bluesky", "me.test", { status: "expired" })], "UTC");
+    expect(rows[0].kind).toBe("bad");
+    expect(rows[0].headline).toBe("Login stopped for @me.test");
+    expect(rows[0].line).toContain("Reconnect");
+    expect(rows[0].link?.text).toContain("Reconnect");
+  });
+  it("a login with an end date says when, in the person's zone (LinkedIn names have no @)", () => {
+    const rows = accountRows([active("linkedin", "Test Person", { hardExpiresAt: new Date("2027-02-15T20:00:00Z") })], "Asia/Kolkata");
+    const li = rows.find((r) => r.platform === "linkedin")!;
+    expect(li.headline).toBe("Connected as Test Person");
+    expect(li.line).toContain("Tue, 16 Feb 2027");
+    expect(li.link?.href).toBe("/connect/linkedin");
+  });
+  it("two Bluesky accounts are two rows; every platform is always on the list", () => {
+    const rows = accountRows([active("bluesky", "a.test"), active("bluesky", "b.test")], "UTC");
+    expect(rows.filter((r) => r.platform === "bluesky")).toHaveLength(2);
+    expect(new Set(rows.map((r) => r.platform))).toEqual(new Set(["bluesky", "x", "linkedin", "threads"]));
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+  });
+  it("the notices after a save or a refusal exist", () => {
+    expect(SETTINGS_NOTICES.tz_saved.good).toBe(true);
+    expect(SETTINGS_NOTICES.tz_bad.good).toBe(false);
+    expect(SETTINGS_NOTICES.tz_bad.text).toContain("Nothing was changed");
+  });
+});
+
+// ---- the page source: only the three things, and no secret column on the screen ------------------------------------------
+describe("the settings page", () => {
+  const page = readFileSync("src/app/settings/page.tsx", "utf8");
+  it("has only three settings blocks plus the download", () => {
+    expect([...page.matchAll(/data-testid="(settings-(?!notice)[a-z]+)"/g)].map((m) => m[1])).toEqual(["settings-timezone", "settings-alerts", "settings-accounts", "settings-export"]);
+    expect(page.match(/<form /g)).toHaveLength(1);
+  });
+  it("reads connections with named columns only (never a token column, never select *)", () => {
+    const sql = [...page.matchAll(/"(select [^"]*from connections[^"]*)"/g)].map((m) => m[1]);
+    expect(sql).toHaveLength(1);
+    expect(sql[0]).toBe("select platform, account_label, status, status_reason, hard_expires_at from connections where workspace_id = $1 order by platform, created_at");
+    expect(page).not.toMatch(/_enc\b|password_hash|select \*/);
+  });
+  it("never prints an environment value: the alert settings are only asked whether they are set", () => {
+    expect(page).toContain("Boolean(process.env.DISCORD_WEBHOOK_URL?.trim())");
+    expect(page).toContain("Boolean(process.env.NTFY_TOPIC?.trim())");
+    expect([...page.matchAll(/process\.env\.[A-Z_]+/g)].length).toBe(2);
+  });
+  it("downloads through the export route, as a file", () => {
+    expect(page).toContain('href="/api/export?format=json"');
+    expect(page).toContain('href="/api/export?format=csv"');
+    expect(page.match(/ download /g)).toHaveLength(2);
+  });
+  it("the one write goes through the server action, which checks the session", () => {
+    const action = readFileSync("src/app/settings-actions.ts", "utf8");
+    expect(action).toContain('"use server"');
+    expect(action).toContain("getCurrentUser()");
+    expect(action).toMatch(/if \(!user\) redirect\("\/"\)/);
+    expect(page).toContain("action={saveTimezoneAction}");
+  });
+});
+
+describe("the week page", () => {
+  const page = readFileSync("src/app/week/page.tsx", "utf8");
+  it("checks the session, reads only this workspace's week, and shows the four sections in order", () => {
+    expect(page).toMatch(/if \(!user\) redirect\("\/"\)/);
+    expect(page).toContain("loadWeek(user.workspaceId, range)");
+    expect(page).toContain("WEEK_SECTIONS.map");
+  });
+  it("opens the platform's page in a new tab without handing it our page (noopener noreferrer), and only from a checked link", () => {
+    expect(page).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(page).toContain("r.platformLink.href");
+  });
+  it("has no drag, no import, no analytics: nothing on the screen can change a post", () => {
+    expect(page).not.toMatch(/<form|action=|draggable|onDrop|import file|analytics/i);
+  });
+});

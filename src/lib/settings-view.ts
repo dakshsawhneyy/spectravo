@@ -1,0 +1,167 @@
+// What the settings screen says (M6, S-146). Pure: no database, no environment of its own (the caller passes what it read).
+//
+// Three things only: time zone, alert channel, connected accounts. Nothing here ever carries a secret: an account row has a platform, a
+// label, a status and a date; the alert words name a channel, never a topic, a URL or a token.
+import { platformName } from "@/lib/platform-name";
+import { CONNECTABLE_NOW } from "@/lib/platform-status";
+import { formatInZone, isValidTimeZone } from "@/lib/schedule-time";
+import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules";
+
+// ---- time zone ------------------------------------------------------------------------------------------------------
+
+// The browser's own list (Intl.supportedValuesOf) still names a few zones the way they were spelled years ago: it offers Asia/Calcutta and
+// no Asia/Kolkata, which is the first place anybody in India looks. These are the current names of the zones whose old spelling the list
+// uses. Both spellings are the same zone, so nothing is converted in the data: this only decides which name the person sees and picks.
+const CURRENT_NAME: Record<string, string> = {
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "America/Godthab": "America/Nuuk",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Louisville": "America/Kentucky/Louisville",
+};
+
+/** The name to show for a zone: its current spelling when the runtime knows it, else the name as given. */
+export function currentZoneName(zone: string): string {
+  const modern = CURRENT_NAME[zone];
+  return modern && isValidTimeZone(modern) ? modern : zone;
+}
+
+/** Every zone name the server knows, for the list on the settings page. `UTC` and the current value are always in it. */
+export function timeZoneChoices(current: string, supported: () => readonly string[] = () => Intl.supportedValuesOf("timeZone")): string[] {
+  let all: string[] = [];
+  try {
+    all = [...supported()];
+  } catch {
+    all = [];
+  }
+  const set = new Set<string>(all.map(currentZoneName));
+  set.add("UTC");
+  if (isValidTimeZone(current)) set.add(currentZoneName(current));
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+export type TimeZoneCheck = { ok: true; timeZone: string } | { ok: false; message: string };
+
+// "Area/Place" (Asia/Kolkata, America/Argentina/Buenos_Aires, Etc/GMT+5) or UTC. The runtime would also accept "IST" or "EST", which
+// are not a place and can mean two different zones (IST is India, Israel and Ireland): those are refused, never guessed.
+const ZONE_SHAPE = /^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/;
+
+/** The one rule for a saved time zone: a real IANA name. Anything else is refused, never guessed. */
+export function checkTimeZone(raw: unknown): TimeZoneCheck {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return { ok: false, message: "Pick a time zone." };
+  if (!ZONE_SHAPE.test(value) || !isValidTimeZone(value)) return { ok: false, message: "That is not a time zone name Spectravo knows. Pick one from the list, for example Asia/Kolkata or America/New_York." };
+  return { ok: true, timeZone: value };
+}
+
+// ---- alerts ---------------------------------------------------------------------------------------------------------
+
+export type AlertWords = { on: boolean; headline: string; lines: string[] };
+
+/**
+ * `channels` = what is configured AND accepted (configuredChannels). `set` = which settings exist at all in the environment, so a
+ * setting that is there but refused (a Discord address that is not https) is named instead of silently doing nothing.
+ */
+export function alertWords(channels: readonly ("discord" | "ntfy")[], set: { discord: boolean; ntfy: boolean }): AlertWords {
+  const names = channels.map((c) => (c === "discord" ? "Discord" : "ntfy"));
+  const lines: string[] = [];
+  if (set.discord && !channels.includes("discord")) lines.push("DISCORD_WEBHOOK_URL is set but Spectravo ignores it: it has to be an https address.");
+  if (set.ntfy && !channels.includes("ntfy")) lines.push("NTFY_TOPIC is set but Spectravo ignores it: use letters, digits, - and _ only (and an https NTFY_URL if you set one).");
+  if (channels.length > 0) {
+    return {
+      on: true,
+      headline: `Alerts go out via ${names.join(" and ")}.`,
+      lines: [...lines, "You are told when a post goes live or something goes wrong. The address and topic are secrets, so they are never shown here."],
+    };
+  }
+  return {
+    on: false,
+    headline: "Alerts are off. Nothing will tell you when a scheduled post goes out or fails.",
+    lines: [
+      ...lines,
+      "To turn them on, set NTFY_TOPIC (ntfy) or DISCORD_WEBHOOK_URL (Discord) in the .env file next to Spectravo, then restart it. The README has the steps. They live in that file, not here, because they are secrets.",
+    ],
+  };
+}
+
+// ---- connected accounts -----------------------------------------------------------------------------------------------
+
+export type ConnectionRow = { platform: string; accountLabel: string; status: string; statusReason: string | null; hardExpiresAt: Date | null };
+
+export type AccountRow = {
+  key: string;
+  platform: PlatformId;
+  name: string;
+  kind: "ok" | "bad" | "none" | "soon";
+  /** "Connected as @you.bsky.social" */
+  headline: string;
+  line: string | null;
+  link: { href: string; text: string } | null;
+};
+
+const shownHandle = (platform: PlatformId, label: string) => (platform === "linkedin" ? label : `@${label.replace(/^@/, "")}`);
+
+/** One row per connected account, then one row for every platform with none (so the list always says where each platform stands). */
+export function accountRows(connections: readonly ConnectionRow[], timeZone: string): AccountRow[] {
+  const rows: AccountRow[] = [];
+  for (const p of PLATFORM_IDS) {
+    const mine = connections.filter((c) => c.platform === p);
+    const name = platformName(p);
+    for (const [i, c] of mine.entries()) {
+      const manage = p === "bluesky" ? { href: "/#connect", text: c.status === "active" ? "Manage on the Posts page" : "Reconnect on the Posts page" } : { href: `/connect/${p}`, text: c.status === "active" ? "Manage" : `Reconnect ${name}` };
+      if (c.status === "active") {
+        rows.push({
+          key: `${p}-${i}`,
+          platform: p,
+          name,
+          kind: "ok",
+          headline: `Connected as ${shownHandle(p, c.accountLabel)}`,
+          line: c.hardExpiresAt ? `This login ends on ${formatInZone(c.hardExpiresAt, timeZone)}. Spectravo warns you before then.` : null,
+          link: manage,
+        });
+      } else {
+        rows.push({
+          key: `${p}-${i}`,
+          platform: p,
+          name,
+          kind: "bad",
+          headline: `Login stopped for ${shownHandle(p, c.accountLabel)}`,
+          line: `The saved ${name} login no longer works, so nothing is sent there. Reconnect it to send again.`,
+          link: manage,
+        });
+      }
+    }
+    if (mine.length === 0) {
+      if (CONNECTABLE_NOW[p]) {
+        rows.push({
+          key: `${p}-none`,
+          platform: p,
+          name,
+          kind: "none",
+          headline: "Not connected",
+          line: `Nothing is sent to ${name} until you connect it. You can still write for it and copy the text.`,
+          link: p === "bluesky" ? { href: "/#connect", text: `Connect ${name}` } : { href: `/connect/${p}`, text: `Connect ${name}` },
+        });
+      } else {
+        rows.push({ key: `${p}-soon`, platform: p, name, kind: "soon", headline: "Coming soon", line: `Spectravo cannot post to ${name} yet. You can still write for it and copy the text.`, link: null });
+      }
+    }
+  }
+  return rows;
+}
+
+/** The words after a save or a refusal on the settings page. */
+export const SETTINGS_NOTICES: Record<string, { good: boolean; text: string }> = {
+  tz_saved: { good: true, text: "Time zone saved. The Week screen and the composer now use it. Posts you already scheduled keep the time zone they were scheduled in." },
+  tz_bad: { good: false, text: "That is not a time zone name Spectravo knows. Pick one from the list, for example Asia/Kolkata or America/New_York. Nothing was changed." },
+};
