@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, visibleSections, weekHref, weekRange,
+  FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, countPosts, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, visibleSections, weekHref, weekRange,
   type WeekRowInput,
 } from "@/lib/week-view";
 
@@ -235,5 +235,63 @@ describe("the words", () => {
   it("a person with no posts is told the three steps", () => {
     expect(FIRST_STEPS).toHaveLength(3);
     expect(FIRST_STEPS.join(" ")).toContain("Schedule");
+  });
+});
+
+// The three things a first-time reader gets wrong (S-150 review, W1-W4), pinned.
+describe("first-time misreadings", () => {
+  it("W1: a retrying row writes the time beside it and in its sentence in ONE zone, even when the post was scheduled in another", () => {
+    const at = new Date("2026-12-17T09:00:00Z");
+    const r = toWeekRow(
+      row({ variantId: "v1", retryAt: at, at, scheduledTimezone: "America/New_York", attemptStatus: "failed", attemptError: "Bluesky was busy.", attemptCount: 1 }),
+      { ...OPTS, timeZone: "UTC" },
+    );
+    expect(r.state).toBe("retrying");
+    expect(r.when).toBe("Next try Thu, 17 Dec 2026, 09:00");
+    expect(r.detail).toContain("try again at Thu, 17 Dec 2026, 09:00");
+    expect(r.detail).not.toContain("04:00"); // the old text showed New York's clock here
+    expect(r.zone).toBe("UTC");
+  });
+  it("W1: every row carries the zone its times are in", () => {
+    expect(toWeekRow(row({ variantId: "v1" }), OPTS).zone).toBe("Asia/Kolkata");
+    expect(toWeekRow(row({ variantId: "v1" }), { ...OPTS, timeZone: "America/New_York" }).zone).toBe("America/New_York");
+  });
+  it("W2: 'Not sure yet' does not promise that the screen updates itself, and still says not to post again", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "publishing", attemptStatus: "unknown" }), OPTS);
+    expect(r.label).toBe("Not sure yet");
+    expect(r.detail).not.toMatch(/updates by itself/i);
+    expect(r.detail).toContain("does not refresh by itself");
+    expect(r.detail).toContain("reload");
+    expect(r.detail).toContain("Please don't post it again until it says Live or Failed");
+    expect(r.detail).toContain("Bluesky");
+    expect(r.when).toBe("Sending now");
+    expect(r.zone).toBeNull(); // no clock time on this line, so no zone beside it
+  });
+  it("W3: the top line counts posts, not platform lines", () => {
+    const rows = [{ postId: "a" }, { postId: "a" }, { postId: "b" }];
+    expect(countPosts(rows)).toBe(2);
+    expect(countPosts([])).toBe(0);
+    const sections = buildWeek(
+      [
+        row({ variantId: "v1", postId: "a", status: "failed", platform: "bluesky", attemptStatus: "failed", attemptError: "no", attemptCount: 1, at: new Date("2026-12-15T09:00:00Z") }),
+        row({ variantId: "v2", postId: "a", status: "failed", platform: "linkedin", attemptStatus: "failed", attemptError: "no", attemptCount: 1, at: new Date("2026-12-15T09:00:00Z") }),
+      ],
+      OPTS,
+    );
+    expect(sections.failed).toHaveLength(2);
+    expect(needsYouLine(countPosts(sections.failed), 0)).toBe("1 post failed. Nothing was posted for it.");
+  });
+  it("W4: a queued post past its time says 'Was due', not 'Goes out'", () => {
+    const late = toWeekRow(row({ variantId: "v1", at: new Date("2026-12-17T07:00:00Z"), scheduledAt: new Date("2026-12-17T07:00:00Z") }), OPTS);
+    expect(late.state).toBe("queued");
+    expect(late.when).toBe("Was due Thu, 17 Dec 2026, 12:30");
+    const soon = toWeekRow(row({ variantId: "v2", at: new Date("2026-12-17T08:00:30Z"), scheduledAt: new Date("2026-12-17T08:00:30Z") }), OPTS);
+    expect(soon.when.startsWith("Goes out")).toBe(true);
+  });
+  it("a missed post says it will not be posted late, and Missed is a section of its own", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "missed", at: new Date("2026-12-15T09:00:00Z") }), OPTS);
+    expect(r.detail).toContain("not posted late");
+    expect(sectionOf("missed")).toBe("missed");
+    expect(sectionWords("missed", "current", 15).what).toContain("NOT posted late");
   });
 });

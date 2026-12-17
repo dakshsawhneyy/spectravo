@@ -144,6 +144,8 @@ export type WeekRow = {
   label: string;
   /** "Goes out Mon, 14 Dec 2026, 09:00" */
   when: string;
+  /** The time zone `when` (and every time in `detail`) is written in, shown next to it so a time is never read in the wrong clock. null when `when` has no clock time ("Sending now"). */
+  zone: string | null;
   /** The first words of the post. */
   text: string;
   /** A second line for the states that need one (why it failed, what "missed" means). */
@@ -190,7 +192,9 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     externalUrl: input.externalUrl,
     attempt: input.attemptStatus ? { status: input.attemptStatus, errorMessage: input.attemptError } : null,
     scheduledAt: input.scheduledAt,
-    scheduledTimezone: input.scheduledTimezone,
+    // Every time on this screen is written in the zone named at the top (and beside each time), not in the zone the post was
+    // scheduled in: otherwise one retry showed two different clock times for the same instant (S-150 W1).
+    scheduledTimezone: opts.timeZone,
     retryAt: input.retryAt,
     attemptCount: input.attemptCount,
     maxAttempts: opts.maxAttempts,
@@ -203,18 +207,28 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
   let detail: string | null = null;
   switch (shown.state) {
     case "scheduled":
-    case "queued":
       when = `Goes out ${at}`;
-      if (shown.state === "queued") detail = shown.detail;
+      break;
+    case "queued":
+      // Past its time the future tense is wrong: it will go out only inside the grace window, otherwise it becomes Missed (S-150 W4).
+      when = `${input.at.getTime() <= opts.now.getTime() ? "Was due" : "Goes out"} ${at}`;
+      detail = shown.detail;
       break;
     case "retrying":
       when = `Next try ${at}`;
       detail = shown.detail;
       break;
     case "publishing":
-    case "unknown":
       when = "Sending now";
       detail = shown.detail;
+      break;
+    case "unknown":
+      // The shared sentence says "This page updates by itself", which is true on the post page but NOT here: /week has no refresh.
+      // Someone waiting on this line would wait forever and might post it again (S-150 W2).
+      when = "Sending now";
+      detail =
+        `We're not sure yet whether this went out. ${name} didn't give us a clear answer, so Spectravo is checking. ` +
+        "This screen does not refresh by itself: reload it or open the post to see the answer. Please don't post it again until it says Live or Failed.";
       break;
     case "live":
       when = `Went out ${at}`;
@@ -243,6 +257,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     state: shown.state,
     label: shown.label,
     when,
+    zone: shown.state === "publishing" || shown.state === "unknown" ? null : opts.timeZone,
     text: excerpt(input.body),
     detail,
     openHref: `/posts/${input.postId}`,
@@ -284,7 +299,7 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
     case "live":
       return {
         title: "Live",
-        what: "Posts that went out. Each one has a link to the real post on the platform.",
+        what: "Posts that went out. Each one links to the real post on the platform when the platform gave us its address; if there is no link, open the post.",
         empty:
           tense === "future"
             ? "This week has not happened yet."
@@ -314,6 +329,11 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** How many POSTS (not platform lines) are in some rows: one post that failed on two platforms is one post (S-150 W3). */
+export function countPosts(rows: readonly { postId: string }[]): number {
+  return new Set(rows.map((r) => r.postId)).size;
+}
 
 /** The line at the top when something needs the person: "1 post failed and 2 posts were missed". null when nothing does. */
 export function needsYouLine(failed: number, missed: number, paused = 0): string | null {

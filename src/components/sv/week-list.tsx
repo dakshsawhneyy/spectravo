@@ -41,7 +41,7 @@ export function WeekRowView({ row: r }: { row: WeekRow }) {
             {r.platformName}
           </span>
           <span className="tchip" data-state={r.state}>{r.label}</span>
-          <span className="wk-when">{r.when}</span>
+          <span className="wk-when">{r.when}{r.zone ? <> <span className="wk-zone" data-testid="week-zone">{r.zone}</span></> : null}</span>
         </div>
         <p className="wk-text">{r.text}</p>
         {r.detail ? <p className="wk-detail">{r.detail}</p> : null}

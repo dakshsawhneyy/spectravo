@@ -35,6 +35,7 @@ describe("the week rows, rendered", () => {
     expect(out).toContain("Bluesky");
     expect(out).toContain(">Scheduled</span>");
     expect(out).toContain("Goes out Fri, 18 Dec 2026, 14:30"); // 09:00 UTC is 14:30 in India
+    expect(out).toMatch(/data-testid="week-zone">Asia\/Kolkata<\/span>/); // the zone sits beside the time, so it is never read in another clock
     expect(out).toContain("Shipped the week view");
   });
   it("every row links to our post page", () => {

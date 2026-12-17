@@ -73,7 +73,7 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
   let later = 0;
   if (range.isCurrent) {
     const l = await pool.query(
-      `select count(*)::int as n from post_variants
+      `select count(distinct post_id)::int as n from post_variants
         where workspace_id = $1 and status = 'scheduled' and coalesce(retry_at, scheduled_at) >= $2::timestamptz`,
       [workspaceId, range.end],
     );
