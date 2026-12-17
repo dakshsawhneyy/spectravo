@@ -1,9 +1,9 @@
 # Spectravo
 
-**Free. Light. Honest.** The idea: write once, post everywhere. v0.1 posts to Bluesky today; X and LinkedIn are in progress; Threads, Instagram and YouTube are not in v0.1. Run it yourself with one command.
+**Free. Light. Honest.** The idea: write once, post everywhere. Posting to Bluesky works today; X and LinkedIn are in progress; Threads, Instagram and YouTube are not in the first release (v0.1), which isn't out yet. Run it yourself with one command.
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
-> worker with retries and alerts. The composer (one idea, a version per platform) is coming; X and LinkedIn are in progress.
+> worker with retries and alerts. The composer (one text, a version per platform) is on the main branch; X and LinkedIn are in progress.
 > The login is basic (no rate limiting yet), so keep it on your own machine.
 
 ## Run it

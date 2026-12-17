@@ -8,7 +8,7 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
   {
     q: "Can I use it today?",
     v: "partly",
-    a: "If you're comfortable with Docker and only need Bluesky, yes, and you'd be one of the first. For everyone else, not yet: X and LinkedIn are in progress, the write-once composer is coming, and Threads, Instagram and YouTube are not part of v0.1. This page will say so until that changes.",
+    a: "If you're comfortable with Docker and only need Bluesky, yes, and you'd be one of the first. For everyone else, not yet: X and LinkedIn are in progress, and Threads, Instagram and YouTube are not part of v0.1, the first release, which isn't out yet. This page will say so until that changes.",
   },
   {
     q: "Is it free?",
@@ -38,7 +38,7 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
   {
     q: "Will there be a paid version?",
     v: "undecided",
-    a: "Maybe, later: a hosted version for people who don't want to run a server. It isn't built or launched, and v0.1 is self-hosted only; the form further down the page is how you tell us if you'd want one. What exactly is free and what is paid isn't decided yet. What is decided: running it yourself stays free, and any paid plan will have one flat price, one-click cancel, a public refund policy and full export. Nothing will be sold before real people use the free version.",
+    a: "Maybe, later: a hosted version for people who don't want to run a server. It isn't built or launched, and the first release (v0.1) is self-hosted only; the form further down the page is how you tell us if you'd want one. What exactly is free and what is paid isn't decided yet. What is decided: running it yourself stays free, and any paid plan will have one flat price, one-click cancel, a public refund policy and full export. Nothing will be sold before real people use the free version.",
   },
   {
     q: "What's the licence?",

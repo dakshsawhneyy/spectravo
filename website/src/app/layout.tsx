@@ -13,14 +13,14 @@ const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-disp
 const OG_IMAGE = new URL("og.png", SITE_URL).toString();
 // What link previews say (Open Graph + X card). The card must not promise more than the product does today (S-038 M1):
 // keep it in step with the pill on the page and the text in public/og.png.
-const SOCIAL_DESCRIPTION = "Pre-launch. Open-source scheduler you run yourself. v0.1 posts to Bluesky; X and LinkedIn are in progress. Built in public.";
+const SOCIAL_DESCRIPTION = "Pre-launch. Open-source scheduler you run yourself. Bluesky works today; X and LinkedIn are in progress. Built in public.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   alternates: { canonical: SITE_URL },
   title: "Spectravo: an open-source social scheduler you run yourself",
   description:
-    "Pre-launch, built in public. An open-source social scheduler you run yourself: schedule a post and get told when it's live or why it isn't. v0.1 posts to Bluesky; X and LinkedIn are in progress.",
+    "Pre-launch, built in public. An open-source social scheduler you run yourself: schedule a post and get told when it's live or why it isn't. Bluesky works today; X and LinkedIn are in progress.",
   openGraph: {
     title: "Spectravo: an open-source social scheduler you run yourself",
     description: SOCIAL_DESCRIPTION,

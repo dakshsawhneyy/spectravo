@@ -10,10 +10,10 @@ export function Status() {
     <section id="status" className="scroll-mt-20 py-20 sm:py-24" aria-labelledby="status-title">
       <div className="wrap">
         <h2 id="status-title" className="h2 max-w-[20ch]">
-          What works in v0.1, today.
+          What works today, on the way to v0.1.
         </h2>
         <p className="lead mt-4 max-w-[38rem]">
-          v0.1 is the version you run yourself. It is early, so here is exactly where each platform and feature stands. This list changes when the software does.
+          v0.1 is the first version you run yourself, and it isn&apos;t released yet. It is early, so here is exactly where each platform and feature stands in the code today. This list changes when the software does.
         </p>
 
         <ul className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Platforms">

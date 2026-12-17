@@ -174,7 +174,7 @@ export function HeroStory({ states, faces = {}, shots = [] }: { states: DemoStat
         <div className="story-pin">
           <div className="story-intro wrap">
             <p className="text-[13.5px] font-medium text-muted">
-              <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · v0.1 posts to Bluesky today
+              <span className="text-accent-text">●</span> Open source · built in public since {BUILD_START} · posts to Bluesky today
             </p>
             <h1 className="mt-7 text-[clamp(2.6rem,6.4vw,5.2rem)] font-[640] leading-[1.04] tracking-[-0.026em]">
               Write it once.
