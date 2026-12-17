@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+import {
+  FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, weekHref, weekRange,
+  type WeekRowInput,
+} from "@/lib/week-view";
+
+// M6 (S-146): the words and the grouping of the week screen. No database.
+const THU_17_DEC = new Date("2026-12-17T08:00:00Z"); // a Thursday
+const OPTS = { timeZone: "Asia/Kolkata", now: THU_17_DEC, graceMinutes: 15, maxAttempts: 4 };
+
+function row(over: Partial<WeekRowInput> & { variantId: string }): WeekRowInput {
+  return {
+    postId: "p1", platform: "bluesky", status: "scheduled", body: "Shipped the week view", at: new Date("2026-12-18T09:00:00Z"), externalUrl: null,
+    scheduledAt: new Date("2026-12-18T09:00:00Z"), scheduledTimezone: "Asia/Kolkata", retryAt: null, attemptStatus: null, attemptError: null, attemptCount: 0, ...over,
+  };
+}
+
+describe("which week", () => {
+  it("a Thursday belongs to the week that starts on the Monday before it", () => {
+    const r = weekRange({ now: THU_17_DEC, timeZone: "UTC" });
+    expect(r.monday).toBe("2026-12-14");
+    expect(r.label).toBe("14 - 20 Dec 2026");
+    expect(r.isCurrent).toBe(true);
+    expect(r.start.toISOString()).toBe("2026-12-14T00:00:00.000Z");
+    expect(r.end.toISOString()).toBe("2026-12-21T00:00:00.000Z");
+    expect(r.prev).toBe("2026-12-07");
+    expect(r.next).toBe("2026-12-21");
+  });
+  it("a Sunday still belongs to the week before it, and a Monday starts a new one", () => {
+    expect(weekRange({ now: new Date("2026-12-20T23:59:00Z"), timeZone: "UTC" }).monday).toBe("2026-12-14");
+    expect(weekRange({ now: new Date("2026-12-21T00:00:00Z"), timeZone: "UTC" }).monday).toBe("2026-12-21");
+  });
+  it("the week is the one on the person's own clock, not on UTC's", () => {
+    // Sunday 20 Dec, 20:00 UTC is already Monday 21 Dec, 01:30 in India
+    const now = new Date("2026-12-20T20:00:00Z");
+    expect(weekRange({ now, timeZone: "UTC" }).monday).toBe("2026-12-14");
+    const india = weekRange({ now, timeZone: "Asia/Kolkata" });
+    expect(india.monday).toBe("2026-12-21");
+    expect(india.start.toISOString()).toBe("2026-12-20T18:30:00.000Z"); // Monday 00:00 in India
+  });
+  it("a week with a clock change is an hour longer or shorter, not a broken week (New York, 1 Nov 2026)", () => {
+    const r = weekRange({ now: new Date("2026-10-28T12:00:00Z"), timeZone: "America/New_York" });
+    expect(r.monday).toBe("2026-10-26");
+    expect((r.end.getTime() - r.start.getTime()) / 3_600_000).toBe(169);
+  });
+  it("any date in a week names it; a wrong or silly one falls back to this week", () => {
+    expect(weekRange({ now: THU_17_DEC, timeZone: "UTC", param: "2026-12-09" }).monday).toBe("2026-12-07");
+    for (const bad of ["", "tomorrow", "2026-13-40", "2026-02-30", "1999-01-01", "2200-01-01", "2026-12-9", "<script>"]) {
+      expect(weekRange({ now: THU_17_DEC, timeZone: "UTC", param: bad }).monday).toBe("2026-12-14");
+    }
+  });
+  it("says whether the week is past, current or future", () => {
+    expect(weekRange({ now: THU_17_DEC, timeZone: "UTC", param: "2026-12-07" }).tense).toBe("past");
+    expect(weekRange({ now: THU_17_DEC, timeZone: "UTC", param: "2026-12-21" }).tense).toBe("future");
+    expect(weekRange({ now: THU_17_DEC, timeZone: "UTC", param: "2026-12-16" }).tense).toBe("current");
+  });
+  it("labels weeks that cross a month or a year", () => {
+    expect(weekRange({ now: new Date("2026-12-30T12:00:00Z"), timeZone: "UTC" }).label).toBe("28 Dec 2026 - 3 Jan 2027");
+    expect(weekRange({ now: new Date("2026-12-02T12:00:00Z"), timeZone: "UTC" }).label).toBe("30 Nov - 6 Dec 2026");
+  });
+  it("calendar arithmetic does not care about clock changes", () => {
+    expect(addDays("2026-03-08", 1)).toBe("2026-03-09");
+    expect(addDays("2026-12-28", 7)).toBe("2027-01-04");
+    expect(mondayOf("2026-12-20")).toBe("2026-12-14");
+    expect(mondayOf("nope")).toBeNull();
+  });
+  it("the current week is plain /week; any other carries its Monday", () => {
+    expect(weekHref("2026-12-14", "2026-12-14")).toBe("/week");
+    expect(weekHref("2026-12-21", "2026-12-14")).toBe("/week?week=2026-12-21");
+  });
+});
+
+describe("one row", () => {
+  it("a scheduled post says when it goes out, in the person's zone, and links to our post page", () => {
+    const r = toWeekRow(row({ variantId: "v1" }), OPTS);
+    expect(r.state).toBe("scheduled");
+    expect(r.label).toBe("Scheduled");
+    expect(r.when).toBe("Goes out Fri, 18 Dec 2026, 14:30");
+    expect(r.openHref).toBe("/posts/p1");
+    expect(r.platformName).toBe("Bluesky");
+    expect(r.detail).toBeNull();
+    expect(r.platformLink).toBeNull();
+  });
+  it("a live post links to the platform's own page, but only an https address ever becomes a link", () => {
+    const live = toWeekRow(row({ variantId: "v1", status: "published", externalUrl: "https://bsky.app/profile/x/post/abc", at: new Date("2026-12-15T09:00:00Z") }), OPTS);
+    expect(live.state).toBe("live");
+    expect(live.when).toBe("Went out Tue, 15 Dec 2026, 14:30");
+    expect(live.platformLink).toEqual({ href: "https://bsky.app/profile/x/post/abc", text: "See it on Bluesky" });
+    for (const bad of ["javascript:alert(1)", "http://insecure.example/x", "data:text/html,hi", "//evil.example", "not a url", ""]) {
+      expect(toWeekRow(row({ variantId: "v2", status: "published", externalUrl: bad }), OPTS).platformLink).toBeNull();
+    }
+    expect(safeHttpsLink("https://bsky.app/x")).toBe("https://bsky.app/x");
+    expect(safeHttpsLink(null)).toBeNull();
+  });
+  it("a failed post gives the plain reason and says nothing was posted", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "failed", attemptStatus: "failed", attemptError: "Bluesky said the login is no longer valid. Nothing was posted.", attemptCount: 1, at: new Date("2026-12-15T09:00:00Z") }), OPTS);
+    expect(r.state).toBe("failed");
+    expect(r.when).toBe("Was due Tue, 15 Dec 2026, 14:30");
+    expect(r.detail).toContain("Bluesky said the login is no longer valid");
+  });
+  it("a missed post says it was NOT posted late, with the real grace window", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "missed", at: new Date("2026-12-15T09:00:00Z") }), { ...OPTS, graceMinutes: 30 });
+    expect(r.state).toBe("missed");
+    expect(r.label).toBe("Missed");
+    expect(r.detail).toContain("30 minutes");
+    expect(r.detail).toContain("not posted late");
+    expect(r.detail).toContain("Nothing was posted");
+  });
+  it("an overdue scheduled post is Queued and asks if the worker is running; a retrying one says when it tries again", () => {
+    const overdue = toWeekRow(row({ variantId: "v1", at: new Date("2026-12-17T07:00:00Z"), scheduledAt: new Date("2026-12-17T07:00:00Z") }), OPTS);
+    expect(overdue.state).toBe("queued");
+    expect(overdue.detail).toContain("worker");
+    const retry = toWeekRow(row({ variantId: "v2", retryAt: new Date("2026-12-17T09:00:00Z"), at: new Date("2026-12-17T09:00:00Z"), attemptStatus: "failed", attemptError: "Bluesky was busy.", attemptCount: 1 }), OPTS);
+    expect(retry.state).toBe("retrying");
+    expect(retry.when.startsWith("Next try ")).toBe(true);
+  });
+  it("a post whose answer was lost is 'Not sure yet', and a platform that is not known does not break the row", () => {
+    const unsure = toWeekRow(row({ variantId: "v1", status: "publishing", attemptStatus: "unknown" }), OPTS);
+    expect(unsure.state).toBe("unknown");
+    expect(unsure.label).toBe("Not sure yet");
+    const nameless = toWeekRow(row({ variantId: "v2", platform: null }), OPTS);
+    expect(nameless.platformName).toBe("A platform");
+    expect(nameless.platform).toBeNull();
+  });
+  it("the text is the first words of the post, on one line, with an ellipsis when long; an empty one is named", () => {
+    expect(excerpt("hello\n\n  world   again")).toBe("hello world again");
+    expect(excerpt("x".repeat(300)).length).toBe(140);
+    expect(excerpt("x".repeat(300)).endsWith("\u2026")).toBe(true);
+    expect(excerpt("   ")).toBe("Untitled draft");
+  });
+  it("hostile text stays text (the page escapes it; the row only carries a string)", () => {
+    expect(toWeekRow(row({ variantId: "v1", body: "<img src=x onerror=alert(1)>" }), OPTS).text).toBe("<img src=x onerror=alert(1)>");
+  });
+});
+
+describe("grouping and order", () => {
+  const rows = [
+    row({ variantId: "a", at: new Date("2026-12-19T09:00:00Z") }),
+    row({ variantId: "b", at: new Date("2026-12-18T09:00:00Z") }),
+    row({ variantId: "c", status: "published", at: new Date("2026-12-14T09:00:00Z"), externalUrl: "https://bsky.app/x/1" }),
+    row({ variantId: "d", status: "published", at: new Date("2026-12-16T09:00:00Z"), externalUrl: "https://bsky.app/x/2" }),
+    row({ variantId: "e", status: "failed", at: new Date("2026-12-15T09:00:00Z") }),
+    row({ variantId: "f", status: "missed", at: new Date("2026-12-15T10:00:00Z") }),
+    row({ variantId: "g", status: "draft" }),
+    row({ variantId: "h", status: "cancelled" }),
+    row({ variantId: "i", status: "publishing", attemptStatus: "started", at: new Date("2026-12-17T08:00:00Z") }),
+  ];
+  const w = buildWeek(rows, OPTS);
+  it("puts each state in its section; drafts and cancelled posts are not on this screen", () => {
+    expect(w.coming.map((r) => r.key)).toEqual(["i", "b", "a"]);
+    expect(w.live.map((r) => r.key)).toEqual(["d", "c"]);
+    expect(w.failed.map((r) => r.key)).toEqual(["e"]);
+    expect(w.missed.map((r) => r.key)).toEqual(["f"]);
+    expect(sectionOf("draft")).toBeNull();
+    expect(sectionOf("cancelled")).toBeNull();
+    expect(sectionOf("paused")).toBeNull();
+  });
+  it("coming up is soonest first; the others newest first", () => {
+    expect(w.coming[0].at.getTime()).toBeLessThan(w.coming[2].at.getTime());
+    expect(w.live[0].at.getTime()).toBeGreaterThan(w.live[1].at.getTime());
+  });
+  it("always has the four sections, in the order of the questions", () => {
+    expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed"]);
+    expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed"]);
+  });
+});
+
+describe("the words", () => {
+  it("every section says what it is and, when empty, what would fill it; plain words, no jargon", () => {
+    for (const s of WEEK_SECTIONS) {
+      for (const tense of ["past", "current", "future"] as const) {
+        const w = sectionWords(s, tense, 15);
+        expect(w.title.length).toBeGreaterThan(2);
+        expect(w.what.length).toBeGreaterThan(20);
+        expect(w.empty.length).toBeGreaterThan(20);
+        expect(`${w.what} ${w.empty}`).not.toMatch(/queue|worker|idempot|pg-boss|cron|webhook|payload|\bnull\b|undefined/i);
+      }
+    }
+  });
+  it("the empty 'Coming up' of this week teaches the one next step", () => {
+    expect(sectionWords("coming", "current", 15).empty).toContain("Write a post");
+    expect(sectionWords("coming", "current", 15).empty).toContain("Schedule");
+  });
+  it("the empty 'Live' of this week says what moves a post there; the empty 'Missed' names the real window", () => {
+    expect(sectionWords("live", "current", 15).empty).toContain("moves here");
+    expect(sectionWords("missed", "current", 45).empty).toContain("45 minutes");
+  });
+  it("a failure or a miss is never hidden behind a success: the top line counts them and says nothing was posted", () => {
+    expect(needsYouLine(0, 0)).toBeNull();
+    expect(needsYouLine(1, 0)).toBe("1 post failed. Nothing was posted for it.");
+    expect(needsYouLine(2, 1)).toBe("2 posts failed and 1 post was missed. Nothing was posted for them.");
+    expect(needsYouLine(0, 3)).toBe("3 posts were missed. Nothing was posted for them.");
+  });
+  it("counts what is scheduled after this week", () => {
+    expect(laterLine(0)).toBeNull();
+    expect(laterLine(1)).toBe("1 more post is scheduled after this week.");
+    expect(laterLine(4)).toBe("4 more posts are scheduled after this week.");
+  });
+  it("a person with no posts is told the three steps", () => {
+    expect(FIRST_STEPS).toHaveLength(3);
+    expect(FIRST_STEPS.join(" ")).toContain("Schedule");
+  });
+});

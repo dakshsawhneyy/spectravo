@@ -1,0 +1,319 @@
+// What the week screen (/week) says, in plain words (M6, S-146; work/builder/m6-design.md). Pure: no database, no clock of its own.
+//
+// One ROW = one platform of one post (not one post): the question this screen answers is "where did it go?".
+// Four sections, always the same four, in the order a person asks the questions:
+//   Coming up (waiting for its time) · Live (went out) · Failed (we tried, it did not work) · Missed (its time came and Spectravo was not running).
+// The state words (Scheduled, Live, Failed, Missed ...) come from describeVariant (src/lib/status.ts), the one place that names a state, so a
+// state is called the same on this screen, on the Posts list and on the post page.
+import { platformName } from "@/lib/platform-name";
+import { formatInZone, resolveLocalTime } from "@/lib/schedule-time";
+import { describeVariant, type ShownState } from "@/lib/status";
+import { isPlatformId, type PlatformId } from "@/platforms/rules";
+
+const DAY_MS = 24 * 60 * 60_000;
+
+// ---- which week -------------------------------------------------------------------------------------------------------
+
+export type WeekRange = {
+  /** The Monday this week starts on, "YYYY-MM-DD" (a calendar date in the user's time zone). */
+  monday: string;
+  prev: string;
+  next: string;
+  /** The first instant of Monday and the first instant of the next Monday, in the user's time zone. */
+  start: Date;
+  end: Date;
+  isCurrent: boolean;
+  tense: "past" | "current" | "future";
+  /** "14 - 20 Dec 2026" */
+  label: string;
+  timeZone: string;
+};
+
+const YMD = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function ymdToUtcMs(ymd: string): number | null {
+  const m = YMD.exec(ymd);
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 2000 || y > 2100) return null;
+  const ms = Date.UTC(y, mo - 1, d);
+  const back = new Date(ms);
+  return back.getUTCFullYear() === y && back.getUTCMonth() === mo - 1 && back.getUTCDate() === d ? ms : null;
+}
+
+const utcMsToYmd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The Monday on or before a calendar date. Calendar arithmetic only (no time zone is involved, so no DST surprise). */
+export function mondayOf(ymd: string): string | null {
+  const ms = ymdToUtcMs(ymd);
+  if (ms === null) return null;
+  const dow = new Date(ms).getUTCDay(); // 0 = Sunday
+  return utcMsToYmd(ms - ((dow + 6) % 7) * DAY_MS);
+}
+
+export function addDays(ymd: string, days: number): string {
+  const ms = ymdToUtcMs(ymd);
+  if (ms === null) throw new Error("addDays: not a date");
+  return utcMsToYmd(ms + days * DAY_MS);
+}
+
+const dayFmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts });
+
+function weekLabel(monday: string): string {
+  const a = new Date(ymdToUtcMs(monday)!);
+  const b = new Date(ymdToUtcMs(addDays(monday, 6))!);
+  const sameMonth = a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear();
+  if (sameMonth) return `${a.getUTCDate()} - ${dayFmt({ day: "numeric", month: "short", year: "numeric" }).format(b)}`;
+  const left = dayFmt(a.getUTCFullYear() === b.getUTCFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }).format(a);
+  return `${left} - ${dayFmt({ day: "numeric", month: "short", year: "numeric" }).format(b)}`;
+}
+
+/** The first instant of a calendar day in a zone. A midnight that does not exist (a clock change at 00:00) moves forward, like every other time here. */
+function startOfDay(ymd: string, timeZone: string): Date {
+  const r = resolveLocalTime(`${ymd}T00:00`, timeZone);
+  if (!r.ok) throw new Error(r.message);
+  return r.utc;
+}
+
+/**
+ * The week to show: `param` is any date inside it ("2026-12-14"); a missing or wrong one means the week that contains `now`.
+ * Weeks start on Monday, in the user's own time zone.
+ */
+export function weekRange(input: { now: Date; timeZone: string; param?: string | null }): WeekRange {
+  const { now, timeZone } = input;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now); // "2026-12-17"
+  const currentMonday = mondayOf(today) ?? mondayOf(now.toISOString().slice(0, 10))!;
+  const asked = input.param ? mondayOf(input.param.trim()) : null;
+  const monday = asked ?? currentMonday;
+  const start = startOfDay(monday, timeZone);
+  const end = startOfDay(addDays(monday, 7), timeZone);
+  const tense = monday === currentMonday ? "current" : monday < currentMonday ? "past" : "future";
+  return {
+    monday,
+    prev: addDays(monday, -7),
+    next: addDays(monday, 7),
+    start,
+    end,
+    isCurrent: tense === "current",
+    tense,
+    label: weekLabel(monday),
+    timeZone,
+  };
+}
+
+/** The address of a week: the current one is plain /week, any other carries its Monday. */
+export function weekHref(monday: string, currentMonday: string): string {
+  return monday === currentMonday ? "/week" : `/week?week=${monday}`;
+}
+
+// ---- the rows ---------------------------------------------------------------------------------------------------------
+
+export type WeekSection = "coming" | "live" | "failed" | "missed";
+export const WEEK_SECTIONS: readonly WeekSection[] = ["coming", "live", "failed", "missed"];
+
+/** What the database gives for one variant. `at` is the moment this row belongs to (see week-load.ts). */
+export type WeekRowInput = {
+  variantId: string;
+  postId: string;
+  platform: PlatformId | null;
+  status: string;
+  body: string;
+  at: Date;
+  externalUrl: string | null;
+  scheduledAt: Date | null;
+  scheduledTimezone: string | null;
+  retryAt: Date | null;
+  attemptStatus: string | null;
+  attemptError: string | null;
+  attemptCount: number;
+};
+
+export type WeekRow = {
+  key: string;
+  postId: string;
+  platform: PlatformId | null;
+  platformName: string;
+  state: ShownState;
+  /** The chip: "Scheduled", "Live", "Failed" ... */
+  label: string;
+  /** "Goes out Mon, 14 Dec 2026, 09:00" */
+  when: string;
+  /** The first words of the post. */
+  text: string;
+  /** A second line for the states that need one (why it failed, what "missed" means). */
+  detail: string | null;
+  /** Our own page for this post (where the actions are). */
+  openHref: string;
+  /** The platform's own page for a live post. https only; null when unknown. */
+  platformLink: { href: string; text: string } | null;
+  at: Date;
+};
+
+export function excerpt(body: string, max = 140): string {
+  const flat = body.replace(/\s+/g, " ").trim();
+  if (!flat) return "Untitled draft";
+  return flat.length > max ? `${flat.slice(0, max - 1).trim()}\u2026` : flat;
+}
+
+/** Only a real https address is ever turned into a link (the platform's reply is data, not markup). */
+export function safeHttpsLink(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function sectionOf(status: string): WeekSection | null {
+  if (status === "published") return "live";
+  if (status === "failed") return "failed";
+  if (status === "missed") return "missed";
+  if (status === "scheduled" || status === "publishing") return "coming";
+  return null; // drafts, cancelled: not on this screen
+}
+
+export type WeekOptions = { timeZone: string; now: Date; graceMinutes: number; maxAttempts: number };
+
+export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
+  const name = input.platform ? platformName(input.platform) : "A platform";
+  const shown = describeVariant({
+    status: input.status,
+    externalUrl: input.externalUrl,
+    attempt: input.attemptStatus ? { status: input.attemptStatus, errorMessage: input.attemptError } : null,
+    scheduledAt: input.scheduledAt,
+    scheduledTimezone: input.scheduledTimezone,
+    retryAt: input.retryAt,
+    attemptCount: input.attemptCount,
+    maxAttempts: opts.maxAttempts,
+    graceMinutes: opts.graceMinutes,
+    now: opts.now,
+    platform: input.platform ?? undefined,
+  });
+  const at = formatInZone(input.at, opts.timeZone);
+  let when: string;
+  let detail: string | null = null;
+  switch (shown.state) {
+    case "scheduled":
+    case "queued":
+      when = `Goes out ${at}`;
+      if (shown.state === "queued") detail = shown.detail;
+      break;
+    case "retrying":
+      when = `Next try ${at}`;
+      detail = shown.detail;
+      break;
+    case "publishing":
+    case "unknown":
+      when = "Sending now";
+      detail = shown.detail;
+      break;
+    case "live":
+      when = `Went out ${at}`;
+      break;
+    case "failed":
+      when = `Was due ${at}`;
+      detail = shown.detail;
+      break;
+    case "missed":
+      when = `Was due ${at}`;
+      detail = `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. Nothing was posted.`;
+      break;
+    default:
+      when = at;
+  }
+  const href = safeHttpsLink(shown.state === "live" ? input.externalUrl : null);
+  return {
+    key: input.variantId,
+    postId: input.postId,
+    platform: input.platform && isPlatformId(input.platform) ? input.platform : null,
+    platformName: name,
+    state: shown.state,
+    label: shown.label,
+    when,
+    text: excerpt(input.body),
+    detail,
+    openHref: `/posts/${input.postId}`,
+    platformLink: href ? { href, text: `See it on ${name}` } : null,
+    at: input.at,
+  };
+}
+
+/** Sort and group. Coming up: soonest first. The other three: newest first. */
+export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekSection, WeekRow[]> {
+  const out: Record<WeekSection, WeekRow[]> = { coming: [], live: [], failed: [], missed: [] };
+  for (const r of rows) {
+    const section = sectionOf(r.status);
+    if (section) out[section].push(toWeekRow(r, opts));
+  }
+  out.coming.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
+  for (const s of ["live", "failed", "missed"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || a.key.localeCompare(b.key));
+  return out;
+}
+
+// ---- the words --------------------------------------------------------------------------------------------------------
+
+export type SectionWords = { title: string; what: string; empty: string };
+
+/** Each section says what it is, and (when empty) what would put something in it. Plain words, no jargon. */
+export function sectionWords(section: WeekSection, tense: WeekRange["tense"], graceMinutes: number): SectionWords {
+  switch (section) {
+    case "coming":
+      return {
+        title: "Coming up",
+        what: "Posts waiting for their time. Spectravo sends each one when its time comes.",
+        empty:
+          tense === "past"
+            ? "Nothing was waiting to go out in this week."
+            : "Nothing is scheduled for this week. Write a post and press Schedule: it waits here until its time, then moves to Live.",
+      };
+    case "live":
+      return {
+        title: "Live",
+        what: "Posts that went out. Each one has a link to the real post on the platform.",
+        empty:
+          tense === "future"
+            ? "This week has not happened yet."
+            : tense === "past"
+              ? "Nothing went out in this week."
+              : "Nothing has gone out yet this week. When a scheduled post goes out, it moves here with a link to it.",
+      };
+    case "failed":
+      return {
+        title: "Failed",
+        what: "Spectravo tried and it did not work. Nothing was posted. Open the post to see why and to try again.",
+        empty: "Nothing failed. If a post cannot be sent, it shows up here with the reason.",
+      };
+    case "missed":
+      return {
+        title: "Missed",
+        what: `The time of the post came while Spectravo was not running, so it was NOT posted late. Nothing went out.`,
+        empty: `Nothing was missed. Spectravo has to be running when a post is due; if it is not running for more than ${graceMinutes} minutes, the post is marked missed instead of being sent late.`,
+      };
+  }
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The line at the top when something needs the person: "1 failed and 2 missed". null when nothing does. */
+export function needsYouLine(failed: number, missed: number): string | null {
+  if (failed + missed === 0) return null;
+  const parts: string[] = [];
+  if (failed > 0) parts.push(`${plural(failed, "post", "posts")} failed`);
+  if (missed > 0) parts.push(`${plural(missed, "post", "posts")} ${missed === 1 ? "was" : "were"} missed`);
+  return `${parts.join(" and ")}. Nothing was posted for ${failed + missed === 1 ? "it" : "them"}.`;
+}
+
+/** "3 more posts are scheduled after this week." null for 0. */
+export function laterLine(n: number): string | null {
+  if (n <= 0) return null;
+  return `${n === 1 ? "1 more post is" : `${n} more posts are`} scheduled after this week.`;
+}
+
+/** The three steps shown when the person has never written a post. */
+export const FIRST_STEPS: readonly string[] = [
+  "Write a post once. Spectravo shows how it looks on each platform.",
+  "Connect Bluesky (X and LinkedIn are coming) so Spectravo can send it.",
+  "Pick a time and press Schedule. It waits here under Coming up, then moves to Live with a link to the real post.",
+];
