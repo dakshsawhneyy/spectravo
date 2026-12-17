@@ -49,4 +49,5 @@ Options, safest first:
    ```
 
    Do this on a copy first if the data matters. A migration that is already partly there (the table exists) will fail the first command:
-   then it was applied under another timestamp and only the `insert` is missing.
+   then it was applied under another timestamp and only the `insert` is missing. (A database that has the same migration recorded
+   twice, once under its old timestamp and once under the new one, is fine: drizzle only looks at the newest row.)
