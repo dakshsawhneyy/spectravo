@@ -10,7 +10,7 @@ const ROWS: { k: string; cells: [Cell, Cell, Cell]; src: string }[] = [
   {
     k: "What you pay",
     cells: [{ t: "$0 software; a small server if you want it always on. X charges its own per-post fee", good: true }, { t: "Monthly, often per channel or per seat" }, { t: "$0 software; a server if you want it always on", good: true }],
-    // hosted: Buffer lists $6 per channel per month and Hootsuite Standard $99 per user per month on their public pricing pages.
+    // hosted: Buffer Essentials is $5 per channel per month billed yearly (buffer.com/pricing, checked 17 Dec 2026) and Hootsuite Standard $99 per user per month on their public pricing pages.
     // self-hosted: Postiz is AGPL-3.0 and free to self-host. The X fee is X's own pay-per-use price.
     src: "https://buffer.com/pricing; https://www.hootsuite.com/plans; https://github.com/gitroomhq/postiz-app; https://docs.x.com/x-api/getting-started/pricing",
   },
