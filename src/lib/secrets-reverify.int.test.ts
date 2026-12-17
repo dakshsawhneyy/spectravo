@@ -24,6 +24,10 @@ vi.mock("next/headers", () => ({
 }));
 
 describe("S-136 step 6: every encrypt/decrypt call site passes a context (the row/column binding)", () => {
+  const NATURAL_KEY_CONTEXTS = [
+    { file: "src/lib/oauth/state-store.ts", call: /verifierContext\(hash\)/, definedIn: "src/lib/oauth/state.ts", definition: "export const verifierContext = (stateHash: string) => `oauth_state:${stateHash}:verifier`;" },
+    { file: "src/lib/platform-apps.ts", call: /appSecretContext\(workspaceId, platform\)/, definedIn: "src/lib/platform-apps.ts", definition: "export const appSecretContext = (workspaceId: string, platform: string) => `platform_app:${workspaceId}:${platform}:client_secret`;" },
+  ];
   const root = path.resolve(__dirname, "../..");
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(path.join(d, n)).isDirectory() ? walk(path.join(d, n)) : [path.join(d, n)]));
   it("outside crypto.ts and the tests, no call to encrypt( or decrypt( omits the context argument, and contexts name the row id", () => {
@@ -36,11 +40,22 @@ describe("S-136 step 6: every encrypt/decrypt call site passes a context (the ro
       for (const m of src.matchAll(/(?<![\w.])(encrypt|decrypt)\(([^\n]*)/g)) {
         if (/^\s*\*|^\s*\/\//.test(src.slice(src.lastIndexOf("\n", m.index!) + 1, m.index!))) continue; // inside a comment line
         sites.push(`${rel}: ${m[0].trim()}`);
-        if (!/ctx\w+\(\w+(\.\w+)?\)/.test(m[2])) bad.push(`${rel}: ${m[0].trim()}`);
+        if (/ctx\w+\(\w+(\.\w+)?\)/.test(m[2])) continue; // the rule: the context names the row id
+        // S-142 (merge with m5-engine, S-140 N2): the M5 tables bind to their NATURAL KEY instead, on purpose: it is known BEFORE the row exists, so
+        // the secret can be encrypted before the upsert with no "AAD names an id that is not there yet" race (S-135 A1-A3). Two named exceptions,
+        // each only in its own file and only with its own helper; the helpers themselves are pinned below.
+        const exception = NATURAL_KEY_CONTEXTS.find((e) => e.file === rel && e.call.test(m[2]));
+        if (!exception) bad.push(`${rel}: ${m[0].trim()}`);
       }
     }
     expect(sites.length).toBeGreaterThanOrEqual(6);
     expect(bad).toEqual([]);
+    // the exceptions are exactly these four call sites (2 files x encrypt + decrypt), nothing more
+    const viaException = sites.filter((s) => NATURAL_KEY_CONTEXTS.some((e) => s.startsWith(`${e.file}: `) && e.call.test(s)));
+    expect(viaException).toHaveLength(4);
+    // the helpers bind what the exception says they bind: the platform and the workspace (or the state hash), and a column name, so a secret
+    // copied to another workspace, platform or column does not decrypt
+    for (const e of NATURAL_KEY_CONTEXTS) expect(readFileSync(path.join(root, e.definedIn), "utf8"), e.definedIn).toContain(e.definition);
     const connections = readFileSync(path.join(root, "src/lib/connections.ts"), "utf8");
     expect(connections).toContain("`connection:${id}:access`");
     expect(connections).toContain("`connection:${id}:refresh`");

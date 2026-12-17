@@ -121,7 +121,9 @@ The **scheme** of the `Origin` must be the app's own (S-137 F2): `https` when `A
 with the word `origin_scheme` in the `X-Spectravo-Refused` header. Opening an https-configured app through an http SSH tunnel
 (`http://localhost:3000`) is refused the same way: use the https address.
 A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
-Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check.
+Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check, with ONE named exception:
+the OAuth callback (`api/oauth/[platform]/callback/route.ts#GET`) is a GET that saves a connection, because the platform redirects the
+browser to it. Its protection is the one-time `state` (see its row), and the test names it, so no other GET can become a writer unnoticed.
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
 
 | Entry | Kind | Changes data | Session check | CSRF |
@@ -146,12 +148,16 @@ Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), s
 | `security-actions.ts#confirmTwoFactorAction` | Server Action | switches 2FA on (needs the password), signs out the other browsers | yes | covered: proxy + Next Origin check |
 | `security-actions.ts#disableTwoFactorAction` | Server Action | switches 2FA off (needs password and a code), signs out the other browsers | yes | covered: proxy + Next Origin check |
 | `security-actions.ts#signOutEverywhereAction` | Server Action | deletes every session and known-browser cookie of the account, this browser's too | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#saveAppKeysAction` | Server Action | saves the person's own X / LinkedIn app keys (the secret encrypted, bound to workspace + platform) | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#acknowledgeCallbackAction` | Server Action | records that the callback address was changed in the platform's portal | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#startOAuthAction` | Server Action | stores a one-time OAuth `state` (and an encrypted PKCE verifier), then redirects to the platform | yes | covered: proxy + Next Origin check; `startOAuth` also checks the page's `Origin` against `APP_BASE_URL` itself (`checkConnectAllowed`) |
+| `api/oauth/[platform]/callback/route.ts#GET` | route handler | **saves a connection** (the platform's redirect back, `?code=...&state=...`) | yes (no session: nothing is consumed or saved) | not needed: one-time `state`. It is a GET because the platform redirects the browser here, so the proxy cannot require an `Origin`; a forged callback is stopped by the `state`: random, single-use, bound to this person (user + workspace) and platform, and consumed before anything else happens (design 4d; `src/lib/oauth/callback.ts`) |
 | `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
 | `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
 | `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
 
-There are no "settings" routes yet (alert channels are environment variables). The OAuth callback and `/connect/*` do not exist on
-this branch (another branch builds them); when they land they must be added to this table or the test fails.
+There are no "settings" routes yet (alert channels are environment variables). The connect page and the OAuth callback (M5) are in the table
+above; any new action or route must be added to it or the test fails.
 
 **Finding F1 (not fixed here, flagged):** `/api/hello` is the M1 smoke test ("delete in M2", still used by `scripts/smoke.sh` and the CI
 compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot

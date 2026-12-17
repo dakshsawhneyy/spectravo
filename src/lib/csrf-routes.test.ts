@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 // says "yes" for a session check without calling getCurrentUser().
 
 const root = path.resolve(__dirname, "../..");
+/** The one GET that writes (M5): the platform redirects the browser to it; the one-time `state` is its protection (see docs/security.md). */
+const CALLBACK = "api/oauth/[platform]/callback/route.ts#GET";
 const docs = readFileSync(path.join(root, "docs/security.md"), "utf8");
 
 function walk(dir: string): string[] {
@@ -53,9 +55,9 @@ describe("S-136 CSRF route inventory", () => {
   const found = scan();
   const rows = table();
 
-  it("finds the entry points (the scan itself works: 20 Server Actions, 3 route handlers today)", () => {
-    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(20);
-    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(3);
+  it("finds the entry points (the scan itself works: 23 Server Actions, 4 route handlers today)", () => {
+    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(23);
+    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(4);
   });
 
   it("every action and route handler in the code is listed in docs/security.md", () => {
@@ -68,17 +70,26 @@ describe("S-136 CSRF route inventory", () => {
     expect(rows.map((r) => r.key).filter((k) => !real.has(k))).toEqual([]);
   });
 
-  it("every row says how CSRF is handled: covered, or 'not needed: read-only' for a GET", () => {
+  it("every row says how CSRF is handled: covered, or 'not needed: read-only' for a GET (the OAuth callback is the one named GET that writes: 'not needed: one-time state')", () => {
     for (const r of rows) {
       const isGet = r.key.endsWith("#GET");
+      if (r.key === CALLBACK) {
+        expect(/^not needed: one-time `state`/.test(r.csrf), r.key).toBe(true);
+        continue;
+      }
       expect(isGet ? /^not needed: read-only/.test(r.csrf) : /^covered: proxy/.test(r.csrf), r.key).toBe(true);
     }
+    // ...and the exception is used by that GET only, and that GET really does consume a state before it does anything (so the row is not a lie)
+    expect(rows.filter((r) => r.csrf.startsWith("not needed: one-time")).map((r) => r.key)).toEqual([CALLBACK]);
+    const src = readFileSync(path.join(root, "src/lib/oauth/callback.ts"), "utf8");
+    expect(src).toMatch(/consumeState\(getPool\(\), \{ state: input\.state, workspaceId, userId, platform/);
   });
 
-  it("a GET handler really only reads (no insert/update/delete/enqueue in its body)", () => {
-    for (const f of found.filter((x) => x.key.endsWith("#GET"))) {
+  it("a GET handler really only reads (no insert/update/delete/enqueue in its body); the callback is the named exception and its writing is in callback.ts, behind the state", () => {
+    for (const f of found.filter((x) => x.key.endsWith("#GET") && x.key !== CALLBACK)) {
       expect(/\.(insert|update|delete)\(|\bboss\.send\(|insert into|delete from|update \w+ set/i.test(f.body), f.key).toBe(false);
     }
+    expect(found.some((f) => f.key === CALLBACK)).toBe(true);
   });
 
   it("an action whose row says the session is checked really calls getCurrentUser()", () => {
