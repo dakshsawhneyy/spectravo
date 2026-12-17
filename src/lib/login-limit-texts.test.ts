@@ -130,6 +130,21 @@ describe("S-137 F5 / F6: the proxy notes in docs/security.md", () => {
     expect(limitSrc).toContain(warning!.replace("TRUSTED_PROXY_HOPS is N", "TRUSTED_PROXY_HOPS is ${hops}"));
   });
 
+  it("S-141 R1: the docs say a missing header is filled in by Next (no warning with hops=1, warning only with 2 or more)", () => {
+    expect(addr).toContain("fills in a missing\n`X-Forwarded-For` with the address of the connection");
+    expect(addr).toContain("With `TRUSTED_PROXY_HOPS=1` **there is no warning, ever.**");
+    expect(addr).toContain("every visitor is counted under the\n  proxy's own address");
+    expect(addr).toContain("With `TRUSTED_PROXY_HOPS=2` or more");
+    // the old, false claim: that a proxy without the header is what the warning reports
+    expect(addr).not.toMatch(/or the proxy does not add `X-Forwarded-For`\)/);
+    expect(limitSrc).toContain("The warning therefore exists only for TRUSTED_PROXY_HOPS of 2 or more");
+  });
+
+  it("S-141 R1: the claim rests on Next's own server filling the header in, so that line is pinned: if a Next upgrade changes it this fails and the three texts get re-read", () => {
+    const base = readFileSync("node_modules/next/dist/server/base-server.js", "utf8");
+    expect(base).toMatch(/req\.headers\['x-forwarded-for'\] \?\?= [^\n]*remoteAddress/);
+  });
+
   it("F6: says X-Forwarded-Proto is trusted whether or not TRUSTED_PROXY_HOPS is set, names the three things it decides, and says why it is harmless", () => {
     expect(addr).toContain("`X-Forwarded-Proto` is trusted by a different rule");
     expect(addr).toContain("**whether or not** `TRUSTED_PROXY_HOPS` is set");

@@ -63,12 +63,18 @@ Set it too high and a client can pick its own address; set it to 0 behind a prox
 IPv6 addresses count as their `/64`.
 
 **A wrong `TRUSTED_PROXY_HOPS` silently voids the ip bucket** (S-137 F5). If it is 1 or more but the app port can ALSO be reached without
-the proxy (or the proxy does not add `X-Forwarded-For`), a client picks the address it is counted under by writing the header itself, and the ip
+the proxy, a client picks the address it is counted under by writing the header itself, and the ip
 bucket stops limiting anything: in the Skeptic's run 60 guesses at 60 different emails all reached the password check. What still holds: the
 **account bucket (20 per email)** and, for known browsers, their own bucket. So: the app port must be reachable **only** through your proxy
-(the compose file binds it to `127.0.0.1`; keep it that way), and the number must be the number of proxies you really run. When a request arrives
-with fewer `X-Forwarded-For` entries than the number says, the app writes one warning to its log (once per start, no addresses in it):
-`login-limit: TRUSTED_PROXY_HOPS is N but a visitor arrived with fewer X-Forwarded-For entries than that`.
+(the compose file binds it to `127.0.0.1`; keep it that way), and the number must be the number of proxies you really run.
+
+**What the app can and cannot tell you about this** (S-141 R1; the Skeptic ran both cases against the built app). Next.js's own server fills in a missing
+`X-Forwarded-For` with the address of the connection before the app sees it, so a request always has at least one entry:
+* With `TRUSTED_PROXY_HOPS=1` **there is no warning, ever.** If your proxy does not add `X-Forwarded-For`, every visitor is counted under the
+  proxy's own address (one shared bucket), and the log says nothing. Check your proxy configuration; the app cannot see it.
+* With `TRUSTED_PROXY_HOPS=2` or more, a request that carries fewer entries than the number says gets the address `unknown`, and the app writes
+  one warning to its log (once per start, no addresses in it):
+  `login-limit: TRUSTED_PROXY_HOPS is N but a visitor arrived with fewer X-Forwarded-For entries than that`.
 
 **`X-Forwarded-Proto` is trusted by a different rule** (S-137 F6). It is read **whether or not** `TRUSTED_PROXY_HOPS` is set. It decides three
 things: the `Secure` flag on the cookies, `Strict-Transport-Security` / `upgrade-insecure-requests`, and the scheme the CSRF check expects

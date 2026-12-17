@@ -90,9 +90,12 @@ describe("S-136 the words on screen", () => {
   });
 });
 
-// S-137 F5: with TRUSTED_PROXY_HOPS=1 and the app port also reachable directly (or a proxy that does not add X-Forwarded-For), requests arrive
-// with fewer entries than declared and share the address "unknown": the per-address limits quietly stop working. The app says so, once.
-describe("S-137 F5: one warning when requests carry fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS", () => {
+// S-137 F5 / S-141 R1: a request with fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS shares the address "unknown" and the app says so, once.
+// BUT Next's own server fills in a missing header with the connecting socket's address before the app sees it (pinned in
+// login-limit-texts.test.ts), so a real request has at least one entry: with TRUSTED_PROXY_HOPS=1 the warning can never fire, with 2 or more it can.
+// The tests below therefore feed clientAddress() what Next really delivers (nextDelivers), not a hand-made empty bag, for the scenario that matters.
+const nextDelivers = (xff: string | undefined, socketAddress: string) => headers(xff ?? socketAddress); // Next: `req.headers['x-forwarded-for'] ??= socket.remoteAddress`
+describe("S-137 F5 / S-141 R1: one warning when requests carry fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS", () => {
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     resetProxyWarning();
@@ -103,8 +106,24 @@ describe("S-137 F5: one warning when requests carry fewer X-Forwarded-For entrie
     resetProxyWarning();
   });
 
+  it("R1, hops=1 as Next delivers it: a proxy that adds no header leaves the proxy's own socket address as the only entry, so the visitor is counted under THAT address and NO warning is written (the docs say exactly this)", () => {
+    expect(clientAddress(nextDelivers(undefined, "172.18.0.2"), 1)).toBe("172.18.0.2");
+    expect(clientAddress(nextDelivers(undefined, "172.18.0.2"), 1)).toBe("172.18.0.2"); // every visitor: the same one
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("R1, hops=2 as Next delivers it: only the socket entry is there, one entry short: address 'unknown' and the warning, once", () => {
+    for (let i = 0; i < 4; i++) expect(clientAddress(nextDelivers(undefined, "172.18.0.2"), 2)).toBe("unknown");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("R1, hops=2 with a client-written first entry and the proxy's own: enough entries, silent (the n-th from the right counts)", () => {
+    expect(clientAddress(nextDelivers("6.6.6.6, 198.51.100.7", "172.18.0.2"), 2)).toBe("6.6.6.6");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("warns ONCE, however many such requests come (a flood must not flood the log)", () => {
-    for (let i = 0; i < 5; i++) expect(clientAddress(headers(), 1)).toBe("unknown");
+    for (let i = 0; i < 5; i++) expect(clientAddress(headers(), 3)).toBe("unknown");
     expect(clientAddress(headers("198.51.100.7"), 2)).toBe("unknown");
     expect(warn).toHaveBeenCalledTimes(1);
   });

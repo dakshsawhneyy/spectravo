@@ -99,7 +99,14 @@ function normalizeAddress(raw: string): string | null {
     .join(":")}::/64`;
 }
 
-/** The first time a request arrives with fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS says there should be, say so once (S-137 F5). */
+/**
+ * The first time a request arrives with fewer X-Forwarded-For entries than TRUSTED_PROXY_HOPS says there should be, say so once (S-137 F5).
+ * WHEN THIS CAN FIRE (S-141 R1): Next.js's own server writes `x-forwarded-for = <the connecting socket's address>` into a request that has no such
+ * header (node_modules/next/dist/server/base-server.js, `req.headers['x-forwarded-for'] ??= ...remoteAddress`) before the app sees it. So a request
+ * always has at least ONE entry, and with TRUSTED_PROXY_HOPS=1 "fewer entries than hops" can never happen: a proxy that forgets the header makes every
+ * visitor count under the proxy's own socket address, and nothing is logged. The warning therefore exists only for TRUSTED_PROXY_HOPS of 2 or more.
+ * src/lib/login-limit-texts.test.ts pins that Next line, so a Next upgrade that changes it fails a test and this paragraph gets re-read.
+ */
 let warnedFewEntries = false;
 export function resetProxyWarning(): void {
   warnedFewEntries = false;
