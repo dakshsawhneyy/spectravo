@@ -4,6 +4,7 @@ import { Icon, IconSprite } from "@/components/sv/icons";
 import { ThemeToggle } from "@/components/sv/theme-toggle";
 import "@/app/sv/sv.css";
 import "@/app/sv/sv-pages.css";
+import "@/app/sv/sv-week.css";
 
 // The page frame of the approved composer look: brand, nav, theme, account, footer. Every signed-in page uses it.
 // (Server component; only the theme button is client code.)
@@ -13,7 +14,7 @@ export function SvShell({
   children,
   footnote,
 }: {
-  active: "write" | "posts" | null;
+  active: "write" | "posts" | "week" | "settings" | null;
   user: { name: string; initials: string };
   children: React.ReactNode;
   footnote?: React.ReactNode;
@@ -31,6 +32,8 @@ export function SvShell({
           <nav className="nav" aria-label="Main">
             <Link href="/compose" aria-current={active === "write" ? "page" : undefined}>Write</Link>
             <Link href="/" aria-current={active === "posts" ? "page" : undefined}>Posts</Link>
+            <Link href="/week" aria-current={active === "week" ? "page" : undefined}>Week</Link>
+            <Link href="/settings" aria-current={active === "settings" ? "page" : undefined}>Settings</Link>
           </nav>
           <span className="sp" />
           <ThemeToggle />

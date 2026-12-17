@@ -1,0 +1,61 @@
+/* M6 (S-146): the week screen, the settings screen, and a nav that is still there on a phone.
+   A NEW file on purpose (not sv-pages.css): the security branch edits the shared files, so this one never conflicts with it.
+   Everything is scoped under .sv and built from the tokens of sv.css. */
+
+/* ---------- the main nav was hidden below 1100px, which left a phone with no way to Week or Settings: put it on its own row ---------- */
+@media (max-width: 1100px) {
+  .sv .top { flex-wrap: wrap; }
+  .sv .nav { display: flex; order: 10; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
+  .sv .nav a { flex: 1 0 auto; white-space: nowrap; }
+}
+
+/* ---------- /week ---------- */
+.sv .wk-nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 8px; }
+.sv .wk-nav .wk-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.sv .wk-nav .wk-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.sv .wk-nav .btn { white-space: nowrap; }
+.sv .wk-sec { margin-top: 36px; scroll-margin-top: 16px; }
+.sv .wk-sec .stack-gap { margin-bottom: 14px; }
+.sv .wk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sv .wk-row { --c: var(--st-draft); --soft: var(--st-draft-soft); --ink: var(--st-draft-ink); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; padding: 14px 18px 14px 14px; border-radius: 24px; background: var(--raise); box-shadow: var(--sh-1); }
+.sv .wk-row[data-state="scheduled"], .sv .wk-row[data-state="queued"] { --c: var(--st-scheduled); --soft: var(--st-scheduled-soft); --ink: var(--st-scheduled-ink); }
+.sv .wk-row[data-state="live"] { --c: var(--st-live); --soft: var(--st-live-soft); --ink: var(--st-live-ink); }
+.sv .wk-row[data-state="publishing"], .sv .wk-row[data-state="retrying"], .sv .wk-row[data-state="unknown"] { --c: var(--st-sending); --soft: var(--st-sending-soft); --ink: var(--st-sending-ink); }
+.sv .wk-row[data-state="failed"], .sv .wk-row[data-state="missed"] { --c: var(--st-missed); --soft: var(--st-missed-soft); --ink: var(--st-missed-ink); }
+.sv .wk-row .face { display: block; width: 44px; height: 44px; border-radius: 50%; background: var(--soft); object-fit: contain; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 30%, transparent); }
+.sv .wk-main { min-width: 0; display: grid; gap: 6px; }
+.sv .wk-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.sv .wk-plat { display: inline-flex; align-items: center; gap: 6px; font-weight: 640; font-size: 15px; }
+.sv .wk-plat .i { width: 18px; height: 18px; }
+.sv .wk-when { font-size: 13px; color: var(--muted); }
+.sv .wk-text { font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.sv .wk-detail { font-size: 13.5px; line-height: 1.4; color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.sv .wk-links { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.sv .wk-links .link-btn { min-height: 44px; }
+.sv .wk-later { margin-top: 24px; }
+.sv .wk-first { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 15px; line-height: 1.4; }
+.sv .alert a { color: inherit; font-weight: 620; }
+
+/* ---------- /settings ---------- */
+.sv .st-block { margin-bottom: 22px; }
+.sv .st-form { display: grid; gap: 12px; max-width: 460px; }
+.sv .st-form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.sv .st-select { width: 100%; height: 48px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font-size: 15.5px; color: var(--fg); }
+.sv .st-select:focus { outline: none; background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in oklab, var(--accent) 18%, transparent); }
+.sv .acc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sv .acc-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 14px; border-radius: 20px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); }
+.sv .acc-row .ptile { width: 40px; height: 40px; }
+.sv .acc-main { min-width: 0; display: grid; gap: 2px; }
+.sv .acc-name { font-weight: 640; font-size: 15px; }
+.sv .acc-line { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.sv .acc-row[data-kind="bad"] { background: var(--st-missed-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-missed) 30%, transparent); }
+.sv .acc-row .link-btn { min-height: 44px; }
+.sv .dl-row { display: flex; flex-wrap: wrap; gap: 10px; }
+
+@media (max-width: 640px) {
+  .sv .wk-row { padding: 12px 14px 12px 12px; gap: 12px; }
+  .sv .wk-row .face { width: 36px; height: 36px; }
+  .sv .wk-nav .wk-steps { width: 100%; }
+  .sv .wk-nav .wk-steps .btn { flex: 1; }
+  .sv .dl-row .btn { flex: 1 1 100%; }
+}
