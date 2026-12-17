@@ -8,7 +8,7 @@
 import { platformName } from "@/lib/platform-name";
 import { formatInZone, resolveLocalTime } from "@/lib/schedule-time";
 import { describeVariant, type ShownState } from "@/lib/status";
-import { isPlatformId, type PlatformId } from "@/platforms/rules";
+import { PLATFORM_IDS, isPlatformId, type PlatformId } from "@/platforms/rules";
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -247,8 +247,10 @@ export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekS
     const section = sectionOf(r.status);
     if (section) out[section].push(toWeekRow(r, opts));
   }
-  out.coming.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key.localeCompare(b.key));
-  for (const s of ["live", "failed", "missed"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || a.key.localeCompare(b.key));
+  const byPlatform = (r: WeekRow) => (r.platform ? PLATFORM_IDS.indexOf(r.platform) : 99);
+  const tie = (a: WeekRow, b: WeekRow) => byPlatform(a) - byPlatform(b) || a.key.localeCompare(b.key);
+  out.coming.sort((a, b) => a.at.getTime() - b.at.getTime() || tie(a, b));
+  for (const s of ["live", "failed", "missed"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || tie(a, b));
   return out;
 }
 

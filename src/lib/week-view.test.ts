@@ -159,6 +159,15 @@ describe("grouping and order", () => {
     expect(w.coming[0].at.getTime()).toBeLessThan(w.coming[2].at.getTime());
     expect(w.live[0].at.getTime()).toBeGreaterThan(w.live[1].at.getTime());
   });
+  it("the same moment on several platforms always lists them in the platform order (Bluesky, X, LinkedIn), whatever order the database gave", () => {
+    const same = new Date("2026-12-18T09:00:00Z");
+    const mixed = buildWeek([
+      row({ variantId: "z-li", platform: "linkedin", at: same }),
+      row({ variantId: "a-x", platform: "x", at: same }),
+      row({ variantId: "m-bs", platform: "bluesky", at: same }),
+    ], OPTS);
+    expect(mixed.coming.map((r) => r.platform)).toEqual(["bluesky", "x", "linkedin"]);
+  });
   it("always has the four sections, in the order of the questions", () => {
     expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed"]);
     expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed"]);
