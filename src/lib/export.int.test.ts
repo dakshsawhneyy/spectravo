@@ -153,7 +153,23 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
     const o = await pool.query("insert into workspaces (name) values ('m6 export other') returning id");
     otherWs = o.rows[0].id as string;
     const ou = await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [otherWs, `m6x-${randomUUID()}@example.test`]);
-    await pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, 'TOP SECRET OF SOMEONE ELSE')", [otherWs, ou.rows[0].id, randomUUID()]);
+    const otherPost = await pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, 'TOP SECRET OF SOMEONE ELSE') returning id", [otherWs, ou.rows[0].id, randomUUID()]);
+    // ...with a variant and publish attempts of its own (S-157, S-156 finding 4 / E2): the attempts table is read by a query with its own
+    // workspace filter, and only a row of ANOTHER workspace can show whether that filter is there.
+    const otherConn = await pool.query(
+      "insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'bluesky', 'other-did', 'other.example.test', 'not-a-real-ciphertext', 1) returning id",
+      [otherWs, ou.rows[0].id],
+    );
+    const otherVariant = await pool.query(
+      "insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, scheduled_timezone) values ($1, $2, $3, 'TOP SECRET OF SOMEONE ELSE', 'failed', $4, 'UTC') returning id",
+      [otherWs, otherPost.rows[0].id, otherConn.rows[0].id, new Date("2026-12-16T09:30:00Z")],
+    );
+    for (const n of [1, 2]) {
+      await pool.query(
+        "insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_code, error_message) values ($1, $2, $3, $4, 'failed', 'OTHERWS_CODE', 'OTHERWS_ATTEMPT_TEXT')",
+        [otherWs, otherVariant.rows[0].id, n, `${otherVariant.rows[0].id}:${n}`],
+      );
+    }
 
     // --- a hostile text in every place a spreadsheet would read it: it must come out of every CSV table defanged
     const evilPost = await mk("=HYPERLINK(\"http://evil.example\",\"x\")", "failed", { error: "@SUM(1+1) refused" });
@@ -230,6 +246,19 @@ describe.skipIf(!url)("export of a real database (Postgres)", () => {
     expect(json).not.toContain("TOP SECRET OF SOMEONE ELSE");
     expect(csv).not.toContain("TOP SECRET OF SOMEONE ELSE");
     expect(JSON.parse(json).posts).toHaveLength(4);
+  });
+
+  it("S-157: another workspace's publish attempts are in no file (the attempts table has its own workspace filter, and this is the test that sees it)", async () => {
+    const other = await p.pool.query("select count(*)::int as n from publish_attempts where workspace_id = $1", [otherWs]);
+    expect(other.rows[0].n).toBe(2); // the seed really is there
+    for (const [file, text] of [["json", json], ["csv posts", csv], ...Object.entries(csvTables)] as Array<[string, string]>) {
+      expect(text, file).not.toContain("OTHERWS_ATTEMPT_TEXT");
+      expect(text, file).not.toContain("OTHERWS_CODE");
+      expect(text, file).not.toContain("TOP SECRET OF SOMEONE ELSE");
+    }
+    // and this workspace's attempts table still has exactly its own rows (the failed post, and the hostile one)
+    const mine = await p.pool.query("select count(*)::int as n from publish_attempts where workspace_id = $1", [p.workspaceId]);
+    expect(parseCsv(csvTables.attempts)).toHaveLength(mine.rows[0].n + 1); // + header
   });
 
   it("the CSV has one line per platform of each post and the text survives (quotes, comma, line break, emoji)", () => {
