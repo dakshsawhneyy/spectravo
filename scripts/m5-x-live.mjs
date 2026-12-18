@@ -489,7 +489,7 @@ function noteBalance(step, before, after, { expectFree = false } = {}) {
 }
 /** The number the person reads off the console Usage page; Enter skips. */
 async function askUsage(key, what) {
-  const a = await ask(`Console Usage page: how many dollars did ${what} add? Type the number (like 0.015). Enter skips; that check then says NOT TESTED (the credit balance can lag, so it never decides alone)`);
+  const a = await ask(`Console Usage page: how many dollars did ${what} add? Type the number (like 0.015). Enter skips; then only the credit balance is left to go by, and it can lag (a check whose balance did not move says NOT TESTED)`);
   if (!a) return null;
   const n = parseUsd(a);
   if (n === null) { say("(not understood as an amount: skipped)"); return null; }
