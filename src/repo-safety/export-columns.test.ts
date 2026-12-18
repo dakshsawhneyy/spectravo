@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
-import { EXPORT_COLUMNS, NOT_SECRET_DESPITE_NAME, SECRET_LOOKING, classificationProblems } from "@/lib/export-columns";
+import { EXPORT_COLUMNS, NOT_SECRET_DESPITE_NAME, SECRET_LOOKING, classificationProblems } from "@/repo-safety/export-columns";
 
-// M6 (S-155): the export's column ALLOW-LIST. Every column of every table has a written decision (src/lib/export-columns.ts); a column
+// M6 (S-155): the export's column ALLOW-LIST. Every column of every table has a written decision (src/repo-safety/export-columns.ts); a column
 // nobody decided about fails here. The database side (the migrated tables) is export-columns.int.test.ts.
 
 function schemaColumns(): Record<string, string[]> {

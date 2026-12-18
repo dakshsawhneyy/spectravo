@@ -7,7 +7,7 @@
 //             password hash, two-factor secret and recovery codes, session and known-browser hashes, OAuth state, app secrets, the
 //             idempotency and platform keys, anything in a generic key/value store. NEVER read by the export, in any form.
 //
-// WHY AN ALLOW-LIST: a deny-list (a list of secret column names) is silent about a column added next month. src/lib/export-columns.test.ts
+// WHY AN ALLOW-LIST: a deny-list (a list of secret column names) is silent about a column added next month. src/repo-safety/export-columns.test.ts
 // compares this file with schema.ts and with the real database: a column that is not written down here FAILS the test, so whoever adds
 // it has to say which of the four it is. Over-classify when unsure: `secret` costs nothing, a leaked column cannot be taken back.
 // export.ts is checked against this file too: every column its queries name must be `exported` or `filter`, and no `secret` name may appear.

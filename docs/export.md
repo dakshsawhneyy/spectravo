@@ -27,7 +27,7 @@ keys, OAuth state, alert webhook data, idempotency keys. Enforced three ways:
 
 1. **By construction, with an allow-list.** Every query names its columns (no `select *`, no `table.*`), and only these tables are
    read: `posts`, `post_variants`, `connections` (platform, account name, status, two dates), `publish_attempts`,
-   `variant_copies`, `variant_suggestions`, and `users` (the time zone column only). **`src/lib/export-columns.ts` writes down, for
+   `variant_copies`, `variant_suggestions`, and `users` (the time zone column only). **`src/repo-safety/export-columns.ts` writes down, for
    every column of every table in `schema.ts`, one decision: `exported`, `filter` (read to find rows, never written out),
    `left_out` (harmless, not exported) or `secret`.** `export-columns.test.ts` fails when a table or column exists that nobody
    classified (it compares with `schema.ts`), `export-columns.int.test.ts` does the same against the migrated database, a name that

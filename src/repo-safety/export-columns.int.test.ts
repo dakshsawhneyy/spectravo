@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pool } from "pg";
-import { EXPORT_COLUMNS, classificationProblems } from "@/lib/export-columns";
+import { EXPORT_COLUMNS, classificationProblems } from "@/repo-safety/export-columns";
 
 // M6 (S-155): the allow-list against the REAL, migrated database (the unit test compares it with schema.ts; a migration written by hand
 // could still add a column that schema.ts does not show). Skipped when TEST_DATABASE_URL is not set (CI sets it).
