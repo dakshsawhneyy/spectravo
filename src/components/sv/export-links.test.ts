@@ -42,10 +42,16 @@ describe("the export entry points", () => {
     expect(settings).not.toMatch(/api\/export|ExportCard|ExportFooter|download/i);
     expect((settings.match(/data-testid="settings-/g) ?? []).filter((x) => x).length).toBe(4); // timezone, alerts, accounts, and the notice line
   });
-  it("the main navigation reaches Write, Posts, Week and Settings", () => {
+  it("the main navigation reaches Write, Posts, Week, Settings and Security, in that order, and the phone layout keeps all five in view", () => {
     const shell = readFileSync("src/components/sv/sv-shell.tsx", "utf8");
-    for (const [href, text] of [["/compose", "Write"], ["/", "Posts"], ["/week", "Week"], ["/settings", "Settings"]]) {
+    for (const [href, text] of [["/compose", "Write"], ["/", "Posts"], ["/week", "Week"], ["/settings", "Settings"], ["/security", "Security"]]) {
       expect(shell).toMatch(new RegExp(`<Link href="${href}"[^>]*>${text}</Link>`));
     }
+    const order = ["Write", "Posts", "Week", "Settings", "Security"].map((t) => shell.indexOf(`>${t}</Link>`));
+    expect(Math.min(...order)).toBeGreaterThan(0);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(shell).toContain('active: "write" | "posts" | "week" | "settings" | "security" | null');
+    // S-155 (found in Chrome at 390 px): with five links the last one, Security, was cut off behind a sideways scroll
+    expect(readFileSync("src/app/sv/sv-week.css", "utf8")).toMatch(/@media \(max-width: 480px\) \{[\s\S]*?\.sv \.nav a \{ padding: 0 9px;/);
   });
 });

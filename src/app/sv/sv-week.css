@@ -8,6 +8,11 @@
   .sv .nav { display: flex; order: 10; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
   .sv .nav a { flex: 1 0 auto; white-space: nowrap; }
 }
+/* five links (Write, Posts, Week, Settings, Security) must fit a 390 px phone without hiding the last one behind a sideways scroll */
+@media (max-width: 480px) {
+  .sv .nav { gap: 2px; padding: 3px; }
+  .sv .nav a { padding: 0 9px; font-size: 14px; }
+}
 
 /* ---------- /week ---------- */
 .sv .wk-nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 8px; }
@@ -38,7 +43,7 @@
 .sv .wk-first { margin: 0; padding-left: 22px; list-style: decimal; display: grid; gap: 8px; font-size: 15px; line-height: 1.4; }
 .sv .wk-first li::marker { font-weight: 650; color: var(--accent-text); }
 .sv .alert a { color: inherit; font-weight: 620; text-decoration: underline; text-underline-offset: 3px; }
-.sv .note-line .link-btn { display: inline; min-height: 0; padding: 0; }
+.sv .note-line .link-btn, .sv .lede .link-btn { display: inline; min-height: 0; padding: 0; }
 
 /* ---------- /settings ---------- */
 .sv .st-block { margin-bottom: 22px; }
