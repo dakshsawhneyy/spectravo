@@ -25,9 +25,10 @@ describe("linkedin-facts", () => {
     for (const f of verified) expect(f.source).toMatch(/a0-facts|m5-token/);
   });
 
-  it("the duplicate behaviour and the error-body shape stay UNKNOWN", () => {
+  it("the duplicate behaviour, the error-body shape and the unit of the 3,000 limit stay UNKNOWN", () => {
     expect(LINKEDIN_FACTS.find((f) => f.id === "LA-07")?.status).toBe("UNKNOWN");
     expect(LINKEDIN_FACTS.find((f) => f.id === "LA-10")?.status).toBe("UNKNOWN");
+    expect(LINKEDIN_FACTS.find((f) => f.id === "LA-15")?.status).toBe("UNKNOWN");
   });
 
   it("the fake hard-wires only listed facts, once each", () => {
