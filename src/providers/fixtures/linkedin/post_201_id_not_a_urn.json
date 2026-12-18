@@ -1,0 +1,29 @@
+{
+  "case": "post_201_id_not_a_urn",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-01"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "x-restli-id": "javascript:alert(1)"
+    },
+    "body": null
+  },
+  "bodyStatus": "UNKNOWN: invented hostile value to prove an id that is not a post urn is never put in an address.",
+  "unknown": [
+    "that LinkedIn would ever send this"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "unknown",
+    "code": "unreadable_success"
+  }
+}

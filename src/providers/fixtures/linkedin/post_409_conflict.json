@@ -1,0 +1,32 @@
+{
+  "case": "post_409_conflict",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-09",
+    "LA-10"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 409,
+    "headers": {},
+    "body": {
+      "status": 409,
+      "code": "CONFLICT"
+    }
+  },
+  "bodyStatus": "UNKNOWN: LinkedIn's error body shape ({status, code}) is the documented one; A0 recorded no error body on POST. Classification uses the status only (LA-10).",
+  "unknown": [
+    "the response body (documented shape only)",
+    "that LinkedIn really answers this status for this case"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "unknown",
+    "code": "http_409"
+  }
+}

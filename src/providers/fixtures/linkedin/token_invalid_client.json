@@ -1,0 +1,29 @@
+{
+  "case": "token_invalid_client",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-11"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/oauth/v2/accessToken",
+    "bodyShape": "as token_ok"
+  },
+  "response": {
+    "status": 401,
+    "headers": {},
+    "body": {
+      "error": "invalid_client"
+    }
+  },
+  "bodyStatus": "UNKNOWN: OAuth 2.0 convention; LinkedIn's exact error name was not recorded.",
+  "unknown": [
+    "the error name LinkedIn really uses for a wrong Client Secret"
+  ],
+  "expect": {
+    "kind": "token",
+    "ok": false,
+    "failure": "keys"
+  }
+}

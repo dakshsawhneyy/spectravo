@@ -1,0 +1,30 @@
+{
+  "case": "post_201_other_urn",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-01"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "x-restli-id": "urn:li:ugcPost:TESTSHARE02"
+    },
+    "body": null
+  },
+  "bodyStatus": "UNKNOWN: the ugcPost form is in the documentation; A0 only ever saw urn:li:share.",
+  "unknown": [
+    "that /rest/posts ever answers a ugcPost urn"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "succeeded",
+    "externalPostId": "urn:li:ugcPost:TESTSHARE02",
+    "externalUrl": "https://www.linkedin.com/feed/update/urn:li:ugcPost:TESTSHARE02/"
+  }
+}

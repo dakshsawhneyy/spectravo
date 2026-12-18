@@ -186,7 +186,7 @@ export function assertScrubbed(parsedFixture: unknown, label = "fixture"): void 
 // ---- the scrubber (used by the recorder) -----------------------------------------------------------------
 
 /** Header names that may appear in a fixture. Everything else (authorization, set-cookie, x-user-id ...) is dropped. */
-export const HEADER_ALLOWLIST = new Set(["content-type", "content-length", "retry-after", "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset", "x-restli-protocol-version", "linkedin-version"]);
+export const HEADER_ALLOWLIST = new Set(["content-type", "content-length", "retry-after", "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset", "x-restli-protocol-version", "linkedin-version", "x-restli-id"]);
 
 export interface ScrubOptions {
   /** Keys (lower case) that may keep a harmless STRUCTURAL value verbatim, e.g. "status", "type", "title", "detail". */
@@ -263,6 +263,11 @@ export function scrubHeaders(headers: Record<string, string>): Record<string, st
   for (const [name, value] of Object.entries(headers)) {
     const n = name.toLowerCase();
     if (!HEADER_ALLOWLIST.has(n)) continue;
+    if (n === "x-restli-id") {
+      // A0 (LA-01): the id of a created post. Real ids are replaced by a fixed fake, keeping only the TYPE (share / ugcPost) the person's code reads.
+      out[n] = /^urn:li:ugcPost:/.test(value) ? "urn:li:ugcPost:TESTSHARE02" : "urn:li:share:TESTSHARE01";
+      continue;
+    }
     out[n] = /^\d+$/.test(value) || n === "content-type" || n === "linkedin-version" || n === "x-restli-protocol-version" ? value : "x";
   }
   return out;

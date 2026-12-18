@@ -1,0 +1,29 @@
+{
+  "case": "token_code_used",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-11"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/oauth/v2/accessToken",
+    "bodyShape": "as token_ok"
+  },
+  "response": {
+    "status": 400,
+    "headers": {},
+    "body": {
+      "error": "invalid_request"
+    }
+  },
+  "bodyStatus": "UNKNOWN: the error name for an expired or reused code was not recorded.",
+  "unknown": [
+    "the error name LinkedIn really uses for an expired or reused code"
+  ],
+  "expect": {
+    "kind": "token",
+    "ok": false,
+    "failure": "code_expired"
+  }
+}

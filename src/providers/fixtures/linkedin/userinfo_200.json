@@ -1,0 +1,32 @@
+{
+  "case": "userinfo_200",
+  "source": "recorded",
+  "recordedOn": "2026-12-18",
+  "facts": [
+    "LA-02",
+    "LA-13"
+  ],
+  "request": {
+    "method": "GET",
+    "path": "/v2/userinfo",
+    "bodyShape": "none"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "sub": "100000000000000001",
+      "name": "Test User"
+    }
+  },
+  "bodyStatus": "PARTLY recorded: `sub` is what A0 saw. `name` is the OpenID standard claim and was NOT recorded (LA-13).",
+  "unknown": [
+    "whether `name` is present",
+    "any other userinfo field"
+  ],
+  "expect": {
+    "kind": "userinfo",
+    "accountId": "100000000000000001",
+    "accountLabel": "Test User"
+  }
+}

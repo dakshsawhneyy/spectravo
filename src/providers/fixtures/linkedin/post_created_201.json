@@ -1,0 +1,28 @@
+{
+  "case": "post_created_201",
+  "source": "recorded",
+  "recordedOn": "2026-12-18",
+  "facts": [
+    "LA-01"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "author, commentary, visibility, distribution, lifecycleState, isReshareDisabledByAuthor"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "x-restli-id": "urn:li:share:TESTSHARE01"
+    },
+    "body": null
+  },
+  "bodyStatus": "recorded: the body was empty",
+  "unknown": [],
+  "expect": {
+    "kind": "post",
+    "outcome": "succeeded",
+    "externalPostId": "urn:li:share:TESTSHARE01",
+    "externalUrl": "https://www.linkedin.com/feed/update/urn:li:share:TESTSHARE01/"
+  }
+}

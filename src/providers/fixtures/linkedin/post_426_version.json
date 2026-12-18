@@ -1,0 +1,33 @@
+{
+  "case": "post_426_version",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-08",
+    "LA-10"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 426,
+    "headers": {},
+    "body": {
+      "status": 426,
+      "code": "NONEXISTENT_VERSION"
+    }
+  },
+  "bodyStatus": "UNKNOWN: LinkedIn's error body shape ({status, code}) is the documented one; A0 recorded no error body on POST. Classification uses the status only (LA-10).",
+  "unknown": [
+    "the response body (documented shape only)",
+    "the error NAME for a retired version is REPORTED by third parties, not read from LinkedIn's page"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "failed",
+    "code": "version_retired",
+    "retryable": false
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case": "post_201_without_id",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-01",
+    "LA-09"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 201,
+    "headers": {},
+    "body": null
+  },
+  "bodyStatus": "UNKNOWN: A0 always saw the header; a 201 without it was never seen. This is the safe reading of it.",
+  "unknown": [
+    "that LinkedIn ever answers 201 without x-restli-id"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "unknown",
+    "code": "unreadable_success"
+  }
+}
