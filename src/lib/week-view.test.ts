@@ -308,6 +308,10 @@ describe("first-time misreadings", () => {
     const soon = toWeekRow(row({ variantId: "v2", at: new Date("2026-12-17T08:00:30Z"), scheduledAt: new Date("2026-12-17T08:00:30Z") }), OPTS);
     expect(soon.when.startsWith("Goes out")).toBe(true);
   });
+  it("S-157: the /week failed row shows the error text scrubbed, so a screenshot never carries a Bearer token shape", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "failed", at: new Date("2026-12-15T09:00:00Z"), attemptStatus: "failed", attemptError: "LinkedIn refused this post. Bearer abcdefgh12345678xyz seen.", attemptCount: 1 }), OPTS);
+    expect(r.detail).toBe("LinkedIn refused this post. [hidden] seen.");
+  });
   it("a missed post says it will not be posted late, and Missed is a section of its own", () => {
     const r = toWeekRow(row({ variantId: "v1", status: "missed", at: new Date("2026-12-15T09:00:00Z") }), OPTS);
     expect(r.detail).toContain("not posted late");

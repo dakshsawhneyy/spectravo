@@ -13,6 +13,7 @@
 //   paused                          -> paused     (a login stopped working; nothing was posted, nothing was lost)
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
+import { scrub } from "@/lib/alerts";
 import { liveDetail, notSureDetail, platformName, sendingDetail } from "@/lib/platform-name";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
@@ -69,7 +70,7 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "failed") {
-    const base = v.attempt?.errorMessage ?? "This post could not be published. Nothing was posted.";
+    const base = v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
       label: "Failed",
@@ -124,7 +125,7 @@ export function describeVariant(v: VariantView): Shown {
         state: "retrying",
         label: "Retrying",
         detail:
-          `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${v.attempt.errorMessage}` : "."} ` +
+          `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${scrub(v.attempt.errorMessage)}` : "."} ` +
           `Spectravo will try again at ${formatInZone(v.retryAt, v.scheduledTimezone ?? null)} (attempt ${Math.min(made + 1, max)} of ${max}).`,
         link: null,
         inFlight: v.retryAt.getTime() - now.getTime() < SOON_MS,

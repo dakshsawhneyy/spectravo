@@ -86,6 +86,26 @@ describe("scheduling states (M3)", () => {
     expect(custom.late).toBeUndefined();
   });
 
+  it("S-157: a login token in a platform's error text never reaches the screen (same scrub as the export), on the failed and the retrying line", () => {
+    const jwt = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJ1c2VyLTEifQ", "c2lnbmF0dXJlLXRlc3Q"].join("."); // joined at run time: a whole token in the source is flagged by the secret scan
+    const dirty = `LinkedIn refused this post. Bearer abcdefgh12345678xyz and ${jwt}.`;
+    const failed = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: dirty }, now });
+    expect(failed.detail).toBe("LinkedIn refused this post. [hidden] and [hidden].");
+    const retry = describeVariant({
+      status: "scheduled", externalUrl: null, attempt: { status: "failed", errorMessage: dirty }, scheduledAt: new Date(now.getTime() - 60_000), retryAt: new Date(now.getTime() + 5 * 60_000), attemptCount: 1, maxAttempts: 4, now,
+    });
+    expect(retry.detail).toContain("[hidden] and [hidden]");
+    for (const text of [failed.detail, retry.detail]) {
+      expect(text).not.toMatch(/Bearer\s+\S{8,}/);
+      expect(text).not.toContain("abcdefgh12345678xyz");
+      expect(text).not.toContain("eyJ");
+    }
+    // ordinary sentences are untouched
+    expect(describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky is limiting how fast we can post right now. Nothing was posted." }, now }).detail).toBe(
+      "Bluesky is limiting how fast we can post right now. Nothing was posted.",
+    );
+  });
+
   it("retrying: says what went wrong, when it tries again, and which attempt", () => {
     const s = describeVariant({
       status: "scheduled",
