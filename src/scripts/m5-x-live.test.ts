@@ -513,6 +513,123 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     expect(post.shape).toEqual({ data: { id: "digits(19)", text: "string" } });
     expect(results().calls.find((c: { label: string }) => c.label === "users/me").path).toBe("/2/users/me");
   });
+  // ---- S-151 F7 / F8: safety rules that held in the code but that no test would have noticed breaking -----------------------------------------
+  const freshTokens = () => { tokens = fake.issueTokens(); writeTokenFile({ access_token: tokens.accessToken, refresh_token: tokens.refreshToken }); };
+  const textsPosted = () => tweetPosts().map((p) => (JSON.parse(p.body) as { text: string }).text);
+  const X1_TEXT = "Spectravo test X1, please ignore.";
+  /** Start the script, answer from the rules, and kill it the moment the first POST /2/tweets has reached the fake (a closed window, a crash). */
+  async function killAfterFirstPost(rules: Rule[]): Promise<void> {
+    const clean = { ...process.env } as Record<string, string | undefined>;
+    for (const k of Object.keys(clean)) if (k.startsWith("M5_") || k === "NODE_ENV" || k === "SPECTRAVO_M5_DIR") delete clean[k];
+    const child = spawn(process.execPath, [SCRIPT], { env: { ...clean, ...env } as NodeJS.ProcessEnv });
+    let out = "", answered = 0;
+    child.stdout.on("data", (c) => {
+      out += c;
+      const last = out.slice(out.lastIndexOf("\n") + 1);
+      const prompts = out.split("\n").filter((l) => l.startsWith("? ")).length;
+      if (last.startsWith("? ") && prompts > answered) {
+        answered = prompts;
+        const hit = rules.find(([re]) => re.test(last));
+        child.stdin.write(`${hit ? (typeof hit[1] === "function" ? hit[1]() : hit[1]) : "n"}\n`);
+      }
+    });
+    const closed = new Promise((r) => child.on("close", r));
+    const t0 = Date.now();
+    while (tweetPosts().length < 1 && Date.now() - t0 < 20_000) await new Promise((r) => setTimeout(r, 25));
+    child.kill();
+    await closed;
+  }
+
+  it("S-151 F7: a lost answer is never re-sent by a LATER run, with FakeX's duplicate filter OFF (so only the runner's own rule can stop a second X1): answer lost after storing / connection dropped / process killed in flight", async () => {
+    fake.world.duplicateFilter = false; // XA-12 is UNKNOWN: the fake must not be what saves us
+    for (const how of ["store-then-500", "store-then-drop", "store-then-hang (killed in flight)"]) {
+      fake.requests.length = 0;
+      fake.tweets.clear();
+      fs.rmSync(path.join(dir, "b0-results.json"), { force: true });
+      freshTokens();
+      if (how.startsWith("store-then-hang")) {
+        fake.postQueue = ["store-then-hang"];
+        await killAfterFirstPost(yesRules([[/revoke the token at X/i, "n"]]));
+      } else {
+        fake.postQueue = [how as "store-then-500" | "store-then-drop"];
+        await session(yesRules([[/go on with the next step/, "n"], [/revoke the token at X/i, "n"]])); // run 1 stops after X1: its outcome is unknown
+      }
+      expect(textsPosted().filter((t) => t === X1_TEXT).length, how + ": run 1").toBe(1);
+      freshTokens();
+      const r2 = await session(yesRules([[/revoke the token at X/i, "n"]])); // run 2: y to everything
+      expect(r2.out, how).toContain("X1: sent by an earlier run: NOT sent again.");
+      expect(textsPosted().filter((t) => t === X1_TEXT).length, how + ": run 1 + run 2").toBe(1);
+      expect(results().earlier_runs.length, how).toBe(1);
+    }
+  });
+
+  it("S-151 F8 (404 on DELETE): a 404 does not prove the post is gone: the posts stay on the still-online list and the screen does NOT say 'None. Every post that was sent has been deleted.' (the S-111 lesson)", async () => {
+    fake.hook = (_n, req) => (req.method === "DELETE" ? { status: 404, body: { title: "Not Found Error", status: 404, detail: "Could not find tweet" } } : undefined);
+    const r = await session(yesRules());
+    expect(deletes().length).toBe(3);
+    expect(fake.tweets.size).toBe(3); // they really are still there
+    expect(r.out).not.toContain("None. Every post that was sent has been deleted.");
+    expect(r.out).toContain("UNKNOWN: X answered 404 to the delete. That does NOT prove the post is gone.");
+    expect(r.out).toContain("(the delete answered 404: NOT proven gone, look by hand)");
+    expect(results().still_online.length).toBe(3);
+    expect(results().posts.filter((p: { online: boolean; delete: { note?: string } }) => p.online && p.delete.note === "not_found_unproven").length).toBe(3);
+  });
+
+  it("S-151 F8 (token folder inside the repo): refused before anything is read or sent, and nothing is written into the repo", async () => {
+    const inRepo = fs.mkdtempSync(path.join(REPO, "node_modules", ".m5-x-live-inrepo-"));
+    try {
+      expect(isInside(REPO, inRepo)).toBe(true);
+      fs.copyFileSync(tokenFile(), path.join(inRepo, "x.json")); // a perfectly good token file, so that only the folder rule can stop the run
+      const r = await session(yesRules(), { SPECTRAVO_M5_DIR: inRepo });
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("the token folder is inside the repo");
+      expect(fake.requests.length).toBe(0);
+      expect(tweetPosts().length).toBe(0);
+      expect(fs.readdirSync(inRepo)).toEqual(["x.json"]); // no results file, no summary
+    } finally { fs.rmSync(inRepo, { recursive: true, force: true }); }
+  });
+
+  it("S-151 F8 (post limit across runs): six starts, each answered 429 on X1 (a refused step may be tried again): exactly 4 POSTs reach X in all, then 'LIMIT' and no more", async () => {
+    const outs: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      fake.postQueue = [{ status: 429, body: { title: "Too Many Requests", detail: "synthetic" } }];
+      freshTokens();
+      const r = await session(yesRules([[/refresh the token now/, "n"], [/revoke the token at X/i, "n"]]));
+      outs.push(r.out);
+    }
+    expect(tweetPosts().length).toBe(4);
+    expect(outs[3]).toContain("STOPPED: X says too many requests"); // the 4th attempt was still sent
+    expect(outs[4]).toContain("LIMIT: the earlier run(s) already used all 4 posts.");
+    expect(outs[5]).toContain("LIMIT: the earlier run(s) already used all 4 posts.");
+    expect(results().earlier_runs.length).toBe(5);
+  });
+
+  for (const status of [401, 402, 403, 429]) {
+    it("S-151 F8 (" + status + " on DELETE): the session stops at once: the failed delete is the LAST request; the other posts stay on the still-online list", async () => {
+      fake.hook = (_n, req) => (req.method === "DELETE" ? { status, body: { title: "synthetic", detail: "synthetic " + status } } : undefined);
+      const r = await session(yesRules([[/revoke the token at X/i, "n"]]));
+      expect(r.code).toBe(2);
+      expect(deletes().length).toBe(1);
+      expect(fake.requests.at(-1)!.method).toBe("DELETE");
+      expect(r.out).toContain("STOPPED:");
+      expect(results().still_online.length).toBe(3);
+    });
+  }
+
+  it("S-151 F8 (an n at X1): without X1 nothing else is sent (X1 is the base of the other checks), however many y follow", async () => {
+    const r = await session(yesRules([[/send\?.*\(X1\)/, "n"]]));
+    expect(tweetPosts().length).toBe(0);
+    expect(r.out).toContain("X1 is the base of every other check, so without it nothing else is sent.");
+    expect(r.out).not.toContain("(X2)");
+  });
+
+  it("S-151 F8 (the gap between posts): consecutive POSTs are at least the gap apart (the test sets 900 ms; the real run uses 5 s)", async () => {
+    await session(yesRules([[/revoke the token at X/i, "n"]]), { M5_TEST_GAP_MS: "900" });
+    const at = tweetPosts().map((p) => p.at);
+    expect(at.length).toBe(4);
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], "gap before post " + (i + 1)).toBeGreaterThanOrEqual(850);
+  });
+
   it("the world switches are the only difference: the same script run against a FakeX with every assumption wrong reports them as REFUTED or NOT TESTED, never as CONFIRMED", async () => {
     const wrong: Partial<World> = { scopeInTokenResponse: false, refreshSingleUse: false, creditsCallUsd: 0.005, billBareDomainAsUrl: false, billHttpsLinkAsUrl: false, duplicateFilter: false, timelineLagReads: 99, endTimeAccepted: false, ownedReadUsdPerPost: 0.005, deleteUsd: 0.005 };
     Object.assign(fake.world, wrong);
