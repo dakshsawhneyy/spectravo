@@ -66,6 +66,8 @@ describe("the week rows, rendered", () => {
     expect(paused).toContain(">Paused</span>");
     expect(paused).toContain("login for X no longer works");
     expect(paused).toContain("Nothing was posted and nothing was lost");
+    expect(linkOf(paused, "Reconnect X")).toBe("/connect/x");
+    for (const s of ["coming", "failed", "missed"] as const) expect(html(s)).not.toContain("week-reconnect");
   });
   it("the row state is a data attribute (so the colours come from CSS), and the status chip is text, not colour alone", () => {
     expect(html("failed")).toContain('data-state="failed"');

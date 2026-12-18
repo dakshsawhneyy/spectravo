@@ -117,6 +117,10 @@ describe("one row", () => {
     expect(past.detail).toContain("Reconnect X");
     expect(past.openHref).toBe("/posts/p1");
     expect(past.platformLink).toBeNull();
+    expect(past.reconnectLink).toEqual({ href: "/connect/x", text: "Reconnect X" });
+    expect(toWeekRow(row({ variantId: "v3", status: "paused", platform: "bluesky" }), OPTS).reconnectLink).toEqual({ href: "/#connect", text: "Reconnect on the Posts page" });
+    // only a paused row has one
+    for (const status of ["scheduled", "published", "failed", "missed"]) expect(toWeekRow(row({ variantId: "v4", status, platform: "x" }), OPTS).reconnectLink, status).toBeNull();
     expect(toWeekRow(row({ variantId: "v2", status: "paused" }), OPTS).when).toBe("Due Fri, 18 Dec 2026, 14:30");
   });
   it("a scheduled post is shown in whatever zone the person chose, for the same moment", () => {

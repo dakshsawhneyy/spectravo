@@ -154,6 +154,8 @@ export type WeekRow = {
   openHref: string;
   /** The platform's own page for a live post. https only; null when unknown. */
   platformLink: { href: string; text: string } | null;
+  /** Only for a paused row (its login stopped): where to reconnect, the same address Settings uses. Null for every other state. */
+  reconnectLink: { href: string; text: string } | null;
   at: Date;
 };
 
@@ -262,8 +264,14 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     detail,
     openHref: `/posts/${input.postId}`,
     platformLink: href ? { href, text: `See it on ${name}` } : null,
+    reconnectLink: shown.state === "paused" && input.platform && isPlatformId(input.platform) ? reconnectLinkFor(input.platform, name) : null,
     at: input.at,
   };
+}
+
+/** Same addresses as the Settings account rows (src/lib/settings-view.ts): Bluesky is connected on the Posts page, the others on /connect/<platform>. */
+function reconnectLinkFor(platform: PlatformId, name: string): { href: string; text: string } {
+  return platform === "bluesky" ? { href: "/#connect", text: "Reconnect on the Posts page" } : { href: `/connect/${platform}`, text: `Reconnect ${name}` };
 }
 
 /** Sort and group. Coming up: soonest first. The other three: newest first. */

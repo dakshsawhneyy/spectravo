@@ -50,6 +50,9 @@ export function WeekRowView({ row: r }: { row: WeekRow }) {
           {r.platformLink ? (
             <a className="link-btn" href={r.platformLink.href} target="_blank" rel="noopener noreferrer">{r.platformLink.text}</a>
           ) : null}
+          {r.reconnectLink ? (
+            <Link className="link-btn" href={r.reconnectLink.href} data-testid="week-reconnect">{r.reconnectLink.text}</Link>
+          ) : null}
         </div>
       </div>
     </li>
