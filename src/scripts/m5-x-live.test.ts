@@ -604,6 +604,21 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     expect(results().earlier_runs.length).toBe(5);
   });
 
+  it("S-152 (the limit inside one run): three starts refused with 429, then a good one: its X1 is the 4th POST in all, and X2, X3 and X4 are NOT sent (the limit counts attempts of earlier runs inside this run too)", async () => {
+    for (let i = 1; i <= 3; i++) {
+      fake.postQueue = [{ status: 429, body: { title: "Too Many Requests", detail: "synthetic" } }];
+      freshTokens();
+      await session(yesRules([[/refresh the token now/, "n"], [/revoke the token at X/i, "n"]]));
+    }
+    expect(tweetPosts().length).toBe(3);
+    freshTokens();
+    const r = await session(yesRules([[/refresh the token now/, "n"], [/revoke the token at X/i, "n"], [/delete this post\?/, "y"]]));
+    expect(tweetPosts().length).toBe(4); // X1 only
+    expect(r.out).toContain("LIMIT: 4 posts have been sent already. X2 is NOT sent.");
+    expect(r.out).toContain("LIMIT: 4 posts have been sent already. X3 is NOT sent.");
+    expect(textsPosted().at(-1)).toBe(X1_TEXT);
+  });
+
   for (const status of [401, 402, 403, 429]) {
     it("S-151 F8 (" + status + " on DELETE): the session stops at once: the failed delete is the LAST request; the other posts stay on the still-online list", async () => {
       fake.hook = (_n, req) => (req.method === "DELETE" ? { status, body: { title: "synthetic", detail: "synthetic " + status } } : undefined);

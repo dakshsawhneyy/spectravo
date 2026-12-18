@@ -17,11 +17,14 @@
 //  - Before EVERY post it prints exactly what will be sent and what it may cost, and asks "send? y/N". Anything but y sends nothing.
 //  - A post is deleted only after "delete this post? y/N" and a y. Nothing else is ever deleted.
 //  - Hard stops: at most 4 posts (X1-X4) in all runs of one results folder, one at a time, 5 s apart; ANY 401, 402, 403 or 429 stops the session with a
-//    plain message (the one exception: the 403 the X4 duplicate test is MEANT to provoke is an answer, not a stop); a post is NEVER re-sent: a lost answer is
-//    "unknown, check x.com by hand".
+//    plain message, on every call (posts, deletes, reads, the X0 refresh and the old-refresh proof: a sweep test fails each of the 20 request positions of a
+//    full run). Two answers are not stops: the 403 on X4 (the duplicate test is MEANT to be refused; X4 is the last post, so the deletes still run, and
+//    only a 403 whose words name a duplicate confirms XA-12) and a 401/400 on the OLD refresh token (X refusing it is the expected answer).
+//    A post is NEVER re-sent: a lost answer is "unknown, check x.com by hand", in this run and in every later run.
 //  - Spend: every call has a ceiling price (design 11b). The ceilings are added up and a call that would take the total over $0.55 (Daksh's approved
 //    maximum) is not made. Deleting is never blocked by this (a public post must always be removable); it is still counted.
-//  - Results (no tokens): <folder>/b0-results.json and <folder>/b0-summary.txt, outside the repo. An earlier results file is never overwritten with less.
+//  - Results (no tokens, no account id, no handle): <folder>/b0-results.json and <folder>/b0-summary.txt, outside the repo. A post is saved by its post id only; the
+//    address (which holds the handle) is built when it is printed on the screen. An earlier results file is never overwritten with less.
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
@@ -486,7 +489,7 @@ function noteBalance(step, before, after, { expectFree = false } = {}) {
 }
 /** The number the person reads off the console Usage page; Enter skips. */
 async function askUsage(key, what) {
-  const a = await ask(`Console Usage page: how many dollars did ${what} add? Type the number (like 0.015) or press Enter to skip`);
+  const a = await ask(`Console Usage page: how many dollars did ${what} add? Type the number (like 0.015). Enter skips; that check then says NOT TESTED (the credit balance can lag, so it never decides alone)`);
   if (!a) return null;
   const n = parseUsd(a);
   if (n === null) { say("(not understood as an amount: skipped)"); return null; }
