@@ -104,7 +104,7 @@ export function classificationProblems(real: Record<string, string[]>, classes: 
     }
     for (const c of cols) {
       if (!known[c]) out.push(`column "${t}.${c}" is not classified in export-columns.ts`);
-      else if (SECRET_LOOKING.test(c) && known[c] !== "secret" && !NOT_SECRET_DESPITE_NAME[`${t}.${c}`]) out.push(`column "${t}.${c}" looks like a credential but is classified "${known[c]}"`);
+      else if (looksLikeCredential(c) && known[c] !== "secret" && !NOT_SECRET_DESPITE_NAME[`${t}.${c}`]) out.push(`column "${t}.${c}" looks like a credential but is classified "${known[c]}"`);
     }
     for (const c of Object.keys(known)) if (!cols.includes(c)) out.push(`export-columns.ts lists "${t}.${c}", which the schema does not have`);
   }
@@ -117,8 +117,18 @@ export function classificationProblems(real: Record<string, string[]>, classes: 
   return out;
 }
 
-/** Names that LOOK like a credential. A column with such a name must be `secret`, unless it is listed here with the reason it is not. */
-export const SECRET_LOOKING = /token|secret|password|hash|cipher|_enc$|key|session|cookie|totp|recovery|webhook|credential|verifier|state/i;
+/**
+ * Names that LOOK like a credential. A column with such a name must be `secret`, unless it is listed in NOT_SECRET_DESPITE_NAME with the reason.
+ * S-157 (S-156 finding 3): added bearer, jwt, auth, otp, pat, pin, salt, signature, private, passphrase. The three short ones (otp, pat, pin)
+ * only count as a whole word between underscores (`login_pat`, `pin`, `otp_code`), because as a substring they hit path, pattern, mapping,
+ * spinner and so on, and a guard that cries wolf gets switched off. Use looksLikeCredential(), which also skips the harmless words below.
+ */
+export const SECRET_LOOKING = /token|secret|password|hash|cipher|_enc$|key|session|cookie|totp|recovery|webhook|credential|verifier|state|bearer|jwt|auth|(?:^|_)(?:otp|pat|pin)(?:_|$)|salt|signature|private|passphrase/i;
+/** Ordinary words that contain a credential-looking piece (`author` contains `auth`). They are removed from a name before it is judged. */
+export const HARMLESS_WORDS = /author(?!i[sz])/gi; // `authorization` / `authorised` are not harmless
+export function looksLikeCredential(column: string): boolean {
+  return SECRET_LOOKING.test(column.replace(HARMLESS_WORDS, "x"));
+}
 export const NOT_SECRET_DESPITE_NAME: Record<string, string> = {
   "variant_suggestions.content_hash": "a fingerprint of the suggested text, used to skip duplicates; not a credential and not exported",
   "platform_apps.credential_source": "says where the app's keys came from (a label), holds no key",
