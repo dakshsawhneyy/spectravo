@@ -2,6 +2,7 @@ import Link from "next/link";
 import { logoutAction } from "@/app/actions";
 import { Icon, IconSprite } from "@/components/sv/icons";
 import { ExportFooterLinks } from "@/components/sv/export-links";
+import { BrowserZone } from "@/components/sv/browser-zone";
 import { ThemeToggle } from "@/components/sv/theme-toggle";
 import "@/app/sv/sv.css";
 import "@/app/sv/sv-pages.css";
@@ -23,6 +24,7 @@ export function SvShell({
   return (
     <div className="sv" data-theme="light">
       <IconSprite />
+      <BrowserZone />
       <a className="skip" href="#top">Skip to the page</a>
       <div className="wrap">
         <header className="top">

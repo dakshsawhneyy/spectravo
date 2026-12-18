@@ -170,6 +170,19 @@ describe("the settings page", () => {
     expect(action).toMatch(/if \(!user\) redirect\("\/"\)/);
     expect(page).toContain("action={saveTimezoneAction}");
   });
+  it("S-157: the first-sign-in zone goes through a Server Action (Origin check) that checks the session, with one FormData argument, and the shell mounts it", () => {
+    const action = readFileSync("src/app/settings-actions.ts", "utf8");
+    const adopt = action.slice(action.indexOf("export async function adoptBrowserTimeZoneAction"));
+    expect(adopt).toContain("(form: FormData)");
+    expect(adopt).toMatch(/const user = await getCurrentUser\(\);\s*if \(!user\) return false;/);
+    expect(adopt).toContain("userId: user.userId, workspaceId: user.workspaceId");
+    const comp = readFileSync("src/components/sv/browser-zone.tsx", "utf8");
+    expect(comp).toContain('"use client"');
+    expect(comp).toContain("Intl.DateTimeFormat().resolvedOptions().timeZone");
+    expect(comp).toContain("adoptBrowserTimeZoneAction(form)");
+    expect(comp).not.toMatch(/\bfetch\(|XMLHttpRequest|sendBeacon/); // no hand-made POST that would skip the Origin check
+    expect(readFileSync("src/components/sv/sv-shell.tsx", "utf8")).toContain("<BrowserZone />");
+  });
 });
 
 describe("the week page", () => {
