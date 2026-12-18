@@ -570,6 +570,11 @@ export const publishAttempts = pgTable(
     platformKey: text("platform_key"),
     externalPostId: text("external_post_id"),
     externalUrl: text("external_url"),
+    // M5b (B3): what this attempt was ESTIMATED to cost, in whole micro-dollars ($0.015 = 15000), and where the number came from
+    // ("x_plain@2026-12-07": the rate and the day the price was read). Written when the attempt succeeds, only for a platform that charges
+    // per post (X); NULL for everyone else and for every attempt that did not succeed. It is an estimate, never X's bill.
+    estCostMicroUsd: integer("est_cost_micro_usd"),
+    costBasis: text("cost_basis"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -593,6 +598,11 @@ export const publishAttempts = pgTable(
     check(
       "publish_attempts_succeeded_has_post_id",
       sql`${t.status} <> 'succeeded' or ${t.externalPostId} is not null`,
+    ),
+    // The estimate and its basis come together, and an estimate is never negative.
+    check(
+      "publish_attempts_cost_pair",
+      sql`(${t.estCostMicroUsd} is null) = (${t.costBasis} is null) and (${t.estCostMicroUsd} is null or ${t.estCostMicroUsd} >= 0)`,
     ),
   ],
 );

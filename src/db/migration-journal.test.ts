@@ -40,6 +40,7 @@ describe("S-142 N1: the committed migrations are in an order every already-migra
       "0005_s136_login_attempts",
       "0006_s136_totp",
       "0007_s139_known_browsers",
+      "0008_m5b_cost",
     ]);
     const at4 = j.entries[4].when;
     for (const e of j.entries.slice(5)) expect(e.when, e.tag).toBeGreaterThan(at4);
@@ -131,7 +132,9 @@ describe("S-142 N3: CI's 'schema.ts and the migrations agree' step really checks
 
   it("FAILS when schema.ts has a change nobody generated a migration for (the newest snapshot no longer matches)", () => {
     const dir = copyOfDrizzle();
-    const p = join(dir, "meta", "0007_snapshot.json");
+    // the NEWEST snapshot, whichever number it has (a later branch adds 0008, 0009 ...; a fixed name left this test green on a stale file)
+    const newest = (readJson(join(dir, "meta", "_journal.json")) as { entries: { idx: number }[] }).entries.length - 1;
+    const p = join(dir, "meta", `${String(newest).padStart(4, "0")}_snapshot.json`);
     const s = readJson(p);
     delete s.tables["public.known_browsers"]; // as if the table had just been added to schema.ts and the snapshot was never regenerated
     writeJson(p, s);

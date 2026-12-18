@@ -16,6 +16,7 @@ import { artFor } from "@/components/sv/art";
 import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import { safeReturnPath } from "@/lib/return-path";
+import { getXMonthSpend, xSpendTile } from "@/lib/x-spend";
 import { connectFirstMessage } from "@/lib/platform-name";
 import { connectBlueskyAction, loginAction, setupAction } from "./actions";
 
@@ -110,7 +111,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
   const rows = list.map((item) => summarizePost(item, { graceMinutes, maxAttempts: MAX_ATTEMPTS }));
   const channels = configuredChannels();
-
+  // M5b (B3): the X spend tile appears only once X is connected; it is an estimate from what each succeeded attempt stored, never a call to X.
+  const hasX = ((await pool.query("select 1 from connections where workspace_id = $1 and platform = 'x' limit 1", [user.workspaceId])).rowCount ?? 0) > 0;
+  const xTile = hasX ? xSpendTile(await getXMonthSpend(user.workspaceId)) : null;
   return (
     <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
       <section className="page-hero">
@@ -181,6 +184,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           )}
         </section>
       </div>
+
+      {xTile ? (
+        <section className="card pad stack-gap" aria-labelledby="xSpendH" data-testid="x-spend-tile" style={{ marginBottom: 40 }}>
+          <h2 className="sec" id="xSpendH">X spend</h2>
+          <p className="sec-sub">{xTile.headline}</p>
+          {xTile.notes.map((n) => (
+            <p className="note-line" key={n}>{n}</p>
+          ))}
+        </section>
+      ) : null}
 
       <section aria-labelledby="recentH">
         <div className="stack-gap" style={{ marginBottom: 18 }}>
