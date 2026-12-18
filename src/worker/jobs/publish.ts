@@ -36,6 +36,7 @@ import { reuseKeyFrom } from "@/lib/retry-policy";
 import { costFor } from "@/platforms/rules/cost";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
+import { capabilitiesOf } from "@/providers/capabilities";
 import type { Provider, PublishOutcome } from "@/providers/types";
 import { settleFailed, settleSucceeded } from "@/worker/jobs/settle";
 
@@ -207,7 +208,9 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
   }
   let credentials;
   try {
-    credentials = credentialsFromRow(row);
+    // A login with no refresh token by design (LinkedIn: capabilities.refresh "none") is not a damaged row. Bluesky says "session", so for
+    // it a missing refresh token still throws exactly as before M5.
+    credentials = credentialsFromRow(row, { refreshTokenOptional: capabilitiesOf(provider).refresh === "none" });
   } catch {
     // Wrong/missing ENCRYPTION_KEY or a damaged row. The message says what to check (never the secret).
     return {
