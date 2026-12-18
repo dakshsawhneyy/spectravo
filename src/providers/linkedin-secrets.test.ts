@@ -108,24 +108,11 @@ describe("test 64: nothing secret in an error message, a log line or an address 
 });
 
 describe("test 65: hostile strings", () => {
-  it("a member name that is markup is kept as plain text, bounded; the page escapes it (no dangerouslySetInnerHTML anywhere)", async () => {
+  it("a member name that is markup is kept as plain text, bounded; the page escapes it", async () => {
     fake.hook = (_n, req) => (req.url === "/v2/userinfo" ? { status: 200, body: { sub: fake.account.sub, name: '<img src=x onerror=alert(1)>"><script>' } } : undefined);
     const who = await linkedinProvider.oauth!.fetchIdentity({ accessToken: "t" });
     expect(who).toEqual({ ok: true, identity: { accountId: fake.account.sub, accountLabel: '<img src=x onerror=alert(1)>"><script>' } });
-    // the lint that makes "plain text" safe: no source file may inject HTML
-    const root = path.resolve(__dirname, "../..");
-    const hits: string[] = [];
-    const walk = (d: string) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(e.name) && !e.name.endsWith(".test.ts") && !e.name.endsWith(".test.tsx") && !p.includes("repo-safety")) {
-          if (readFileSync(p, "utf8").includes("dangerouslySetInnerHTML")) hits.push(path.relative(root, p));
-        }
-      }
-    };
-    walk(path.join(root, "src"));
-    expect(hits).toEqual([]);
+    // What makes "plain text" safe on the page is the existing lint 65 (src/repo-safety/source-bans.test.ts: no raw-HTML prop in any source file).
   });
 
   it("the post text goes out as JSON, so quotes, newlines and markup cannot break the request", async () => {
