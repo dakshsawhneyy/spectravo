@@ -9,7 +9,8 @@ import { enqueueConnectionAlerts, readAlertConfig, type AlertMessage } from "@/l
 const url = process.env.TEST_DATABASE_URL;
 
 /** Tables that are allowed to have no workspace_id: the tenant root itself. (The migrations table lives in schema "drizzle", not "public".) */
-const NO_WORKSPACE_COLUMN = new Set(["workspaces", "hello_log"]); // hello_log: the M0 smoke-test table (one row per "hello" job, no user data); it predates tenants and is named on purpose, so a NEW table cannot slip in unnamed
+const NO_WORKSPACE_COLUMN = new Set(["workspaces", "hello_log", "login_attempts"]); // hello_log: the M0 smoke-test table (one row per "hello" job, no user data); it predates tenants and is named on purpose, so a NEW table cannot slip in unnamed.
+// login_attempts (M8, S-136): the sign-in rate limiter. A row is written BEFORE anybody is signed in, so there is no workspace to put on it; it holds only SHA-256 hashes of what was typed (no email, no address, no user data), and is deleted after an hour (src/lib/login-limit.ts).
 
 describe.skipIf(!url)("61 tenant isolation (seam level)", () => {
   let pool: Pool;

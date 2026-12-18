@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
-// Security headers (design 17.3, test 63). Baseline only: CSP and HSTS stay M8 (a CSP needs per-request nonces with Next,
-// and HSTS means nothing over plain http on localhost).
+// Security headers (design 17.3, test 63). The FIXED ones live here; the two that depend on the request (a Content-Security-Policy with
+// a fresh nonce, HSTS over https) are set by src/proxy.ts (S-136 step 4) and replace the frame-ancestors-only policy below on every
+// page the proxy touches. The one below stays for the files the proxy skips (the build's own static assets).
 //   X-Content-Type-Options: nosniff        the browser must not guess a file type (no script from a mislabelled file)
 //   Referrer-Policy: no-referrer           the OAuth callback URL carries `code` and `state`: never send it on as a Referer
 //   X-Frame-Options: DENY + frame-ancestors 'none'   nobody can frame the app (clickjacking on "Post now")
@@ -12,6 +13,8 @@ const everyPage = [
   { key: "Referrer-Policy", value: "no-referrer" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  // Nothing in Spectravo needs the camera, microphone, location, payments or USB: switch them off for the page and any frame in it.
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
 ];
 const noStore = [{ key: "Cache-Control", value: "no-store" }];
 

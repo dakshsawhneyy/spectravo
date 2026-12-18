@@ -29,6 +29,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { PLATFORM_IDS } from "../platforms/rules/common";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -121,6 +122,15 @@ export const users = pgTable(
     // scrypt hash ("scrypt$N$r$p$salt$hash", see src/lib/auth.ts). Never the password.
     // Nullable only so adding the column cannot fail on a database that already has rows.
     passwordHash: text("password_hash"),
+    // Optional 2FA (S-136 step 7, src/lib/two-factor.ts). All four are NULL while 2FA was never set up.
+    //   totp_secret_enc  the authenticator secret, AES-256-GCM, bound to THIS row and column (AAD "user:<id>:totp_secret"), like the tokens
+    //   totp_key_version which ENCRYPTION_KEY produced it
+    //   totp_enabled_at  NULL while setup is half done (secret saved, first code not yet confirmed): login does not ask for a code yet
+    //   totp_last_step   the 30-second step of the last code accepted: a code is good once (replay protection)
+    totpSecretEnc: text("totp_secret_enc"),
+    totpKeyVersion: integer("totp_key_version"),
+    totpEnabledAt: timestamptz("totp_enabled_at"),
+    totpLastStep: bigint("totp_last_step", { mode: "number" }),
     displayName: text("display_name"),
     // IANA timezone name. Used to show and schedule times in the user's own clock.
     timezone: text("timezone").notNull().default("UTC"),
@@ -153,6 +163,83 @@ export const sessions = pgTable(
   (t) => [
     foreignKey({
       name: "sessions_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+// ---- 2FA recovery codes (S-136 step 7) --------------------------------------
+
+// Ten one-time codes shown once when 2FA is switched on. Only the SHA-256 of each is stored (the codes carry 80 random bits, so a
+// stolen table cannot be searched). used_at is set in the same statement that accepts a code, so a code works once.
+export const recoveryCodes = pgTable(
+  "recovery_codes",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamptz("used_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("recovery_codes_user_hash_unique").on(t.userId, t.codeHash),
+    foreignKey({
+      name: "recovery_codes_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+// ---- failed-login memory (S-136, login rate limiting) -----------------------
+
+// One row per sign-in attempt that was let through to the password check and has not (yet) succeeded. src/lib/login-limit.ts counts
+// the rows of the last 15 minutes per bucket; a bucket at its cap refuses the next attempt. It lives in the database, not in memory,
+// so a restart (or a second web process) does not hand an attacker a fresh allowance.
+// Like hello_log, this table has NO workspace_id on purpose: it is read BEFORE anybody is signed in, so there is no workspace yet.
+// key_hash is a SHA-256 of the typed email and/or the client address, never the plain text (a typed email may be anything).
+export const loginAttempts = pgTable(
+  "login_attempts",
+  {
+    id: id(),
+    // "pair" = this email from this address, "account" = this email from anywhere, "ip" = this address for any email,
+    // "known" = a browser that holds a valid known-browser cookie (src/lib/known-browser.ts; keyed by the hash of its cookie).
+    bucket: text("bucket").notNull(),
+    keyHash: text("key_hash").notNull(),
+    at: timestamptz("at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("login_attempts_bucket_key_at_idx").on(t.bucket, t.keyHash, t.at),
+    check("login_attempts_bucket_known", oneOf(t.bucket, ["pair", "account", "ip", "known"])),
+  ],
+);
+
+// ---- known browsers (S-139, answer to S-137 F1) -----------------------------
+
+// After a successful sign-in the browser gets a second random cookie ("spectravo_known"). Only its SHA-256 is stored here, like the session
+// token. A sign-in attempt that carries a valid one for the typed email is counted in its OWN small bucket and is not refused by the
+// shared account/ip buckets, so a stranger who fills those cannot keep the owner's own browser out. It is NOT a login: it grants nothing
+// by itself (the password, and the 2FA code when on, are still checked). Rows end with "sign out everywhere" and with a password change
+// (a trigger, migration 0007), and expire after 90 days.
+export const knownBrowsers = pgTable(
+  "known_browsers",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "known_browsers_user_fk",
       columns: [t.workspaceId, t.userId],
       foreignColumns: [users.workspaceId, users.id],
     }).onDelete("cascade"),
@@ -483,6 +570,11 @@ export const publishAttempts = pgTable(
     platformKey: text("platform_key"),
     externalPostId: text("external_post_id"),
     externalUrl: text("external_url"),
+    // M5b (B3): what this attempt was ESTIMATED to cost, in whole micro-dollars ($0.015 = 15000), and where the number came from
+    // ("x_plain@2026-12-07": the rate and the day the price was read). Written when the attempt succeeds, only for a platform that charges
+    // per post (X); NULL for everyone else and for every attempt that did not succeed. It is an estimate, never X's bill.
+    estCostMicroUsd: integer("est_cost_micro_usd"),
+    costBasis: text("cost_basis"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -506,6 +598,11 @@ export const publishAttempts = pgTable(
     check(
       "publish_attempts_succeeded_has_post_id",
       sql`${t.status} <> 'succeeded' or ${t.externalPostId} is not null`,
+    ),
+    // The estimate and its basis come together, and an estimate is never negative.
+    check(
+      "publish_attempts_cost_pair",
+      sql`(${t.estCostMicroUsd} is null) = (${t.costBasis} is null) and (${t.estCostMicroUsd} is null or ${t.estCostMicroUsd} >= 0)`,
     ),
   ],
 );

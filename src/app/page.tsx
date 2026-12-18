@@ -6,6 +6,7 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser, hasAnyUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
+import { lockedMessage } from "@/lib/login-messages";
 import { emptyListWords, summarizePost } from "@/lib/post-list-view";
 import { loadPostList } from "@/lib/post-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
@@ -15,6 +16,7 @@ import { artFor } from "@/components/sv/art";
 import type { PlatformId } from "@/platforms/rules";
 import { CONNECT_ERRORS } from "@/providers/bluesky";
 import { safeReturnPath } from "@/lib/return-path";
+import { getXMonthSpend, xSpendTile } from "@/lib/x-spend";
 import { connectFirstMessage } from "@/lib/platform-name";
 import { connectBlueskyAction, loginAction, setupAction } from "./actions";
 
@@ -28,6 +30,8 @@ const MESSAGES: Record<string, string> = {
   weak_password: "Use a password of at least 10 characters.",
   already_set_up: "This Spectravo already has an account. Sign in instead.",
   bad_login: "That email and password do not match.",
+  need_code: "Your password is right. This account also needs the 6-digit code from your authenticator app (or a recovery code): type it in the last box and sign in again.",
+  bad_code: "That code did not work. Type the newest 6-digit code from your authenticator app, or one of your recovery codes.",
   no_connection: connectFirstMessage("bluesky"),
   not_discardable: "That post was scheduled or sent at some point, so it cannot be discarded. Cancel it instead.",
   ...SCHEDULE_MESSAGES,
@@ -37,8 +41,8 @@ const MESSAGES: Record<string, string> = {
 const field =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-function PlainNotice({ code }: { code?: string }) {
-  const known = code ? messageFor(MESSAGES, code) : undefined;
+function PlainNotice({ code, wait }: { code?: string; wait?: string }) {
+  const known = code === "locked" ? lockedMessage(wait) : code ? messageFor(MESSAGES, code) : undefined;
   if (!code || !known) return null;
   return (
     <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
@@ -59,7 +63,7 @@ function Notice({ code, platforms = [] }: { code?: string; platforms?: PlatformI
   );
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string; next?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; p?: string; pl?: string; next?: string; w?: string }> }) {
   const q = await searchParams;
   // "Connect first, then come back" (S-093): set when the composer sent the user here. Only the composer's own addresses count.
   const returnTo = safeReturnPath(q.next);
@@ -72,7 +76,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-5 px-6 py-24">
         <h1 className="text-3xl font-semibold tracking-tight">Spectravo</h1>
-        <PlainNotice code={q.e} />
+        <PlainNotice code={q.e} wait={q.w} />
         {firstVisit ? (
           <form action={setupAction} className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
@@ -87,6 +91,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           <form action={loginAction} className="flex flex-col gap-3">
             <input name="email" aria-label="Email" type="email" required placeholder="Email" autoComplete="username" className={field} />
             <input name="password" aria-label="Password" type="password" required placeholder="Password" autoComplete="current-password" className={field} />
+            <input name="code" aria-label="2FA code (only if you turned two-factor sign-in on)" inputMode="text" placeholder="2FA code (only if you turned it on)" autoComplete="one-time-code" className={field} />
             <Button type="submit">Sign in</Button>
           </form>
         )}
@@ -106,7 +111,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
   const rows = list.map((item) => summarizePost(item, { graceMinutes, maxAttempts: MAX_ATTEMPTS }));
   const channels = configuredChannels();
-
+  // M5b (B3): the X spend tile appears only once X is connected; it is an estimate from what each succeeded attempt stored, never a call to X.
+  const hasX = ((await pool.query("select 1 from connections where workspace_id = $1 and platform = 'x' limit 1", [user.workspaceId])).rowCount ?? 0) > 0;
+  const xTile = hasX ? xSpendTile(await getXMonthSpend(user.workspaceId)) : null;
   return (
     <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
       <section className="page-hero">
@@ -177,6 +184,16 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           )}
         </section>
       </div>
+
+      {xTile ? (
+        <section className="card pad stack-gap" aria-labelledby="xSpendH" data-testid="x-spend-tile" style={{ marginBottom: 40 }}>
+          <h2 className="sec" id="xSpendH">X spend</h2>
+          <p className="sec-sub">{xTile.headline}</p>
+          {xTile.notes.map((n) => (
+            <p className="note-line" key={n}>{n}</p>
+          ))}
+        </section>
+      ) : null}
 
       <section aria-labelledby="recentH">
         <div className="stack-gap" style={{ marginBottom: 18 }}>

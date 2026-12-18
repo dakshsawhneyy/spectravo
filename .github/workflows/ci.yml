@@ -122,14 +122,11 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
 
-      - name: schema.ts and the committed migration agree
-        run: |
-          npx drizzle-kit generate
-          if [ -n "$(git status --porcelain -- drizzle)" ]; then
-            echo "src/db/schema.ts changed but drizzle/ was not regenerated (npm run db:generate):"
-            git status --porcelain -- drizzle
-            exit 1
-          fi
+      # drizzle-kit does NOT fail on two snapshots with the same parent: it prints "collision", writes nothing and exits 0, so the old
+      # "generate, then git status" passed without checking (S-140 N3). The script also checks the journal order (a migration whose `when`
+      # is not later than the one before it is silently skipped on a database that already ran the earlier one: S-140 N1).
+      - name: schema.ts and the committed migrations agree, and the journal is in order
+        run: npm run check:drizzle
 
       - name: Apply the migration to the empty database
         run: npm run db:migrate

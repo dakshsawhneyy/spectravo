@@ -33,6 +33,7 @@ import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type
 import type { PublishJobData } from "@/lib/queue";
 import { cannotDecryptMessage, noProviderMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
+import { costFor } from "@/platforms/rules/cost";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider, PublishOutcome } from "@/providers/types";
@@ -132,11 +133,16 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
     // the sweeper already flagged unknown (e.g. a very slow call).
     const where = "id = $1 and status in ('started', 'unknown')";
     if (outcome.outcome === "succeeded") {
+      // M5b (B3): the estimate is stored with the attempt at the moment it succeeds (prices change; an old row must keep the price of its day).
+      // The ONE price function, costFor; null for every platform that does not charge per post, so Bluesky rows are written exactly as before.
+      const plat = await client.query("select platform from connections where id = $1 and workspace_id = $2", [c.connectionId, c.workspaceId]);
+      const est = costFor(String(plat.rows[0]?.platform ?? ""), c.text);
       const r = await client.query(
         `update publish_attempts set status = 'succeeded', finished_at = now(),
-                external_post_id = $2, external_url = $3, error_code = null, error_message = null
+                external_post_id = $2, external_url = $3, error_code = null, error_message = null,
+                est_cost_micro_usd = $4, cost_basis = $5
           where ${where}`,
-        [c.attemptId, outcome.externalPostId, outcome.externalUrl],
+        [c.attemptId, outcome.externalPostId, outcome.externalUrl, est?.microUsd ?? null, est?.basis ?? null],
       );
       if (r.rowCount === 1) {
         await settleSucceeded(client, {
