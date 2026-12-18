@@ -25,10 +25,19 @@ Anything else answers `400` with one plain sentence (`?table=` with JSON, an unk
 Tokens, encrypted columns, key versions, password hashes, sessions, one-time or recovery codes, two-factor data, platform app
 keys, OAuth state, alert webhook data, idempotency keys. Enforced three ways:
 
-1. **By construction.** Every query names its columns (no `select *`, no `table.*`), only these tables are read: `posts`,
-   `post_variants`, `connections` (platform, account name, status, two dates), `publish_attempts`, `variant_copies`,
-   `variant_suggestions`, and `users` (the time zone column only). A unit test fails if any secret column or table name
-   appears in `export.ts`, if a query lacks `workspace_id = $1`, or if a paging query has no `limit`.
+1. **By construction, with an allow-list.** Every query names its columns (no `select *`, no `table.*`), and only these tables are
+   read: `posts`, `post_variants`, `connections` (platform, account name, status, two dates), `publish_attempts`,
+   `variant_copies`, `variant_suggestions`, and `users` (the time zone column only). **`src/lib/export-columns.ts` writes down, for
+   every column of every table in `schema.ts`, one decision: `exported`, `filter` (read to find rows, never written out),
+   `left_out` (harmless, not exported) or `secret`.** `export-columns.test.ts` fails when a table or column exists that nobody
+   classified (it compares with `schema.ts`), `export-columns.int.test.ts` does the same against the migrated database, a name that
+   looks like a credential (`token`, `secret`, `hash`, `key`, `session`, `totp`, ...) cannot be filed as anything but `secret`
+   (two named exceptions with a reason), and every column the queries in `export.ts` name must be `exported` or `filter` and never
+   `secret`. So adding a column to any table, for example next month's, breaks the build until someone says what it is.
+   Limit: the query check works by name inside the tables of one query, so a name that is `exported` in one table and `secret` in
+   another table of the SAME query would pass (none does today).
+   The same file is why the spend estimate (`est_cost_micro_usd`, `cost_basis`, migration 0008) is not in the export: it is `left_out`,
+   on purpose, until someone decides it should be.
 2. **By data.** `export.int.test.ts` plants real-shaped secrets in every secret column the database has (connection token
    ciphertext and plaintext, the app password, the encryption key, a password hash, a session hash, a platform app secret, an OAuth
    state hash and verifier, and, when the security tables exist, two-factor, recovery and known-browser hashes), exports JSON
