@@ -67,6 +67,9 @@ for (let i = 0; i < args.length; i++) {
   else die("usage: node scripts/m5-token.mjs [--platform linkedin|x] [--redirect-host localhost|127.0.0.1] | --cleanup\n(the Client ID and Secret are read from M5_CLIENT_ID / M5_CLIENT_SECRET, never from arguments)");
 }
 if (host !== "localhost" && host !== "127.0.0.1") die("--redirect-host must be localhost or 127.0.0.1");
+// S-154 N1: X cleanup deletes EVERY token file in its folder. Without SPECTRAVO_M5_DIR that is the default folder (the LinkedIn test token),
+// so in a new PowerShell window it would shred linkedin.json and leave the real X token live. Refuse, touching nothing (LinkedIn is unchanged).
+if (cleanup && IS_X && !process.env.SPECTRAVO_M5_DIR) die("refusing: --platform x --cleanup needs SPECTRAVO_M5_DIR set to the folder that holds x.json (this may be a new window). Nothing was changed, nothing was sent.");
 const id = process.env.M5_CLIENT_ID;
 const secret = process.env.M5_CLIENT_SECRET;
 if (!id || !secret) die("set M5_CLIENT_ID and M5_CLIENT_SECRET in the environment first (values are never printed)");

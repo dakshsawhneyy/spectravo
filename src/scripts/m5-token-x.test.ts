@@ -179,6 +179,29 @@ describe("scripts/m5-token.mjs --platform x (against FakeX)", () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it("S-154 N1: --platform x --cleanup refuses (exit 1, nothing sent, no file touched) when SPECTRAVO_M5_DIR is not set or empty; LinkedIn --cleanup is not refused by this rule", async () => {
+    fs.writeFileSync(file, JSON.stringify({ access_token: "dummy-not-a-token" }));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "m5-token-x-home-"));
+    const defaultDir = path.join(home, ".spectravo-m5"); // where the default folder rule looks (HOME / USERPROFILE point here)
+    fs.mkdirSync(defaultDir);
+    const other = path.join(defaultDir, "linkedin.json");
+    fs.writeFileSync(other, JSON.stringify({ access_token: "dummy-not-a-token" }));
+    try {
+      const noDir: Record<string, string | undefined> = { ...env, SPECTRAVO_M5_DIR: undefined };
+      for (const e of [noDir, { ...noDir, SPECTRAVO_M5_DIR: "" }]) {
+        const c = run(["--platform", "x", "--cleanup"], { ...e, HOME: home, USERPROFILE: home });
+        expect(await c.exit).toBe(1);
+        expect(c.err()).toContain("needs SPECTRAVO_M5_DIR");
+        expect(fake.requests).toHaveLength(0);
+        expect(fs.existsSync(other)).toBe(true);
+        expect(fs.existsSync(file)).toBe(true);
+      }
+      const li = run(["--cleanup"], { ...noDir, HOME: home, USERPROFILE: home });
+      await li.exit;
+      expect(li.err()).not.toContain("needs SPECTRAVO_M5_DIR");
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+
   it("an unknown --platform value is refused; the default platform is still LinkedIn", async () => {
     const bad = run(["--platform", "mastodon"], env);
     expect(await bad.exit).toBe(1);
