@@ -752,7 +752,8 @@ function finish(reason) {
   finished = true;
   R.ended_because = reason ?? R.ended_because ?? "unknown";
   R.finished_at = new Date().toISOString();
-  R.still_online = online(allPosts()).map((p) => ({ id: p.id, post_id: p.post_id, url: urlOf(p.post_id) }));
+  // S-151 F5: the post id only. The address (which holds the handle) is built when it is PRINTED, never saved: the results files keep no handle.
+  R.still_online = online(allPosts()).map((p) => ({ id: p.id, post_id: p.post_id }));
   const unknown = allPosts().filter((p) => p.outcome === "unknown");
   say("");
   say("==== Posts still online ====");

@@ -91,6 +91,18 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     for (const s of [...fake.issued, fake.clientSecret, ...extra]) expect(all, `leaked ${s.slice(0, 8)}...`).not.toContain(s);
   };
 
+  /** S-151 F5: the two files the run leaves behind hold no handle and no account id (the guide and the runner both say so). Checked on every file in the folder, not just the two names. */
+  const noHandleIn = () => {
+    const files = fs.readdirSync(dir).filter((n) => n.startsWith("b0-"));
+    expect(files.sort()).toEqual(["b0-results.json", "b0-summary.txt"]);
+    for (const n of files) {
+      const text = fs.readFileSync(path.join(dir, n), "utf8");
+      expect(text, `${n} holds the handle`).not.toContain(fake.account.username);
+      expect(text, `${n} holds the account id`).not.toContain(fake.account.id);
+      expect(text, `${n} holds an address with a handle`).not.toMatch(/x\.com\/[A-Za-z0-9_]+\/status/);
+    }
+  };
+
   it("happy path: every step runs, X4 is refused as a duplicate (not a stop), all 21 assumptions get a verdict, nothing is left online, no secret in any output", async () => {
     const r = await session(yesRules());
     expect(r.code).toBe(0);
@@ -146,6 +158,18 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     expect(r.out).toContain("NOT deleted (you did not type y). It stays online.");
     expect(results().still_online.length).toBe(3);
     noSecretIn(r);
+    // S-151 F5: the screen shows the address (the person has to find the posts); the FILES keep only the post id, so the handle is not saved
+    expect(r.out).toContain(`https://x.com/${fake.account.username}/status/`);
+    expect(results().still_online.every((p: Record<string, unknown>) => Object.keys(p).sort().join() === "id,post_id" && /^\d{19}$/.test(String(p.post_id)))).toBe(true);
+    noHandleIn();
+    expect(fs.readFileSync(path.join(dir, "b0-summary.txt"), "utf8")).toContain("no tokens, no account id or handle in this file");
+  });
+  it("S-151 F5: no handle and no account id in either file after a stop, an unknown outcome or a 404 delete either (the summary file too)", async () => {
+    fake.postQueue = ["ok", "store-then-500"];
+    fake.hook = (_n, req) => (req.method === "DELETE" ? { status: 404, body: { title: "Not Found Error", status: 404 } } : undefined);
+    await session(yesRules());
+    noHandleIn();
+    expect(results().still_online.length).toBeGreaterThan(0);
   });
 
   for (const status of [401, 402, 403, 429]) {
