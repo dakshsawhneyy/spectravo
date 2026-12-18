@@ -284,7 +284,57 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     const t = tableOf(r.out);
     expect(t["XA-11"].status).toBe("REFUTED");
     expect(t["XA-13"].status).toBe("REFUTED");
-    expect(t["XA-12"].status).toBe("CONFIRMED");
+    // S-151 F13: a 403 whose words do not say "duplicate" does not CONFIRM the duplicate filter (it could be any refusal)
+    expect(t["XA-12"].status).toBe("NOT TESTED");
+    expect(t["XA-12"].evidence).toContain("may be another refusal");
+  });
+  it("S-151 F13: a 403 on X4 that is NOT a duplicate answer (an account limit) is never CONFIRMED as the duplicate filter; the session still deletes what is online", async () => {
+    fake.postQueue = ["ok", "ok", "ok", { status: 403, body: { title: "Forbidden", type: "about:blank", status: 403, detail: "You are not permitted to perform this action." } }];
+    const r = await session(yesRules());
+    const t = tableOf(r.out);
+    expect(t["XA-12"].status).toBe("NOT TESTED");
+    expect(t["XA-13"].status).toBe("REFUTED");
+    expect(tweetPosts().length).toBe(4);
+    expect(deletes().length).toBe(3);
+    expect(fake.tweets.size).toBe(0);
+  });
+
+  // ---- S-151 F4: a credit balance that has not caught up must never become a verdict ----------------------------------------------------------
+  it("S-151 F4: the credits endpoint LAGS (keeps answering $5.00 while the fake really bills) and the person presses Enter at every Usage question: no false REFUTED/CONFIRMED, the verdicts that need a number say NOT TESTED", async () => {
+    fake.world.creditsStaleUsd = 5;
+    const r = await session(yesRules([[/dollars did/, ""]]));
+    expect(fake.spentUsd("post")).toBeGreaterThan(0.4); // the harm case: the bare domain and the link really cost $0.200 each
+    const t = tableOf(r.out);
+    for (const id of ["XA-01", "XA-02", "XA-10", "XA-11"]) expect(t[id].status, `${id}: ${t[id].evidence}`).toBe("NOT TESTED");
+    expect(t["XA-01"].evidence).toContain("may simply not have caught up");
+    expect(r.out).toContain("X2: the credit balance moved by $0.000 (X's balance may not have caught up yet)");
+    expect(r.out).not.toMatch(/XA-0[12] .*(REFUTED|CONFIRMED)/);
+  });
+  it("S-151 F4: the same lag but the person types the Usage page numbers: those decide (XA-01/02 confirmed at $0.200, XA-11 confirmed at $0 typed), the frozen balance decides nothing (XA-10 not tested)", async () => {
+    fake.world.creditsStaleUsd = 5;
+    const r = await session(yesRules());
+    const t = tableOf(r.out);
+    expect(t["XA-01"].status).toBe("CONFIRMED");
+    expect(t["XA-01"].evidence).toContain("the Usage page number you typed");
+    expect(t["XA-02"].status).toBe("CONFIRMED");
+    expect(t["XA-11"].status).toBe("CONFIRMED");
+    expect(t["XA-10"].status).toBe("NOT TESTED");
+  });
+  it("S-151 F4: the balance catches up halfway (late after X2, current by X3): X3's reading holds two bills ($0.400), which is neither price, so nothing is confirmed from it", async () => {
+    fake.world.creditsStaleUsd = 5;
+    let posts = 0;
+    fake.hook = (_n, req) => { if (req.method === "POST" && req.url === "/2/tweets" && ++posts === 3) fake.world.creditsStaleUsd = null; return undefined; };
+    const r = await session(yesRules([[/dollars did/, ""]]));
+    const t = tableOf(r.out);
+    expect(t["XA-01"].status).toBe("NOT TESTED");
+    expect(t["XA-02"].status, t["XA-02"].evidence).toBe("NOT TESTED");
+    expect(t["XA-02"].evidence).toContain("Type the Usage page change");
+  });
+  it("S-151 F4: a bare domain really billed at the plain price, with a lagging balance and no number typed, is NOT reported as 'not counted as a link' (the false REFUTED that would change the cost detector)", async () => {
+    fake.world.creditsStaleUsd = 5;
+    fake.world.billBareDomainAsUrl = false;
+    const r = await session(yesRules([[/dollars did/, ""]]));
+    expect(tableOf(r.out)["XA-01"].status).toBe("NOT TESTED");
   });
   it("a credits call that costs money (XA-10 refuted); a timeline that does not escape or rewrite is still equal (XA-14) and a start_time that is ignored is REFUTED (XA-15)", async () => {
     fake.world.creditsCallUsd = 0.005;

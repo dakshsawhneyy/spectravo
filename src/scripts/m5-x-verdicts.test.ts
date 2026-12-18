@@ -27,10 +27,24 @@ describe("the verdict table", () => {
     ["bare_domain_billing", { posts: { X2: created() }, balance: { X2: { before: 5, after: 4.8 } } }, "confirmed"],
     ["bare_domain_billing", { posts: { X2: created() }, balance: { X2: { before: 5, after: 4.985 } } }, "refuted"],
     ["bare_domain_billing", { posts: { X2: created() } }, "not tested"],
+    // S-151 F4: a balance (or a Usage number) that did not move is a LAGGING number, never a measured "$0" and never a verdict
+    ["bare_domain_billing", { posts: { X2: created() }, balance: { X2: { before: 5, after: 5 } } }, "not tested"],
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0 } }, "not tested"],
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0.01 } }, "not tested"],
+    ["bare_domain_billing", { posts: { X2: created() }, balance: { X2: { before: 5, after: 4.97 } } }, "not tested"], // between: a half-caught-up sum, not $0.015 and not $0.200
+    ["bare_domain_billing", { posts: { X2: created() }, balance: { X2: { before: 5, after: 4.6 } } }, "not tested"], // two bills seen at once ($0.400)
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0.03 } }, "refuted"], // a typed number is a measurement: neither price
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0.016 } }, "refuted"], // about $0.015: the plain price applies
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0 }, balance: { X2: { before: 5, after: 4.8 } } }, "not tested"], // the typed number wins, and it is below the plain price
+    ["bare_domain_billing", { posts: { X2: created() }, usage: { X2: 0.2 }, balance: { X2: { before: 5, after: 5 } } }, "confirmed"], // typed number right, balance late: still confirmed
     ["bare_domain_billing", { posts: { X2: { outcome: "unknown" } }, usage: { X2: 0.2 } }, "not tested"],
     ["https_link_billing", { posts: { X3: created() }, usage: { X3: 0.2 } }, "confirmed"],
     ["https_link_billing", { posts: { X3: created() }, usage: { X3: 0.015 } }, "refuted"],
     ["https_link_billing", { posts: {} }, "not tested"],
+    ["https_link_billing", { posts: { X3: created() }, balance: { X3: { before: 5, after: 5 } } }, "not tested"],
+    ["https_link_billing", { posts: { X3: created() }, usage: { X3: 0 } }, "not tested"],
+    ["https_link_billing", { posts: { X3: created() }, balance: { X3: { before: 5, after: 4.6 } } }, "not tested"], // X2's late bill and X3's together: $0.400 is not the link price
+    ["https_link_billing", { posts: { X3: created() }, balance: { X3: { before: 5, after: 4.8 } } }, "confirmed"],
     // XA-03 single use
     ["refresh_single_use", { old_refresh: { status: 400, error: "invalid_grant" } }, "confirmed"],
     ["refresh_single_use", { old_refresh: { status: 401 } }, "confirmed"],
@@ -70,17 +84,25 @@ describe("the verdict table", () => {
     ["credits_shape", { credits: { status: 200, where: "top", fieldsPresent: true, valueType: "string" } }, "confirmed"],
     ["credits_shape", { credits: { status: 200, where: null, fieldsPresent: false, valueType: "nothing" } }, "refuted"],
     ["credits_shape", { credits: { status: 404 } }, "refuted"],
-    ["credits_call_cost", { credits_a: 4.5, credits_b: 4.5 }, "confirmed"],
+    // XA-10: "did not move" proves "free" only when the balance is known to move at all in this run (S-151 F4)
+    ["credits_call_cost", { credits_a: 4.5, credits_b: 4.5 }, "not tested"],
+    ["credits_call_cost", { credits_a: 4.5, credits_b: 4.5, balance: { X2: { before: 4.5, after: 4.5 } } }, "not tested"],
+    ["credits_call_cost", { credits_a: 4.5, credits_b: 4.5, balance: { X2: { before: 4.5, after: 4.3 } } }, "confirmed"],
     ["credits_call_cost", { credits_a: 4.5, credits_b: 4.495 }, "refuted"],
     ["credits_call_cost", { credits_a: 4.5, credits_b: null }, "not tested"],
     // XA-11..13 duplicate
-    ["refused_bills", { posts: { X4: { http_status: 403 } }, usage: { X4: 0 } }, "confirmed"],
+    ["refused_bills", { posts: { X4: { http_status: 403 } }, usage: { X4: 0 } }, "confirmed"], // only a typed number confirms "not billed"
     ["refused_bills", { posts: { X4: { http_status: 403 } }, usage: { X4: 0.015 } }, "refuted"],
-    ["refused_bills", { posts: { X4: { http_status: 403 } }, balance: { X4: { before: 4, after: 4 } } }, "confirmed"],
+    ["refused_bills", { posts: { X4: { http_status: 403 } }, balance: { X4: { before: 4, after: 4 } } }, "not tested"], // S-151 F4: a balance that did not move may be late
     ["refused_bills", { posts: { X4: { http_status: 403 } }, balance: { X4: { before: 4, after: 3.985 } } }, "refuted"],
-    ["refused_bills", { posts: { X4: { http_status: 403 } }, credits_call_usd: 0.005, balance: { X4: { before: 4, after: 3.995 } } }, "confirmed"], // the credit read's own price is taken off
+    ["refused_bills", { posts: { X4: { http_status: 403 } }, credits_call_usd: 0.005, balance: { X4: { before: 4, after: 3.995 } } }, "not tested"], // the credit read's own price is taken off: nothing left, which is not proof
+    ["refused_bills", { posts: { X4: { http_status: 403 } }, usage: { X4: 0.005 } }, "not tested"], // between nothing and one plain post
+    ["refused_bills", { posts: { X4: { http_status: 403 } }, usage: { X4: 0 }, balance: { X4: { before: 4, after: 3.985 } } }, "confirmed"], // the typed number wins
     ["refused_bills", { posts: { X4: { http_status: 201 } }, usage: { X4: 0.015 } }, "not tested"],
-    ["duplicate_403", { posts: { X4: { http_status: 403 } } }, "confirmed"],
+    // S-151 F13: only a 403 whose words name a duplicate confirms the duplicate filter; any other 403 may be a permission or an account limit
+    ["duplicate_403", { posts: { X4: { http_status: 403, title: "Forbidden", detail: "You are not allowed to create a Tweet with duplicate content." } } }, "confirmed"],
+    ["duplicate_403", { posts: { X4: { http_status: 403 } } }, "not tested"],
+    ["duplicate_403", { posts: { X4: { http_status: 403, title: "Forbidden", detail: "You are not permitted to perform this action." } } }, "not tested"],
     ["duplicate_403", { posts: { X4: { http_status: 201 } } }, "refuted"],
     ["duplicate_403", { posts: { X4: { http_status: 400 } } }, "refuted"],
     ["duplicate_403", { posts: {} }, "not tested"],

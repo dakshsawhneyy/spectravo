@@ -477,6 +477,13 @@ async function unknownGate(rec) {
   say(`${rec.id}: the outcome is unknown, so it may be live. Look at your profile on x.com (text starting "Spectravo test") before anything else.`);
   if (!yes(await ask("go on with the next step? y/N"))) throw new Halt(`Stopped by you after ${rec.id} (outcome unknown).`);
 }
+/** What the credit balance did across a step. A balance that did not move is NOT "the step was free": X's number may lag (S-151 F4). */
+function noteBalance(step, before, after, { expectFree = false } = {}) {
+  if (typeof before !== "number" || typeof after !== "number") { say(`${step}: the credit balance could not be read before and after, so the Usage page change you type below is the only measure.`); return; }
+  const d = Math.round((before - after) * 1e6) / 1e6;
+  const late = d < 0.0145;
+  say(`${step}: the credit balance moved by ${usd(d)}${late ? (expectFree ? " (that is what 'not billed' looks like, and also what a balance that has not caught up looks like)" : " (X's balance may not have caught up yet)") : ""}. ${late ? "Only the Usage page change you type next decides this one." : "The Usage page change you type next is the better measure."}`);
+}
 /** The number the person reads off the console Usage page; Enter skips. */
 async function askUsage(key, what) {
   const a = await ask(`Console Usage page: how many dollars did ${what} add? Type the number (like 0.015) or press Enter to skip`);
@@ -620,6 +627,7 @@ async function session() {
     if (x2.outcome === "created" || x2.outcome === "unknown") {
       const after = await readCredits("after X2");
       R.obs.balance.X2 = { before, after };
+      noteBalance("X2", before, after);
       if (x2.outcome === "created") await askUsage("X2", "X2 (the bare-domain post)"); else await unknownGate(x2);
     }
   }
@@ -631,6 +639,7 @@ async function session() {
     if (x3.outcome === "created" || x3.outcome === "unknown") {
       const after = await readCredits("after X3");
       R.obs.balance.X3 = { before: R.obs.balance.X2?.after ?? null, after };
+      noteBalance("X3", R.obs.balance.X3.before, after);
       if (x3.outcome === "created") await askUsage("X3", "X3 (the link post)"); else await unknownGate(x3);
     }
   }
@@ -646,6 +655,7 @@ async function session() {
     if (x4.outcome === "refused" || x4.outcome === "created") {
       const after = await readCredits("after X4");
       R.obs.balance.X4 = { before, after };
+      noteBalance("X4", before, after, { expectFree: x4.outcome === "refused" });
       if (x4.outcome === "created") say("X4: X ACCEPTED the identical text (XA-12 refuted): a second post exists and will be offered for deletion.");
       await askUsage("X4", "X4 (the duplicate)");
     } else if (x4.outcome === "unknown") await unknownGate(x4);

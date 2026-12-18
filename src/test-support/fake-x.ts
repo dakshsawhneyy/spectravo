@@ -49,6 +49,8 @@ export type World = {
   creditsAsStrings: boolean;
   /** XA-10: dollars one credits call is billed. */
   creditsCallUsd: number;
+  /** S-151 F4 (not an XA wire: a way to run the runner against a LAGGING balance). When a number, GET /2/usage/credits keeps answering it while the real balance falls; null = the balance is current. */
+  creditsStaleUsd: number | null;
   /** XA-01 / XA-02: what counts as "with URL". */
   billBareDomainAsUrl: boolean;
   billHttpsLinkAsUrl: boolean;
@@ -80,7 +82,7 @@ export type World = {
 
 const DEFAULT_WORLD: World = {
   scopeInTokenResponse: true, grantWrite: true, refreshSingleUse: true, refreshGivesNewRefreshToken: true,
-  creditsShape: "data", creditsAsStrings: false, creditsCallUsd: 0,
+  creditsShape: "data", creditsAsStrings: false, creditsCallUsd: 0, creditsStaleUsd: null,
   billBareDomainAsUrl: true, billHttpsLinkAsUrl: true,
   duplicateFilter: true, duplicateBodyNamesDuplicate: true, refusedPostBills: false,
   timelineEscapesHtml: true, timelineRewritesLinks: true, startTimeWorks: true, endTimeAccepted: true,
@@ -318,7 +320,7 @@ export class FakeX {
     const w = this.world;
     this.charge("credits-call", w.creditsCallUsd);
     const fmt = (n: number) => (w.creditsAsStrings ? n.toFixed(6) : Math.round(n * 1e6) / 1e6);
-    const total = this.balanceUsd;
+    const total = w.creditsStaleUsd ?? this.balanceUsd;
     const payload = { total_balance: fmt(total), prepaid_balance: fmt(total), free_balance: fmt(0) };
     send({ status: 200, body: w.creditsShape === "data" ? { data: payload } : payload });
   }
