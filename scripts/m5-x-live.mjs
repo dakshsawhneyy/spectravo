@@ -208,7 +208,7 @@ function mergedObs() {
 function reserve(label, ceiling, { exempt = false } = {}) {
   const sum = R.spend.ceiling_sum_usd;
   if (!exempt && sum + ceiling > CAP_USD + 1e-9) {
-    throw new Halt(`STOPPED: spend cap. ${label} could cost up to ${usd(ceiling)}; the ceilings so far add up to ${usd(sum)}; together that passes your maximum of ${usd(CAP_USD)}. Nothing more is sent (deleting is still offered). Look at the Usage page in the X console.`, { kind: "abort" });
+    throw new Halt(`STOPPED: spend cap. ${label} could cost up to ${usd(ceiling)}; the ceilings so far add up to ${usd(sum)}; together that passes your maximum of ${usd(CAP_USD)}. Nothing more is sent unless you choose the revoke below (deleting is still offered). Look at the Usage page in the X console.`, { kind: "abort" });
   }
   R.spend.ceiling_sum_usd = Math.round((sum + ceiling) * 1e6) / 1e6;
   R.spend.calls.push({ label, ceiling_usd: ceiling });
@@ -253,15 +253,15 @@ const errText = (r) => (r.status === null ? `no answer (${r.error})` : `HTTP ${r
 /** 401, 402, 403 and 429 stop the whole session, always. */
 function hardStop(r, what) {
   const p = problem(r);
-  if (r.status === 401) throw new Halt(`STOPPED: X does not accept the token (HTTP 401 on ${what}). It may have expired or been revoked. Nothing more is sent. Run scripts/m5-token.mjs --platform x again.`, { kind: "abort", tokenDead: true, noMoreCalls: true });
-  if (r.status === 402) throw new Halt(`STOPPED: X says your credit is empty (HTTP 402 on ${what}). Add credits at console.x.com, then run this again: steps already sent are not sent again. Nothing more is sent.`, { kind: "abort", noMoreCalls: true });
+  if (r.status === 401) throw new Halt(`STOPPED: X does not accept the token (HTTP 401 on ${what}). It may have expired or been revoked. Nothing more is sent unless you choose the revoke below. Run scripts/m5-token.mjs --platform x again.`, { kind: "abort", tokenDead: true, noMoreCalls: true });
+  if (r.status === 402) throw new Halt(`STOPPED: X says your credit is empty (HTTP 402 on ${what}). Add credits at console.x.com, then run this again: steps already sent are not sent again. Nothing more is sent unless you choose the revoke below.`, { kind: "abort", noMoreCalls: true });
   if (r.status === 403) {
     const enrol = /client-not-enrolled/i.test(`${p.type} ${p.title} ${p.detail}`);
-    throw new Halt(`STOPPED: X refused permission (HTTP 403 on ${what}${enrol ? ", client-not-enrolled: the app must be Pay-per-use + Production, wizard step 4" : p.detail ? `: ${p.detail}` : ""}). Nothing more is sent.`, { kind: "abort", noMoreCalls: true });
+    throw new Halt(`STOPPED: X refused permission (HTTP 403 on ${what}${enrol ? ", client-not-enrolled: the app must be Pay-per-use + Production, wizard step 4" : p.detail ? `: ${p.detail}` : ""}). Nothing more is sent unless you choose the revoke below.`, { kind: "abort", noMoreCalls: true });
   }
   if (r.status === 429) {
     const reset = r.headers?.get?.("x-rate-limit-reset");
-    throw new Halt(`STOPPED: X says too many requests (HTTP 429 on ${what}${reset && /^\d{9,12}$/.test(reset) ? `, resets at ${new Date(Number(reset) * 1000).toISOString()}` : ""}). Nothing more is sent; try again later.`, { kind: "abort", noMoreCalls: true });
+    throw new Halt(`STOPPED: X says too many requests (HTTP 429 on ${what}${reset && /^\d{9,12}$/.test(reset) ? `, resets at ${new Date(Number(reset) * 1000).toISOString()}` : ""}). Nothing more is sent unless you choose the revoke below; try again later.`, { kind: "abort", noMoreCalls: true });
   }
 }
 
@@ -597,7 +597,7 @@ async function session() {
     throw new Halt("Not started: if the app belongs to another account, reading costs 5 times more and the ceiling passes your maximum (design 11b, A2). Create the app under the posting account. Nothing was sent.");
   }
   if (EARLIER.length) {
-    if (attempts >= MAX_POSTS) throw new Halt(`LIMIT: the earlier run(s) already used all ${MAX_POSTS} posts. Nothing more is sent. Delete the posts listed above by hand.`);
+    if (attempts >= MAX_POSTS) throw new Halt(`LIMIT: the earlier run(s) already used all ${MAX_POSTS} posts. Nothing more is sent unless you choose the revoke below. Delete the posts listed above by hand.`);
     if (!yes(await ask("Go on from where the earlier run(s) stopped? Steps already sent are NOT sent again. y/N"))) throw new Halt("Stopped by you: nothing was sent. The earlier results are kept.");
   }
   await x0();
