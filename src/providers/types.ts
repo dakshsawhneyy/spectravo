@@ -37,6 +37,9 @@ export type PublishOutcome =
   | { outcome: "failed"; code: string; message: string; retryable: boolean }
   | { outcome: "unknown"; code: string; message: string };
 
+/** Who may see a post (LinkedIn's two values that A0 sent). The default everywhere is "PUBLIC". */
+export type PostVisibility = "PUBLIC" | "CONNECTIONS";
+
 export type StatusResult =
   | { state: "exists"; externalPostId: string; externalUrl: string }
   | { state: "absent" }
@@ -138,6 +141,12 @@ export interface Provider {
     app?: AppCredentials;
     /** M5: run `fn` while holding the one per-connection refresh lock (X's single-use refresh token). */
     withRefreshLock?: <T>(fn: () => Promise<T>) => Promise<T>;
+    /**
+     * M5 (LinkedIn only; other providers ignore it): who may see the post. Default "PUBLIC", what a scheduler normally posts. There is NO
+     * user-facing option for it yet and nothing in the product may promise restricted visibility (A0: CONNECTIONS was accepted and
+     * looked connections-only on 5 posts, but LinkedIn cannot be read back to confirm it).
+     */
+    visibility?: PostVisibility;
   }): Promise<PublishOutcome>;
 
   /** Does the post we tried to send with this key exist? Needs no login (Bluesky). `ctx` is for platforms that DO need one. */
