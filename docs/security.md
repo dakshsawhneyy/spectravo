@@ -152,12 +152,15 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 | `connect/actions.ts#acknowledgeCallbackAction` | Server Action | records that the callback address was changed in the platform's portal | yes | covered: proxy + Next Origin check |
 | `connect/actions.ts#startOAuthAction` | Server Action | stores a one-time OAuth `state` (and an encrypted PKCE verifier), then redirects to the platform | yes | covered: proxy + Next Origin check; `startOAuth` also checks the page's `Origin` against `APP_BASE_URL` itself (`checkConnectAllowed`) |
 | `api/oauth/[platform]/callback/route.ts#GET` | route handler | **saves a connection** (the platform's redirect back, `?code=...&state=...`) | yes (no session: nothing is consumed or saved) | not needed: one-time `state`. It is a GET because the platform redirects the browser here, so the proxy cannot require an `Origin`; a forged callback is stopped by the `state`: random, single-use, bound to this person (user + workspace) and platform, and consumed before anything else happens (design 4d; `src/lib/oauth/callback.ts`) |
+| `settings-actions.ts#saveTimezoneAction` | Server Action | saves the signed-in person's time zone (validated `Area/Place` name; their own `users` row only) | yes | covered: proxy + Next Origin check |
+| `api/export/route.ts#GET` | route handler | nothing (reads the signed-in workspace's posts, schedule, attempts and account labels in pages of 200 rows; the allow-list of columns is `src/lib/export-columns.ts`, see `docs/export.md`) | yes (no session: 401, nothing is read) | not needed: read-only. A cross-site page cannot read the answer (`SameSite=Lax` cookie, `Content-Disposition: attachment`, `nosniff`, `no-store`, no CORS header), and a forced top-level download lands on the person's own machine |
 | `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
 | `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
 | `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
 
-There are no "settings" routes yet (alert channels are environment variables). The connect page and the OAuth callback (M5) are in the table
-above; any new action or route must be added to it or the test fails.
+The only settings write is the time zone (`saveTimezoneAction`; alert channels are environment variables, so there is no route for them).
+The connect page and the OAuth callback (M5) and the export download (M6) are in the table above; any new action or route must be added to
+it or the test fails.
 
 **Finding F1 (not fixed here, flagged):** `/api/hello` is the M1 smoke test ("delete in M2", still used by `scripts/smoke.sh` and the CI
 compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot
