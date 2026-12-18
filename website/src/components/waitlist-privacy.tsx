@@ -32,16 +32,16 @@ export function PrivacyDetails() {
     ["What is stored", "Your email address, your optional answer, the time you signed up, the page you came from and your IP address. Buttondown records the last three."],
     [
       "Why",
-      "To tell you if a hosted Spectravo launches, and to judge demand. Our basis for using your data is your consent. Proposed, for Daksh to confirm: because Spectravo is built in public, we may publish the count and the answers, never with names or email addresses. No ads, no selling.",
+      "To tell you if a hosted Spectravo launches, and to judge demand. Our basis for using your data is your consent. Because Spectravo is built in public, we may publish the number of sign-ups and the answers, never with names or email addresses. No ads, no selling.",
     ],
     ["Who handles it", "Buttondown, a newsletter service in the United States (it stores the list for us and acts as our processor). Your data is therefore sent to and kept in the USA."],
     [
       "Confirming",
-      "Buttondown emails you to confirm your address (go-live check for Daksh: the account must keep double opt-in switched on). Until you confirm, the address is stored but marked unconfirmed.",
+      "Buttondown emails you to confirm your address. Until you confirm, the address is stored but marked unconfirmed.",
     ],
     [
       "How long",
-      "Until you unsubscribe or ask for deletion. Proposed, for Daksh to confirm: the list is deleted or re-confirmed when the hosted-version decision is made (planned for March 2027).",
+      "Until you unsubscribe or ask for deletion. The list is deleted or re-confirmed when the hosted-version decision is made (planned for March 2027).",
     ],
     [
       "Your rights",
@@ -50,7 +50,7 @@ export function PrivacyDetails() {
     ["Your answer", "Please don't put anything private in it."],
     [
       "Cookies",
-      "This page sets none and has no analytics or tracking scripts. After you submit you are on Buttondown\u2019s own page, which has its own cookie rules (to be checked once the account exists).",
+      "This page sets none and has no analytics or tracking scripts. After you submit you are on Buttondown\u2019s own page, which has its own cookie rules.",
     ],
   ];
   return (

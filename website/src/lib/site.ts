@@ -56,13 +56,13 @@ export const repoFile = (path: string) => `${REPO_URL}/blob/main/${path}`;
 // switched off (disabled fields, no action URL, a visible "not live" note) so nothing real can be submitted.
 // To go live: replace the value with the real username (letters, digits, "-" or "_"), set PRIVACY_CONTACT, and set PRIVACY_APPROVED
 // to true once Daksh has approved the privacy text; then rebuild and re-check the page.
-export const BUTTONDOWN_USERNAME = "REPLACE_WITH_BUTTONDOWN_USERNAME";
+export const BUTTONDOWN_USERNAME = "hellobro";
 if (!/^[A-Za-z0-9_-]+$/.test(BUTTONDOWN_USERNAME)) throw new Error("BUTTONDOWN_USERNAME may only contain letters, digits, '-' and '_'");
 /** Buttondown's embed-subscribe endpoint: a plain HTML form POST (their docs say do not use fetch). */
 export const WAITLIST_ACTION = `https://buttondown.com/api/emails/embed-subscribe/${BUTTONDOWN_USERNAME}`;
 /** Contact address for the privacy notice (deletion requests). Daksh has not chosen one yet, so the page shows it as a gap. */
-export const PRIVACY_CONTACT: string | null = null;
+export const PRIVACY_CONTACT: string | null = "hellobro23456789@gmail.com";
 /** Daksh has read and approved the privacy notice (src/components/waitlist-privacy.tsx). Set to true ONLY then: it removes every DRAFT label. */
-export const PRIVACY_APPROVED = false;
+export const PRIVACY_APPROVED = true;
 /** The form only goes live when ALL are set: a real username, a contact address for deletion requests, and the approved privacy text. */
 export const WAITLIST_LIVE = !BUTTONDOWN_USERNAME.startsWith("REPLACE_") && PRIVACY_CONTACT !== null && PRIVACY_APPROVED;
