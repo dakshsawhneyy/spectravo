@@ -11,7 +11,7 @@ import { getProvider } from "@/providers";
 import { WizardSteps, ChecklistView } from "@/components/wizard/wizard-steps";
 import { CheckPasted } from "@/components/wizard/check-pasted";
 import { X_WIZARD } from "@/wizard/x.steps";
-import { xChecklist } from "@/wizard/wizard-model";
+import { notReadyNote, xChecklist } from "@/wizard/wizard-model";
 import { acknowledgeCallbackAction, saveAppKeysAction, startOAuthAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -86,7 +86,7 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   const openStep = connection ? 11 : app ? 10 : 1;
   const checklist = (
     <ChecklistView
-      items={xChecklist({ connected: Boolean(connection), scopes: connection?.scopes ?? null, accountLabel: connection?.account_label ?? null, lastCheck: connection?.last_check ?? null })}
+      items={xChecklist({ connected: Boolean(connection), status: connection?.status ?? null, scopes: connection?.scopes ?? null, accountLabel: connection?.account_label ?? null, lastCheck: connection?.last_check ?? null })}
     />
   );
 
@@ -122,7 +122,16 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
 
-      {isX ? (
+      {isX && !available ? (
+        // S-151 F10: no X provider in this version, so Connect cannot work: the steps (which include buying credits) stay folded behind a warning
+        <section className="card pad stack-gap" aria-label="Connecting X is not ready">
+          <p className="alert plain" role="status">{notReadyNote(name)}</p>
+          <details>
+            <summary>Show the steps anyway (preview)</summary>
+            <WizardSteps def={X_WIZARD} name={name} callback={callback} openStep={0} slots={{ paste: keysBlock, connect: connectBlock, checklist }} />
+          </details>
+        </section>
+      ) : isX ? (
         <WizardSteps def={X_WIZARD} name={name} callback={callback} openStep={openStep} slots={{ paste: keysBlock, connect: connectBlock, checklist }} />
       ) : (
         <>

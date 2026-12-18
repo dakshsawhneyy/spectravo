@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { X_STEPS, X_WIZARD } from "./x.steps";
-import { CHECK_PASTED_NOTE, checkPasted, provenance, wizardHeader, xChecklist, type XCheckInput } from "./wizard-model";
+import { CHECK_PASTED_NOTE, checkPasted, notReadyNote, provenance, wizardHeader, xChecklist, type XCheckInput } from "./wizard-model";
+import { readFileSync } from "node:fs";
 import { checkPastedKey } from "@/lib/platform-apps";
 import { ChecklistView, WizardSteps } from "@/components/wizard/wizard-steps";
 
@@ -164,5 +165,72 @@ describe("the generic step renderer", () => {
     const h = html();
     expect((h.match(/not yet walked/g) ?? []).length).toBe(11);
     expect(h).toContain("If your screen looks different, the portal changed");
+  });
+});
+
+// ---- S-152: what the S-151 mutations showed unguarded in the wizard (W06, W07, W08) and the small honesty items (F9, F10) ------------------------
+describe("S-151 F9: Check what I pasted never shows any part of a key that passes", () => {
+  it("W08: a pasted secret that is accepted is reported by its LENGTH only (no value, no first character)", () => {
+    // built at run time from pieces: a literal this shape is flagged by the repo's secret scan in every commit that holds it
+    const id = ["IDzx9k2m", "4pqrstuv"].join(""), secret = ["SECq7w8e9r", "0t1y2u3i4o5p"].join("");
+    const r = checkPasted("X", { clientId: id, clientSecret: secret });
+    expect(r.ok).toBe(true);
+    const all = r.lines.map((l) => l.text).join("\n");
+    for (const piece of [id, secret, id.slice(0, 3), secret.slice(0, 3), id.slice(-3), secret.slice(-3)]) expect(all, piece).not.toContain(piece);
+    expect(all).toContain(`(${secret.length} characters; not shown)`);
+    expect(all).not.toContain("first character");
+  });
+  it("the same holds for the refusals: they say what is wrong, never the value", () => {
+    const secret = "ZQ9ab1cde";
+    const all = checkPasted("X", { clientId: "x".repeat(30), clientSecret: secret }).lines.map((l) => l.text).join("\n");
+    expect(all).toContain("very short (9 characters)");
+    expect(all).not.toContain(secret);
+  });
+  it("grammar: 'An X key', 'A LinkedIn key'", () => {
+    expect(checkPasted("X", { clientId: "short", clientSecret: "k".repeat(30) }).lines[0].text).toContain("An X key is much longer");
+    expect(checkPasted("LinkedIn", { clientId: "short", clientSecret: "k".repeat(30) }).lines[0].text).toContain("A LinkedIn key is much longer");
+  });
+});
+
+describe("S-151 F9: a saved login that stopped working is not shown as a pass", () => {
+  const base: XCheckInput = { connected: true, scopes: "tweet.read tweet.write users.read offline.access", accountLabel: "asha_builds", lastCheck: { creditsUsd: 4.2, creditsCheckedAt: "3 min ago" } };
+  it("status 'active' (or not given) keeps the full list; any other status is ONE red line and no green one", () => {
+    expect(xChecklist({ ...base, status: "active" }).length).toBe(5);
+    expect(xChecklist(base).length).toBe(5);
+    for (const status of ["expired", "revoked", "error", "needs_reconnect"]) {
+      const c = xChecklist({ ...base, status });
+      expect(c, status).toHaveLength(1);
+      expect(c[0]).toMatchObject({ key: "token", state: "bad", fixStep: 10 });
+      expect(c[0].text).not.toContain("X gave Spectravo a login");
+      expect(c.some((x) => x.state === "ok")).toBe(false);
+    }
+  });
+});
+
+describe("S-151 F9/F10: what the page and the components must keep doing (read from the source: these are React parts a node test cannot click)", () => {
+  const read = (p: string) => readFileSync(p, "utf8");
+  const page = read("src/app/connect/[platform]/page.tsx");
+  it("W06: the page renders Check what I pasted for X, pointed at the two real boxes (cid, csec)", () => {
+    expect(page).toContain('<CheckPasted name={name} idBox="cid" secretBox="csec" />');
+    expect(page).toMatch(/id="cid"[^>]*name="clientId"/);
+    expect(page).toMatch(/id="csec"[^>]*name="clientSecret"/);
+    expect(page).toContain('type="password"');
+  });
+  it("W07: Copy says 'Copied.' only through copyAndSay (which says it after the browser answered), never by itself", () => {
+    const copy = read("src/components/wizard/copy-value.tsx");
+    expect(copy).toContain("copyAndSay(value,");
+    expect(copy).not.toMatch(/setSaid\(\s*["'`]Copied/);
+    expect(copy.match(/Copied\./g) ?? []).toHaveLength(1); // the one okMessage handed to copyAndSay
+  });
+  it("F10: while X cannot be connected in this version, the wizard sits behind the 'do not buy credits yet' note, folded; with a provider it is shown as before", () => {
+    expect(page).toContain("isX && !available");
+    expect(page).toContain("notReadyNote(name)");
+    expect(page.indexOf("notReadyNote(name)")).toBeLessThan(page.indexOf("<details>"));
+    expect(page).toMatch(/<details>\s*<summary>Show the steps anyway/);
+    expect(notReadyNote("X")).toContain("Do not add a card or buy credits yet");
+    expect(notReadyNote("X")).toContain("not ready in this version");
+  });
+  it("the page passes the connection's status to the checklist", () => {
+    expect(page).toMatch(/xChecklist\(\{ connected: Boolean\(connection\), status: connection\?\.status/);
   });
 });

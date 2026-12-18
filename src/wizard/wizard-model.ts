@@ -25,6 +25,9 @@ export type PasteResult = { ok: boolean; lines: PasteLine[] };
 /** The button's own label says what it does; this sentence sits next to it. */
 export const CHECK_PASTED_NOTE = "This only looks at what you typed. It does not ask X: X cannot check keys until you log in.";
 
+/** "an X key", "a LinkedIn key": X is said "ex". */
+export const an = (name: string) => (/^[aeiou]/i.test(name) || name === "X" ? "An" : "A");
+
 const SHORT = 10; // "very short" (design 8c). A real key is far longer; the exact shape of X's keys is UNKNOWN, so nothing else about the shape is checked.
 
 function one(name: string, label: string, raw: unknown, field: PasteLine["field"]): PasteLine {
@@ -33,8 +36,8 @@ function one(name: string, label: string, raw: unknown, field: PasteLine["field"
   if (v.length > 512) return { field, ok: false, text: `${label} is far too long to be a key. Did you paste a whole page?` };
   if (/\s/.test(v)) return { field, ok: false, text: `${label} has a space or a line break in it. Copy only the key.` };
   if (/["'`]/.test(v)) return { field, ok: false, text: `${label} has a quote mark in it. Copy only the key, without quotes.` };
-  if (v.length < SHORT) return { field, ok: false, text: `${label} is very short (${v.length} characters). A ${name} key is much longer: copy it again.` };
-  return { field, ok: true, text: `${label} looks like a key (${v.length} characters; the first character is not shown).` };
+  if (v.length < SHORT) return { field, ok: false, text: `${label} is very short (${v.length} characters). ${an(name)} ${name} key is much longer: copy it again.` };
+  return { field, ok: true, text: `${label} looks like a key (${v.length} characters; not shown).` };
 }
 
 /** Looks at the two boxes only. Same rules as the server's checkPastedKey (a test compares them) plus "very short" and "the same text in both boxes". */
@@ -51,6 +54,8 @@ export function checkPasted(name: string, input: { clientId: unknown; clientSecr
 /** What the connect step and the read-only calls would have saved. NOTHING WRITES THIS YET: the X callback (slice B1) is not built. The reader is built to this shape. */
 export type XCheckInput = {
   connected: boolean;
+  /** connections.status ("active" when the saved login works; anything else = it stopped working, S-151 F9). Left out = active. */
+  status?: string | null;
   /** connections.scopes: the words X said it granted, or null when X's answer had no scope field (XA-05). */
   scopes: string | null;
   accountLabel: string | null;
@@ -64,6 +69,10 @@ const has = (scopes: string | null, word: string) => (scopes ?? "").split(/\s+/)
 /** One line per thing that was (or was not) proven. "unknown" = not checked yet or X did not say: never shown as a pass. */
 export function xChecklist(i: XCheckInput): CheckItem[] {
   if (!i.connected) return [{ key: "connected", state: "unknown", text: "Not connected yet, so nothing has been checked.", fixStep: 10 }];
+  // S-151 F9: a login that stopped working must not be shown as a pass ("X gave Spectravo a login") on the very page that says it stopped working
+  if (i.status !== undefined && i.status !== null && i.status !== "active") {
+    return [{ key: "token", state: "bad", text: "The saved login stopped working, so nothing about it can be trusted. Press Reconnect X (step 10).", fixStep: 10 }];
+  }
   const out: CheckItem[] = [{ key: "token", state: "ok", text: "X gave Spectravo a login.", fixStep: null }];
   if (i.scopes === null) out.push({ key: "write", state: "unknown", text: "X did not say which permissions it gave, so write permission is not proven. The first real post is the test.", fixStep: 7 });
   else if (has(i.scopes, "tweet.write")) out.push({ key: "write", state: "ok", text: "Write permission: X says the login may post.", fixStep: null });
@@ -82,3 +91,7 @@ export function xChecklist(i: XCheckInput): CheckItem[] {
 }
 
 export const CHECKLIST_LAST_LINE = "None of this proves a post will work. The first real post is the final test: schedule one for 5 minutes from now and watch for the live ping.";
+
+/** Shown on /connect/x while this version of Spectravo cannot connect to X yet (no provider): the steps include buying credits, which would be money spent for nothing (S-151 F10). */
+export const notReadyNote = (name: string) =>
+  `Do not add a card or buy credits yet: connecting ${name} is not ready in this version of Spectravo. The steps below are only a preview of what is coming.`;
