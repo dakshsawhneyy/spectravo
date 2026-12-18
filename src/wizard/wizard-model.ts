@@ -71,7 +71,7 @@ export function xChecklist(i: XCheckInput): CheckItem[] {
   if (!i.connected) return [{ key: "connected", state: "unknown", text: "Not connected yet, so nothing has been checked.", fixStep: 10 }];
   // S-151 F9: a login that stopped working must not be shown as a pass ("X gave Spectravo a login") on the very page that says it stopped working
   if (i.status !== undefined && i.status !== null && i.status !== "active") {
-    return [{ key: "token", state: "bad", text: "The saved login stopped working, so nothing about it can be trusted. Press Reconnect X (step 10).", fixStep: 10 }];
+    return [{ key: "token", state: "bad", text: "The saved login stopped working, so nothing about it can be trusted. Press Reconnect X.", fixStep: 10 }];
   }
   const out: CheckItem[] = [{ key: "token", state: "ok", text: "X gave Spectravo a login.", fixStep: null }];
   if (i.scopes === null) out.push({ key: "write", state: "unknown", text: "X did not say which permissions it gave, so write permission is not proven. The first real post is the test.", fixStep: 7 });
