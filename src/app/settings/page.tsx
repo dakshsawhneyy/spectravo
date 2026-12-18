@@ -44,7 +44,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <SvShell active="settings" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
       <section className="page-hero">
         <h1 className="mid"><em>Settings.</em></h1>
-        <p className="lede">Only what Spectravo needs: your time zone, where alerts go, and which accounts are connected.</p>
+        <p className="lede">Only what Spectravo needs: your time zone, where alerts go, and which accounts are connected. Two-factor sign-in and &quot;sign out everywhere&quot; are on the <Link className="link-btn" href="/security" data-testid="to-security-link">Security</Link> page.</p>
       </section>
 
       {notice ? (

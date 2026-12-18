@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { TwoFactorPanel } from "@/components/security/two-factor-panel";
 import { signOutEverywhereAction } from "@/app/security-actions";
@@ -30,6 +31,7 @@ export default async function SecurityPage() {
     <SvShell active="security" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
       <section className="page-hero">
         <h1 className="mid">Account <em>security.</em></h1>
+        <p className="lede">Sign-in protection. Your time zone, alerts and connected accounts are in <Link className="link-btn" href="/settings" data-testid="security-to-settings">Settings</Link>.</p>
       </section>
       <TwoFactorPanel initial={initial} />
       <section className="card pad stack-gap" aria-labelledby="soH" data-testid="sign-out-everywhere" style={{ marginTop: 16 }}>

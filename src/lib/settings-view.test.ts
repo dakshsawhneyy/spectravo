@@ -134,6 +134,15 @@ describe("the settings page", () => {
     expect(page).not.toMatch(/\/api\/export|download|data-testid="settings-export"/);
     expect(page).not.toMatch(/theme|language|password|api key|webhook url|notification|billing|team/i);
   });
+  it("sends two-factor and sign-out-everywhere to /security with one link, and holds neither (S-155: they stay on /security)", () => {
+    expect(page).toContain('href="/security"');
+    expect(page).not.toMatch(/signOutEverywhere|security-actions|TwoFactor|recovery|totp/i);
+    const security = readFileSync("src/app/security/page.tsx", "utf8");
+    expect(security).toContain('href="/settings"');
+    expect(security).toContain("signOutEverywhereAction");
+    expect(security).toContain("TwoFactorPanel");
+    expect(security).not.toMatch(/saveTimezoneAction|name="timezone"/);
+  });
   it("reads connections with named columns only (never a token column, never select *)", () => {
     const sql = [...page.matchAll(/"(select [^"]*from connections[^"]*)"/g)].map((m) => m[1]);
     expect(sql).toHaveLength(1);
