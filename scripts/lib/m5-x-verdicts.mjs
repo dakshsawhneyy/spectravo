@@ -81,7 +81,11 @@ export const VERDICTS = {
   refresh_shape(o) {
     const r = o.refresh;
     if (!r || r.status === undefined || r.status === null) return v(N, r?.skipped ?? "no refresh was done");
-    if (r.status !== 200) return v(R, `the refresh answered HTTP ${r.status}${r.error ? ` (${r.error})` : ""}`);
+    if (r.status !== 200) {
+      // S-151 F3: only a refusal of the request itself (400/401) says something about the refresh. 402/403/429 (credit, permission, rate limit) and 5xx say nothing about the answer's shape.
+      if (r.status === 400 || r.status === 401) return v(R, `the refresh was refused with HTTP ${r.status}${r.error ? ` (${r.error})` : ""}`);
+      return v(N, `the refresh answered HTTP ${r.status}${r.error ? ` (${r.error})` : ""}: that is not an answer about the shape of a refresh, so nothing is concluded`);
+    }
     const bits = [`access_token ${r.hasAccess ? "yes" : "NO"}`, `new refresh_token ${r.hasNewRefresh && r.newRefreshDiffers ? "yes (different)" : r.hasNewRefresh ? "yes but the SAME" : "NO"}`, `expires_in ${r.expiresIn ?? "NO"}`];
     return r.hasAccess && r.hasNewRefresh && r.newRefreshDiffers && Number.isFinite(r.expiresIn) ? v(C, bits.join(", ")) : v(R, bits.join(", "));
   },

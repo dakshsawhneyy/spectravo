@@ -43,6 +43,13 @@ describe("the verdict table", () => {
     ["refresh_shape", { refresh: { status: 200, hasAccess: true, hasNewRefresh: false, newRefreshDiffers: false, expiresIn: 7200 } }, "refuted"],
     ["refresh_shape", { refresh: { status: 200, hasAccess: true, hasNewRefresh: true, newRefreshDiffers: true, expiresIn: null } }, "refuted"],
     ["refresh_shape", { refresh: { status: 400 } }, "refuted"],
+    ["refresh_shape", { refresh: { status: 401 } }, "refuted"],
+    // S-151 F3: credit, permission, rate limit and server errors say nothing about the shape of a refresh answer
+    ["refresh_shape", { refresh: { status: 402 } }, "not tested"],
+    ["refresh_shape", { refresh: { status: 403 } }, "not tested"],
+    ["refresh_shape", { refresh: { status: 429 } }, "not tested"],
+    ["refresh_shape", { refresh: { status: 500 } }, "not tested"],
+    ["refresh_shape", { refresh: { status: 503 } }, "not tested"],
     ["refresh_shape", { refresh: { skipped: "no client" } }, "not tested"],
     // XA-05 scope field, XA-06 host
     ["token_scope_field", { token_file: { scope_field_present: true, scope: "tweet.read tweet.write users.read offline.access" } }, "confirmed"],

@@ -319,7 +319,12 @@ async function refreshStep() {
   } else {
     o.error = word(r.json?.error) ?? undefined;
     say(`X0: the refresh answered ${errText(r)}. The token file is unchanged.`);
+    // S-151 F3: 402, 403 and 429 stop the whole session here too (they are not an answer about the refresh token, so no verdict is drawn from them).
+    // The refresh token is NOT dead in those cases: the token file keeps it.
+    if ([402, 403, 429].includes(r.status)) { saveResults(); hardStop(r, "POST /2/oauth2/token"); }
     if (r.status === 400 || r.status === 401) throw new Halt("STOPPED: X refused the refresh token. Run scripts/m5-token.mjs --platform x again.", { kind: "abort", tokenDead: true });
+    // 5xx or no answer: X may or may not have used the refresh token up. The old access token still works until it runs out; if a later step says 401, run the token script again.
+    say(`X0: no usable answer. If X handled the refresh and only the answer was lost, the refresh token in the file may be used up: the saved access token still works until it expires. Going on; if X answers 401 later, run scripts/m5-token.mjs --platform x again.`);
   }
   saveResults();
 }
@@ -339,7 +344,11 @@ async function oldRefreshStep() {
     TOKEN = r.json.access_token; if (fresh) REFRESH = fresh;
     saveToken(TOKEN, fresh, Number.isFinite(r.json.expires_in) ? r.json.expires_in : 7200);
     say("X6: the OLD refresh token WORKED. It is not single-use (XA-03 refuted). The newest tokens are saved.");
-  } else say(`X6: the old refresh token was refused (${errText(r)}).`);
+  } else {
+    say(`X6: the old refresh token was refused (${errText(r)}).`);
+    // S-151 F3: 402, 403 and 429 are not "refused as expected": they stop the session (the verdict for XA-03 says not tested).
+    if ([402, 403, 429].includes(r.status)) { OLD_REFRESH = ""; saveResults(); hardStop(r, "POST /2/oauth2/token (old refresh token)"); }
+  }
   OLD_REFRESH = "";
   saveResults();
 }
@@ -799,7 +808,12 @@ try {
   } else { say(`\nunexpected error (${netCode(e)}); details hidden so no secret can leak`); R.ended_because = `unexpected error (${netCode(e)})`; code = 2; }
 }
 if (!normalEnd && !noMoreCalls) { try { await offerDeletes(); } catch { /* ended or refused: the still-online list below says what is left */ } }
-if (normalEnd) { try { await oldRefreshStep(); } catch { /* the results so far stand */ } }
+if (normalEnd) {
+  try { await oldRefreshStep(); } catch (e) {
+    // a 402/403/429 on the old-refresh step: say so plainly (the results so far stand); nothing more is sent
+    if (e instanceof Halt) { say(`\n${e.message}`); R.ended_because = e.message; code = 2; tokenDead = tokenDead || e.tokenDead; }
+  }
+}
 if (!tokenDead) { try { await offerRevoke(); } catch { /* the results below stand */ } }
 finish(R.ended_because);
 rl.close();
