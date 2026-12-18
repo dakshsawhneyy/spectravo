@@ -58,14 +58,32 @@ describe("scheduling states (M3)", () => {
     expect(s).toMatchObject({ state: "scheduled", inFlight: true });
   });
 
-  it("due and waiting for the worker: queued; long overdue says so and asks 'is the worker running?'", () => {
+  it("due and waiting for the worker: queued; a few minutes overdue asks 'is Spectravo running?'", () => {
     const fresh = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 5000), now });
     expect(fresh).toMatchObject({ state: "queued", detail: "Waiting for the worker to pick it up." });
     const late = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 8 * 60_000), now });
     expect(late.state).toBe("queued");
+    expect(late.late).toBeUndefined();
     expect(late.detail).toMatch(/8 minutes ago/);
-    expect(late.detail).toMatch(/Is the worker running/);
+    expect(late.detail).toMatch(/Is Spectravo running/);
+    expect(late.detail).not.toMatch(/worker/i);
     expect(late.detail).toMatch(/more than 15 minutes late/);
+  });
+
+  it("S-157: more than 15 minutes late it will not be posted: says so, no 'worker', and is marked late; exactly 15 is still queued", () => {
+    const edge = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 15 * 60_000), now });
+    expect(edge.late).toBeUndefined();
+    const late = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 48 * 60_000), now });
+    expect(late).toMatchObject({
+      state: "queued",
+      late: true,
+      inFlight: false,
+      detail: "This will not be posted (it is more than 15 minutes late) and will show as Missed. Is Spectravo running?",
+    });
+    expect(late.detail).not.toMatch(/worker/i);
+    // the window is the configured one, not a fixed 15
+    const custom = describeVariant({ status: "scheduled", externalUrl: null, attempt: null, scheduledAt: new Date(now.getTime() - 20 * 60_000), graceMinutes: 30, now });
+    expect(custom.late).toBeUndefined();
   });
 
   it("retrying: says what went wrong, when it tries again, and which attempt", () => {

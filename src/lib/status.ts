@@ -44,6 +44,8 @@ export type Shown = {
   link: string | null;
   /** Keep refreshing the page while this is true. */
   inFlight: boolean;
+  /** True only for a scheduled post past the grace window: Spectravo will not post it, it turns into Missed (S-157). */
+  late?: boolean;
 };
 
 const SOON_MS = 2 * 60_000;
@@ -138,13 +140,25 @@ export function describeVariant(v: VariantView): Shown {
       };
     }
     const overdueMs = due ? now.getTime() - due.getTime() : 0;
+    const grace = v.graceMinutes ?? 15;
+    if (overdueMs > grace * 60_000) {
+      // Past the grace window the post will never go out: say so now instead of promising a send that cannot happen (S-156 finding 1).
+      return {
+        state: "queued",
+        label: "Overdue",
+        detail: `This will not be posted (it is more than ${grace} minutes late) and will show as Missed. Is Spectravo running?`,
+        link: null,
+        inFlight: false,
+        late: true,
+      };
+    }
     return {
       state: "queued",
       label: "Queued",
       detail:
         overdueMs > SOON_MS
-          ? `This was due ${Math.round(overdueMs / 60_000)} minutes ago and the worker has not picked it up. Is the worker running? ` +
-            `Spectravo will not post it if it is more than ${v.graceMinutes ?? 15} minutes late.`
+          ? `This was due ${Math.round(overdueMs / 60_000)} minutes ago and has not been sent yet. Is Spectravo running? ` +
+            `It will not be posted if it is more than ${grace} minutes late.`
           : "Waiting for the worker to pick it up.",
       link: null,
       inFlight: true,
