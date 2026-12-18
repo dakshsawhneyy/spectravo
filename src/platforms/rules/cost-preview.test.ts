@@ -16,8 +16,21 @@ describe("X cost line (S5a)", () => {
   it("a BARE domain triggers the link rate and the line names the triggering text", () => {
     const c = xCost("Still free, built in public. spectravo.dev #buildinpublic", day("2026-12-06"));
     expect(c).toMatchObject({ amount: 0.2, display: "$0.20", trigger: "spectravo.dev", withoutDisplay: "$0.015" });
-    expect(xCostLines(c).price).toBe("Estimated cost: about $0.20 because spectravo.dev counts as a link (without it: $0.015).");
-    expect(xCostLines(c).short).toBe("About $0.20 to post (estimated), because spectravo.dev counts as a link.");
+    expect(xCostLines(c).price).toBe("Estimated cost: about $0.20 because X may count spectravo.dev as a link (not confirmed yet) (without it: $0.015).");
+    expect(xCostLines(c).short).toBe("About $0.20 to post (estimated), because X may count spectravo.dev as a link (not confirmed yet).");
+  });
+
+  it("S-151 F6: a bare domain is XA-01 (UNKNOWN), so no sentence states it as a fact; a full https address may say 'counts as a link' (X's pricing page says so)", () => {
+    const bare = xCostLines(xCost("Shipping today, details at spectravo.dev", day("2026-12-06")));
+    for (const line of [bare.price, bare.short]) {
+      expect(line).toContain("X may count spectravo.dev as a link (not confirmed yet)");
+      expect(line).not.toMatch(/spectravo\.dev counts as a link/);
+    }
+    const full = xCostLines(xCost("details at https://spectravo.dev/start", day("2026-12-06")));
+    expect(full.price).toBe("Estimated cost: about $0.20 because https://spectravo.dev/start counts as a link (without it: $0.015).");
+    expect(full.short).toBe("About $0.20 to post (estimated), because https://spectravo.dev/start counts as a link.");
+    // www.… has no scheme: it is the same unknown as a bare domain
+    expect(xCostLines(xCost("see www.other.org", day("2026-12-06"))).price).toContain("X may count www.other.org as a link (not confirmed yet)");
   });
 
   it("a full https link names that link; the FIRST link is named when there are several", () => {

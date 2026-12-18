@@ -64,15 +64,21 @@ export function xCost(text: string, now: Date = new Date()): XCost {
   };
 }
 
+/**
+ * The reason clause (S-151 F6). A full https:// address is a link on X's own pricing page ("Post: Create (with URL)"), so it may say "counts as a link".
+ * A bare domain (spectravo.dev) is XA-01, which is UNKNOWN until the live check: the sentence says X MAY count it and that this is not confirmed.
+ */
+const because = (trigger: string) => (/^https?:\/\//i.test(trigger) ? `because ${trigger} counts as a link` : `because X may count ${trigger} as a link (not confirmed yet)`);
+
 /** The two sentences the composer shows under the X text. `short` is the one-line version for the preview card. Every price is "estimated": nobody has seen X's bill for a real post yet (B0), and what counts as a link is X's to say (XA-01, XA-02). */
 export function xCostLines(c: XCost): { price: string; source: string; short: string } {
   const price = c.trigger
-    ? `Estimated cost: about ${c.display} because ${c.trigger} counts as a link (without it: ${c.withoutDisplay}).`
+    ? `Estimated cost: about ${c.display} ${because(c.trigger)} (without it: ${c.withoutDisplay}).`
     : `Estimated cost: about ${c.display} to post (no link in the text).`;
   const source = c.stale
     ? `Price from X's page, checked ${c.checkedOnLabel}. That was ${c.ageDays} days ago, so it may be out of date.`
     : `Price from X's page, checked ${c.checkedOnLabel}.`;
-  const base = c.trigger ? `About ${c.display} to post (estimated), because ${c.trigger} counts as a link.` : `About ${c.display} to post (estimated).`;
+  const base = c.trigger ? `About ${c.display} to post (estimated), ${because(c.trigger)}.` : `About ${c.display} to post (estimated).`;
   const short = c.stale ? `${base} Price may be out of date.` : base;
   return { price, source, short };
 }
