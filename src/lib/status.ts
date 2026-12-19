@@ -110,8 +110,9 @@ export function describeVariant(v: VariantView): Shown {
     if (isHumanOnly(platform)) {
       // S-159 F1: nothing will ever look this post up or move it, so "we're checking / this page updates by itself" would be false.
       // Show the sentence the provider stored (our own words, never the platform's), and stop refreshing: there is nothing to wait for.
+      // S-161 F2: through scrub() like the failed and retrying texts above: error text on screen never carries a login-token shape.
       const stored = v.attempt.errorMessage?.trim();
-      return { state: "unknown", label: "Not sure yet", detail: stored ? stored : notSureHumanDetail(platform), link: null, inFlight: false };
+      return { state: "unknown", label: "Not sure yet", detail: stored ? scrub(stored) : notSureHumanDetail(platform), link: null, inFlight: false };
     }
     return {
       state: "unknown",

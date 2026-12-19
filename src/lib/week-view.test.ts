@@ -333,6 +333,16 @@ describe("S-159 F1: /week 'Not sure yet' for a human-only platform", () => {
     expect(`${r.when} ${r.detail}`).not.toMatch(FALSE_FOR_LINKEDIN);
     expect(r.zone).toBeNull();
   });
+  it("S-161 F2: the /week row shows the stored sentence through scrub(): a Bearer token shape never reaches the screen", () => {
+    const jwt = ["eyJhbG...NiJ9", "eyJzdW...EifQ", "c2lnbmF0dXJlLXRlc3Q"].join("."); // joined at run time (secret scan)
+    const plain = ["abcdefgh", "12345678xyz"].join("");
+    const dirty = `${stored} Debug: Bearer ${jwt} and Bearer ${plain}`;
+    const r = toWeekRow(row({ variantId: "v1", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: dirty }), OPTS);
+    expect(r.detail).toContain("look at Posts");
+    expect(r.detail).toContain("Debug: [hidden] and [hidden]");
+    expect(r.detail).not.toContain("eyJ");
+    expect(r.detail).not.toContain("abcdefgh12345678xyz");
+  });
   it("with no stored sentence it falls back to the true one, never the Bluesky one", () => {
     const r = toWeekRow(row({ variantId: "v1", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: null }), OPTS);
     expect(r.detail).toContain("look at Posts");

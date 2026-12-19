@@ -215,6 +215,21 @@ describe("S-159 F1: 'Not sure yet' for a human-only platform", () => {
     }
   });
 
+  it("S-161 F2: the stored sentence goes through scrub() like the failed/retrying texts: a token-shaped piece never reaches the screen", () => {
+    const jwt = ["eyJhbG...NiJ9", "eyJzdW...EifQ", "c2lnbmF0dXJlLXRlc3Q"].join("."); // joined at run time: a whole token in the source is flagged by the secret scan
+    const plain = ["abcdefgh", "12345678xyz"].join("");
+    const dirty = `${explainUnsure(500)} Debug: Bearer ${jwt} and Bearer ${plain}`;
+    const s = unknown(dirty);
+    expect(s.detail).toContain("look at Posts"); // our own words survive
+    expect(s.detail).toContain("Debug: [hidden] and [hidden]");
+    expect(s.detail).not.toContain("eyJ");
+    expect(s.detail).not.toContain("abcdefgh12345678xyz");
+    expect(s.detail).not.toMatch(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/);
+    expect(s).toMatchObject({ state: "unknown", inFlight: false });
+    // a clean stored sentence is untouched (scrub only blanks token shapes)
+    expect(unknown(explainUnsure(500)).detail).toBe(explainUnsure(500));
+  });
+
   it("only an UNKNOWN attempt changes: a LinkedIn post that is still 'started' keeps its sending sentence and keeps refreshing", () => {
     const s = describeVariant({ status: "publishing", externalUrl: null, attempt: { status: "started", errorMessage: null }, platform: "linkedin" });
     expect(s).toMatchObject({ state: "publishing", detail: "Sending it to LinkedIn now.", inFlight: true });
