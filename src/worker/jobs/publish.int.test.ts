@@ -365,6 +365,26 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     expect(a[0].error_message).not.toContain('"');
   });
 
+  it("S-159 F7: a Bluesky login with NO refresh token is a damaged row: cannot_decrypt, nothing sent (only a provider that says refresh 'none' may lack one)", async () => {
+    // The one-line seam in callProvider: refreshTokenOptional = (capabilities.refresh === "none"). With `true` for everybody (Skeptic mutation K20)
+    // a damaged Bluesky row would be read as a login without a refresh token and the post would be sent with a half-login.
+    const { variantId } = await newPost("damaged bluesky login");
+    const saved = (await mod.pool.query("select refresh_token_enc from connections where id = $1", [connectionId])).rows[0].refresh_token_enc as string;
+    expect(saved).toBeTruthy();
+    await mod.pool.query("update connections set refresh_token_enc = null where id = $1", [connectionId]);
+    const sentBefore = fake.count("/xrpc/com.atproto.repo.createRecord");
+    try {
+      expect(await mod.publishVariant(variantId)).toBe("claimed-and-finished");
+    } finally {
+      await mod.pool.query("update connections set refresh_token_enc = $2 where id = $1", [connectionId, saved]);
+    }
+    const a = await attempts(variantId);
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ status: "failed", error_code: "cannot_decrypt" });
+    expect(String(a[0].error_message)).toContain("could not unlock the saved Bluesky login");
+    expect(fake.count("/xrpc/com.atproto.repo.createRecord")).toBe(sentBefore); // nothing was sent
+  });
+
   it("rejects empty and too-long text before touching the database", async () => {
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "  " })).toMatchObject({ ok: false, code: "empty" });
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "over_limit" });
