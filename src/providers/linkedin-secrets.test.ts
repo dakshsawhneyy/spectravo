@@ -157,3 +157,39 @@ describe("test 66: no SSRF: every request goes to the fixed LinkedIn hosts", () 
     expect(fake.requests[0].headers.host).toMatch(/^127\.0\.0\.1:/);
   });
 });
+
+// S-159 F5: the other place a platform can put a secret is the `code` word (and, at the token endpoint, `error`). Only a fixed list of documented
+// words may pick one of OUR sentences; anything else is dropped. Mutation K9 of the Skeptic (any `code` accepted and printed in the 400 sentence)
+// survived because no test fed a hostile word through `code`.
+describe("S-159 F5: a hostile `code` / `error` word is never repeated", () => {
+  it("the token, the Client Secret and the post words as the body's `code` (every status): none reaches a message; the token endpoint's `error` too", async () => {
+    const token = fake.issueToken();
+    const code = fake.consent(`${fake.url}/x?redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcb&state=s`).code;
+    const hostile = [token, `ACCESS_DENIED ${token}`, `Bearer ${token}`, fake.clientSecret, POST_WORDS, code];
+    const secrets = { token, clientSecret: fake.clientSecret, code, postText: POST_WORDS };
+    const messages: string[] = [];
+    for (const status of STATUSES) {
+      for (const word of hostile) {
+        fake.postQueue.push({ status, body: { status, code: word, message: word } });
+        const r = await linkedinProvider.publish({ credentials: { accessToken: token, refreshToken: "", accountId: fake.account.sub, accountLabel: "x" }, text: POST_WORDS, platformKey: "k", onCredentialsRefreshed: async () => {} });
+        if (r.outcome !== "succeeded") messages.push(r.message);
+        const pure = classifyCreatePost(status, null, { code: word });
+        if (pure.outcome !== "succeeded") messages.push(pure.message);
+      }
+    }
+    for (const word of hostile) {
+      for (const status of [400, 401, 429, 500]) {
+        fake.hook = (_n, req) => (req.url.startsWith("/oauth") ? { status, body: { error: word, error_description: word } } : undefined);
+        const ex = await linkedinProvider.oauth!.exchangeCode({
+          app: { clientId: fake.clientId, clientSecret: fake.clientSecret, redirectUri: "http://127.0.0.1:3000/cb", source: "user" },
+          code,
+          codeVerifier: null,
+        });
+        messages.push(JSON.stringify(ex));
+      }
+    }
+    expect(messages.length).toBeGreaterThan(100);
+    assertNoSecrets(messages.join("\n"), secrets, "a message built from a hostile code / error word");
+    for (const word of hostile) expect(messages.join("\n"), `the word ${word.slice(0, 8)}…`).not.toContain(word);
+  });
+});
