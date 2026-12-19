@@ -214,7 +214,24 @@ describe("6b: every answer is published / failed / unknown", () => {
     expect(r).toMatchObject({ outcome: "unknown", code });
     expect((r as { message: string }).message).toMatch(/may or may not be live/);
     expect((r as { message: string }).message).toMatch(/will not send it again by itself/);
+    // S-159 F4 (mutation K1b: a quiet second POST on 502/504 survived without this line): EVERY unknown answer is one POST, not two.
+    expect(fake.postCount).toBe(1);
   });
+
+  it("S-159 F4: every HTTP status 200-599 the fake can send is exactly ONE POST, whatever the verdict", async () => {
+    const seen: Record<string, number[]> = { succeeded: [], failed: [], unknown: [] };
+    for (let status = 200; status <= 599; status++) {
+      if (status === 421) continue; // F3: fetch replays a 421 by itself; proved and fixed in the next commit (the skip is removed there)
+      const before = fake.postCount;
+      if (status !== 201) fake.postQueue.push({ status }); // 201 is the fake's normal success (with x-restli-id)
+      const r = await send(`sweep ${status}`);
+      expect(fake.postCount - before, `HTTP ${status}`).toBe(1);
+      seen[r.outcome].push(status);
+    }
+    expect(seen.succeeded).toEqual([201]);
+    expect(seen.failed).toEqual([400, 401, 403, 422, 426, 429]);
+    expect(seen.unknown).toHaveLength(400 - 7 - 1);
+  }, 60_000);
 
   it("201 + x-restli-id urn:li:share = PUBLISHED, with the address A0 opened", async () => {
     const r = await send("a");
@@ -231,6 +248,7 @@ describe("6b: every answer is published / failed / unknown", () => {
       expect(r).toMatchObject({ outcome: "unknown", code: "unreadable_success" });
     }
     expect(fake.posts.size).toBe(2); // both WERE created: that is why they are not `failed`
+    expect(fake.postCount).toBe(2); // one POST per send, never a hidden second one (S-159 F4)
   });
 
   it("the id goes into an address, so only a urn:li:share / ugcPost is trusted", () => {
