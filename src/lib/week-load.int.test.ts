@@ -82,9 +82,10 @@ describe.skipIf(!url)("the week screen's query (Postgres)", () => {
     expect(posts.size).toBe(16);
   });
 
-  it("the current week: coming up = due before the week ends, overdue ones included; live = published inside it", async () => {
+  it("the current week: coming up = due before the week ends; one overdue by more than the grace goes to Late (S-157); live = published inside it", async () => {
     const { data, sections } = await week(null);
-    expect(labels(sections.coming.map((r) => r.key))).toEqual(["publishing", "sched-in", "sched-overdue", "sched-retry", "sched-sun"]);
+    expect(labels(sections.coming.map((r) => r.key))).toEqual(["publishing", "sched-in", "sched-retry", "sched-sun"]);
+    expect(labels(sections.late.map((r) => r.key))).toEqual(["sched-overdue"]);
     expect(labels(sections.live.map((r) => r.key))).toEqual(["live-in", "live-mon-edge"]);
     expect(data.truncated).toBe(false);
     expect(data.hasAnyPost).toBe(true);
@@ -107,7 +108,8 @@ describe.skipIf(!url)("the week screen's query (Postgres)", () => {
     expect(labels(sections.live.map((r) => r.key))).toEqual(["live-last-week"]);
     expect(labels(sections.missed.map((r) => r.key))).toEqual(["missed-last-week"]);
     expect(sections.failed).toEqual([]);
-    expect(labels(sections.coming.map((r) => r.key))).toEqual(["sched-overdue"]);
+    expect(labels(sections.coming.map((r) => r.key))).toEqual([]);
+    expect(labels(sections.late.map((r) => r.key))).toEqual(["sched-overdue"]); // more than the grace late: shown under Late, not Coming up
     expect(data.later).toBe(0);
   });
 
