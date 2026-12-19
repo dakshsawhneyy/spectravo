@@ -275,7 +275,7 @@ body {
 .story[data-ready] .buddy-target { opacity: 0; }
 
 @media (width < 640px) {
-  [data-motion="ok"] .story-track { height: 340vh; margin-top: -64px; }
+  [data-motion="ok"] .story-track { height: 510vh; margin-top: -64px; }
   [data-motion="ok"] .story-intro { padding-top: 96px; }
 }
 
