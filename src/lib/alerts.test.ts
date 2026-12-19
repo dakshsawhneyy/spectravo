@@ -215,3 +215,41 @@ describe("missed-grace setting", () => {
     expect(missedSql("$1", "v.")).toContain("coalesce(v.retry_at, v.scheduled_at)");
   });
 });
+
+// S-159 F1: the 1-hour alert for a platform nobody can look up. "Spectravo has been checking" would be false, the account label is a display
+// name (no "@"), and we store no handle and have no verified address for "my posts", so the only link is Spectravo's own page.
+describe("S-159 F1: unknown_stuck for a human-only platform", () => {
+  const li = (over: Partial<AlertContext> = {}) =>
+    ctx({ kind: "unknown_stuck", externalUrl: null, platformName: "LinkedIn", accountLabel: "Fake Poster", profileUrl: null, humanOnly: true, ...over });
+  it("says LinkedIn cannot be looked up, tells the person where to look, has no '@' and no 'checking', and links Spectravo's page", () => {
+    const m = buildAlertMessage(li());
+    expect(m.title).toBe("Please check LinkedIn: Spectravo cannot tell if a post went out");
+    expect(m.body).toContain('(to Fake Poster)');
+    expect(m.body).not.toContain("@");
+    expect(m.body).not.toMatch(/checking/i);
+    expect(m.body).toContain("LinkedIn never gave a clear answer, and it may or may not be live.");
+    expect(m.body).toContain("Spectravo cannot look up your LinkedIn posts, so please open LinkedIn, go to your profile and look at Posts.");
+    expect(m.body).toContain("Spectravo will not send it again by itself.");
+    expect(m.body).toContain("Do not post it again until you have looked.");
+    expect(m.body).not.toContain("Check your profile");
+    expect(m.body).toContain("Details: http://localhost:3000/posts/abc");
+    expect(m.link).toBe("http://localhost:3000/posts/abc");
+    expect(m.urgent).toBe(true);
+  });
+  it("a profile link, if one were ever given, is never invented for it: the link stays Spectravo's page", () => {
+    expect(buildAlertMessage(li({ profileUrl: "https://example.test/should-not-be-used" })).link).toBe("http://localhost:3000/posts/abc");
+  });
+  it("without humanOnly (Bluesky, and every caller before this change) the alert is the old one, word for word", () => {
+    const m = buildAlertMessage(ctx({ kind: "unknown_stuck", externalUrl: null }));
+    expect(m.title).toBe("Please check Bluesky: Spectravo cannot tell if a post went out");
+    expect(m.body).toBe(
+      [
+        '"Day 7 of building Spectravo: the scheduler survived me kill -9ing it." (to @daksh.bsky.social)',
+        "Bluesky never gave a clear answer and Spectravo has been checking for over an hour. It may or may not be live. Do not post it again until you have looked.",
+        "Check your profile: https://bsky.app/profile/daksh.bsky.social",
+        "Details: http://localhost:3000/posts/abc",
+      ].join("\n"),
+    );
+    expect(m.link).toBe("https://bsky.app/profile/daksh.bsky.social");
+  });
+});

@@ -17,6 +17,7 @@ import { buildAlertMessage, readAlertConfig, sendToChannel, type AlertConfig, ty
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import { getPool } from "@/lib/db";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
+import { isHumanOnly } from "@/lib/human-only";
 import { platformName } from "@/lib/platform-name";
 
 export const ALERT_EVERY_MS = 10_000;
@@ -92,6 +93,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     externalUrl: row.external_url,
     errorMessage: row.error_message,
     attemptsMade: row.attempt_count ?? 0,
+    humanOnly: isHumanOnly(row.platform),
     profileUrl: row.platform === "bluesky" ? `https://bsky.app/profile/${encodeURIComponent(row.account_label)}` : null,
     // A post alert opens the post; an account alert opens that platform's connect page.
     statusUrl: row.post_id ? `${config.appBaseUrl}/posts/${row.post_id}` : `${config.appBaseUrl}/connect/${encodeURIComponent(row.platform)}`,

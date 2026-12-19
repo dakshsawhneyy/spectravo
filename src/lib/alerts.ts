@@ -10,6 +10,7 @@
 //   * Text is plain language, built here from stored plain sentences + the user's own post
 //     words, run through scrub() as a last line of defence, and given a link.
 //   * All HTTP goes through providerFetch (IPv4, 12 s limit, redirects never followed).
+import { lookByHandWords } from "@/lib/platform-name";
 import { ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import type { AlertChannel, AlertKind } from "@/db/schema";
@@ -147,6 +148,8 @@ export type AlertContext = {
   attemptsMade: number;
   /** The user's public profile page, to check by hand (for "unknown_stuck"). */
   profileUrl: string | null;
+  /** S-159 F1: the platform has no automatic lookup (lookupPolicy "human-only"): "Spectravo has been checking" would be false, and the label is a display name, not a handle. */
+  humanOnly?: boolean;
   /** Spectravo's own status page for the post. */
   statusUrl: string;
   graceMinutes: number;
@@ -199,6 +202,20 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
       };
     }
     case "unknown_stuck":
+      if (c.humanOnly) {
+        // Nothing has been checking (it cannot), and the account label is a person's display name, so no "@". No profile link either: we
+        // store no handle and have no verified address for "my posts" (LinkedIn's own address is only known for a post, LA-01), so the link is Spectravo's page.
+        return {
+          title: `Please check ${c.platformName}: Spectravo cannot tell if a post went out`,
+          body: [
+            `${quoted} (to ${c.accountLabel})`,
+            `${c.platformName} never gave a clear answer, and it may or may not be live. ${lookByHandWords(c.platformName)} Do not post it again until you have looked.`,
+            `Details: ${c.statusUrl}`,
+          ].join("\n"),
+          link: c.statusUrl,
+          urgent: true,
+        };
+      }
       return {
         title: `Please check ${c.platformName}: Spectravo cannot tell if a post went out`,
         body: [
