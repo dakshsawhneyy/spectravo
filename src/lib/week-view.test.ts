@@ -136,7 +136,8 @@ describe("one row", () => {
   it("an overdue scheduled post is Queued and asks if the worker is running; a retrying one says when it tries again", () => {
     const overdue = toWeekRow(row({ variantId: "v1", at: new Date("2026-12-17T07:00:00Z"), scheduledAt: new Date("2026-12-17T07:00:00Z") }), OPTS);
     expect(overdue.state).toBe("queued");
-    expect(overdue.detail).toContain("worker");
+    expect(overdue.late).toBe(true);
+    expect(overdue.detail).toContain("Is Spectravo running?");
     const retry = toWeekRow(row({ variantId: "v2", retryAt: new Date("2026-12-17T09:00:00Z"), at: new Date("2026-12-17T09:00:00Z"), attemptStatus: "failed", attemptError: "Bluesky was busy.", attemptCount: 1 }), OPTS);
     expect(retry.state).toBe("retrying");
     expect(retry.when.startsWith("Next try ")).toBe(true);
@@ -196,10 +197,25 @@ describe("grouping and order", () => {
     expect(mixed.coming.map((r) => r.platform)).toEqual(["bluesky", "x", "linkedin"]);
   });
   it("always has the four sections, in the order of the questions; Paused is a fifth that only shows when something is in it", () => {
-    expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed", "paused"]);
-    expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed", "paused"]);
+    expect(WEEK_SECTIONS).toEqual(["coming", "live", "failed", "missed", "paused", "late"]);
+    expect(Object.keys(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed", "paused", "late"]);
     expect(visibleSections(buildWeek([], OPTS))).toEqual(["coming", "live", "failed", "missed"]);
     expect(visibleSections(buildWeek([row({ variantId: "p", status: "paused" })], OPTS))).toEqual(["coming", "live", "failed", "missed", "paused"]);
+  });
+  it("S-157: a scheduled post more than 15 minutes late is listed under Late (needs you), not Coming up; 14 minutes late is still Coming up", () => {
+    const at = (minAgo: number) => new Date(THU_17_DEC.getTime() - minAgo * 60_000);
+    const w = buildWeek([
+      row({ variantId: "late", postId: "pl", at: at(16), scheduledAt: at(16) }),
+      row({ variantId: "edge", postId: "pe", at: at(14), scheduledAt: at(14) }),
+      row({ variantId: "fresh", postId: "pf", at: at(1), scheduledAt: at(1) }),
+    ], OPTS);
+    expect(w.late.map((r) => r.key)).toEqual(["late"]);
+    expect(w.coming.map((r) => r.key).sort()).toEqual(["edge", "fresh"]);
+    expect(w.late[0].detail).toBe("This will not be posted (it is more than 15 minutes late) and will show as Missed. Is Spectravo running?");
+    expect(w.late[0].detail).not.toMatch(/worker/i);
+    expect(visibleSections(w)).toEqual(["coming", "live", "failed", "missed", "late"]);
+    expect(needsYouLine(0, 0, 0, countPosts(w.late))).toBe("1 post is late and will not be posted. Nothing was posted for it.");
+    expect(needsYouLine(1, 0, 0, 2)).toBe("1 post failed and 2 posts are late and will not be posted. Nothing was posted for them.");
   });
 });
 
@@ -292,6 +308,10 @@ describe("first-time misreadings", () => {
     expect(late.when).toBe("Was due Thu, 17 Dec 2026, 12:30");
     const soon = toWeekRow(row({ variantId: "v2", at: new Date("2026-12-17T08:00:30Z"), scheduledAt: new Date("2026-12-17T08:00:30Z") }), OPTS);
     expect(soon.when.startsWith("Goes out")).toBe(true);
+  });
+  it("S-157: the /week failed row shows the error text scrubbed, so a screenshot never carries a Bearer token shape", () => {
+    const r = toWeekRow(row({ variantId: "v1", status: "failed", at: new Date("2026-12-15T09:00:00Z"), attemptStatus: "failed", attemptError: "LinkedIn refused this post. Bearer abcdefgh12345678xyz seen.", attemptCount: 1 }), OPTS);
+    expect(r.detail).toBe("LinkedIn refused this post. [hidden] seen.");
   });
   it("a missed post says it will not be posted late, and Missed is a section of its own", () => {
     const r = toWeekRow(row({ variantId: "v1", status: "missed", at: new Date("2026-12-15T09:00:00Z") }), OPTS);

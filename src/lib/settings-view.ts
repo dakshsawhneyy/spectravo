@@ -28,6 +28,11 @@ const CURRENT_NAME: Record<string, string> = {
   "America/Mendoza": "America/Argentina/Mendoza",
   "America/Indianapolis": "America/Indiana/Indianapolis",
   "America/Louisville": "America/Kentucky/Louisville",
+  // The list also offers these (found with Intl.supportedValuesOf on Node 22, S-157): Africa/Asmera is the one the Skeptic saw in the select.
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Coral_Harbour": "America/Atikokan",
+  "Pacific/Truk": "Pacific/Chuuk",
+  "Pacific/Ponape": "Pacific/Pohnpei",
 };
 
 /** The name to show for a zone: its current spelling when the runtime knows it, else the name as given. */

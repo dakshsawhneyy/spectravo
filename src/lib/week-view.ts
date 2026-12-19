@@ -110,12 +110,12 @@ export function weekHref(monday: string, currentMonday: string): string {
 
 // ---- the rows ---------------------------------------------------------------------------------------------------------
 
-export type WeekSection = "coming" | "live" | "failed" | "missed" | "paused";
-export const WEEK_SECTIONS: readonly WeekSection[] = ["coming", "live", "failed", "missed", "paused"];
+export type WeekSection = "coming" | "live" | "failed" | "missed" | "paused" | "late";
+export const WEEK_SECTIONS: readonly WeekSection[] = ["coming", "live", "failed", "missed", "paused", "late"];
 
-/** The first four are always on the screen (each teaches something when empty). "Paused" is rare, so it only appears when a post is in it. */
+/** The first four are always on the screen (each teaches something when empty). "Paused" and "Late" are rare, so they only appear when a post is in them. */
 export function visibleSections(sections: Record<WeekSection, unknown[]>): WeekSection[] {
-  return WEEK_SECTIONS.filter((s) => s !== "paused" || sections[s].length > 0);
+  return WEEK_SECTIONS.filter((s) => (s !== "paused" && s !== "late") || sections[s].length > 0);
 }
 
 /** What the database gives for one variant. `at` is the moment this row belongs to (see week-load.ts). */
@@ -157,6 +157,8 @@ export type WeekRow = {
   platformLink: { href: string; text: string } | null;
   /** Only for a paused row (its login stopped): where to reconnect, the same address Settings uses. Null for every other state. */
   reconnectLink: { href: string; text: string } | null;
+  /** A scheduled post past the grace window: it will not be posted, so it is listed under "Late", not "Coming up" (S-156 finding 1). */
+  late: boolean;
   at: Date;
 };
 
@@ -272,6 +274,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     detail,
     openHref: `/posts/${input.postId}`,
     platformLink: href ? { href, text: `See it on ${name}` } : null,
+    late: shown.late === true,
     reconnectLink: shown.state === "paused" && input.platform && isPlatformId(input.platform) ? reconnectLinkFor(input.platform, name) : null,
     at: input.at,
   };
@@ -284,15 +287,18 @@ function reconnectLinkFor(platform: PlatformId, name: string): { href: string; t
 
 /** Sort and group. Coming up: soonest first. The other three: newest first. */
 export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekSection, WeekRow[]> {
-  const out: Record<WeekSection, WeekRow[]> = { coming: [], live: [], failed: [], missed: [], paused: [] };
+  const out: Record<WeekSection, WeekRow[]> = { coming: [], live: [], failed: [], missed: [], paused: [], late: [] };
   for (const r of rows) {
     const section = sectionOf(r.status);
-    if (section) out[section].push(toWeekRow(r, opts));
+    if (!section) continue;
+    const row = toWeekRow(r, opts);
+    // A scheduled post past the grace window will never go out: it needs the person, so it is not "coming up".
+    out[section === "coming" && row.late ? "late" : section].push(row);
   }
   const byPlatform = (r: WeekRow) => (r.platform ? PLATFORM_IDS.indexOf(r.platform) : 99);
   const tie = (a: WeekRow, b: WeekRow) => byPlatform(a) - byPlatform(b) || a.key.localeCompare(b.key);
   out.coming.sort((a, b) => a.at.getTime() - b.at.getTime() || tie(a, b));
-  for (const s of ["live", "failed", "missed", "paused"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || tie(a, b));
+  for (const s of ["live", "failed", "missed", "paused", "late"] as const) out[s].sort((a, b) => b.at.getTime() - a.at.getTime() || tie(a, b));
   return out;
 }
 
@@ -335,6 +341,12 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
         what: `The time of the post came while Spectravo was not running, so it was NOT posted late. Nothing went out.`,
         empty: `Nothing was missed. Spectravo has to be running when a post is due; if it is not running for more than ${graceMinutes} minutes, the post is marked missed instead of being sent late.`,
       };
+    case "late":
+      return {
+        title: "Late",
+        what: `More than ${graceMinutes} minutes past their time. Spectravo will not post these: each will show as Missed. Is Spectravo running?`,
+        empty: "Nothing is late. A post that is well past its time would be listed here.",
+      };
     case "paused":
       return {
         title: "Paused",
@@ -352,13 +364,14 @@ export function countPosts(rows: readonly { postId: string }[]): number {
 }
 
 /** The line at the top when something needs the person: "1 post failed and 2 posts were missed". null when nothing does. */
-export function needsYouLine(failed: number, missed: number, paused = 0): string | null {
-  const total = failed + missed + paused;
+export function needsYouLine(failed: number, missed: number, paused = 0, late = 0): string | null {
+  const total = failed + missed + paused + late;
   if (total === 0) return null;
   const parts: string[] = [];
   if (failed > 0) parts.push(`${plural(failed, "post", "posts")} failed`);
   if (missed > 0) parts.push(`${plural(missed, "post", "posts")} ${missed === 1 ? "was" : "were"} missed`);
   if (paused > 0) parts.push(`${plural(paused, "post", "posts")} ${paused === 1 ? "is" : "are"} paused`);
+  if (late > 0) parts.push(`${plural(late, "post", "posts")} ${late === 1 ? "is" : "are"} late and will not be posted`);
   const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
   return `${said}. Nothing was posted for ${total === 1 ? "it" : "them"}.`;
 }

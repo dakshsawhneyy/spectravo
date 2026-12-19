@@ -87,6 +87,18 @@ describe("the week rows, rendered", () => {
     expect(all).not.toMatch(/draggable|onDrag|data-drag|<button|<form|<input/i);
     expect(all).toContain("<ul");
   });
+  it("S-157: a post more than 15 minutes late is rendered under 'Late' with the plain sentence, and not under 'Coming up'", () => {
+    const old = new Date(NOW.getTime() - 48 * 60_000);
+    const l = buildWeek([input({ variantId: "z", postId: "p-late", at: old, scheduledAt: old })], OPTS);
+    const late = renderToStaticMarkup(h(WeekSectionView, { section: "late", rows: l.late, tense: "current", graceMinutes: 15 }));
+    expect(late).toContain('data-testid="week-late"');
+    expect(late).toContain("This will not be posted (it is more than 15 minutes late) and will show as Missed. Is Spectravo running?");
+    expect(late).toContain(">Overdue</span>");
+    expect(late).not.toMatch(/worker/i);
+    const coming = renderToStaticMarkup(h(WeekSectionView, { section: "coming", rows: l.coming, tense: "current", graceMinutes: 15 }));
+    expect(coming).not.toContain("p-late");
+    expect(coming).toContain('data-testid="week-coming-empty"');
+  });
   it("hostile text from a post is escaped, never turned into markup", () => {
     const bad = buildWeek([input({ variantId: "z", body: '<img src=x onerror="alert(1)">' })], OPTS);
     const out = renderToStaticMarkup(h(WeekSectionView, { section: "coming", rows: bad.coming, tense: "current", graceMinutes: 15 }));
