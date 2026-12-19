@@ -19,7 +19,8 @@
 import { enqueueAlerts } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { RESOLVED_ABSENT_CODE } from "@/lib/retry-policy";
-import { noRecordMessage } from "@/lib/platform-name";
+import { isHumanOnly } from "@/lib/human-only";
+import { interruptedMessage, noRecordMessage } from "@/lib/platform-name";
 import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
@@ -59,15 +60,27 @@ export async function resolveUnknownAttempts(
   const summary: ResolveSummary = { markedUnknown: 0, succeeded: 0, failed: 0, stillUnknown: 0, escalated: 0 };
 
   // 1. 'started' rows nobody finished (worker died) are 'unknown' now.
-  const stale = await pool.query(
-    `update publish_attempts
-        set status = 'unknown', finished_at = now(),
-            error_code = 'interrupted',
-            error_message = 'Spectravo stopped before it heard back from the platform. The post may or may not have gone out. We are checking.'
-      where status = 'started' and started_at < now() - ($1 || ' milliseconds')::interval`,
+  // The sentence depends on the platform (S-159 F1): for one that is looked up every round it says "we are checking" (true); for one
+  // nobody can look up (LinkedIn) it says a person has to look. So the platform is read first, then each row is marked with its own words.
+  const staleRows = await pool.query(
+    `select a.id, c.platform
+       from publish_attempts a
+       left join post_variants v on v.workspace_id = a.workspace_id and v.id = a.post_variant_id
+       left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
+      where a.status = 'started' and a.started_at < now() - ($1 || ' milliseconds')::interval`,
     [String(STALE_STARTED_MS)],
   );
-  summary.markedUnknown = stale.rowCount ?? 0;
+  for (const s of staleRows.rows as Array<{ id: string; platform: string | null }>) {
+    const stale = await pool.query(
+      `update publish_attempts
+          set status = 'unknown', finished_at = now(),
+              error_code = 'interrupted',
+              error_message = $3
+        where id = $1 and status = 'started' and started_at < now() - ($2 || ' milliseconds')::interval`,
+      [s.id, String(STALE_STARTED_MS), interruptedMessage(s.platform, s.platform ? isHumanOnly(s.platform, providerFor) : false)],
+    );
+    summary.markedUnknown += stale.rowCount ?? 0;
+  }
 
   // 2. Ask the platform about every 'unknown' attempt.
   const rows = await pool.query(

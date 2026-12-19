@@ -31,7 +31,8 @@ import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
 import type { PublishJobData } from "@/lib/queue";
-import { cannotDecryptMessage, noProviderMessage } from "@/lib/platform-name";
+import { isHumanOnly } from "@/lib/human-only";
+import { cannotDecryptMessage, noProviderMessage, unexpectedErrorMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
 import { costFor } from "@/platforms/rules/cost";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
@@ -48,6 +49,8 @@ type Claim = {
   attemptId: string;
   attemptNumber: number;
   platformKey: string;
+  /** The connection's platform, so a sentence written after an unexpected error can say the true thing (S-159 F1). Null if the row is gone. */
+  platform: string | null;
 };
 
 export type PublishResult = "claimed-and-finished" | "skipped";
@@ -107,6 +110,7 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
       attemptId: a.rows[0].id as string,
       attemptNumber,
       platformKey: platformKey ?? "",
+      platform: conn.rows[0]?.platform ?? null,
     };
   } catch (err) {
     await client.query("rollback").catch(() => {});
@@ -252,7 +256,7 @@ export async function publishVariant(
     outcome = {
       outcome: "unknown",
       code: "internal_error",
-      message: "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.",
+      message: unexpectedErrorMessage(c.platform, c.platform ? isHumanOnly(c.platform, providerFor) : false),
     };
   }
   await record(c, outcome);

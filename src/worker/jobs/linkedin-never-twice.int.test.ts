@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
 import { FakeLinkedIn, type PostBehavior } from "@/test-support/fake-linkedin";
 import { assertNoSecrets } from "@/test-support/no-secrets";
+import { getProvider } from "@/providers";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -188,5 +189,150 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     expect(String(attempts[0].error_message)).not.toContain("Bearer");
     // and no request address held a secret
     for (const r of li.requests) assertNoSecrets(r.url, { ...secrets }, `request ${r.url}`);
+  });
+
+  // ---- S-159 F1: the "unknown" words are TRUE for a platform nobody can look up (lookupPolicy "human-only") ----------------------------
+  // Before: after a lost answer the post page said "we're checking, this page updates by itself, until it says Live or Failed" (never true for
+  // LinkedIn: nothing looks and nothing ever moves it), refreshed every 2 s forever, and hid the careful LinkedIn sentence that was stored.
+  const FALSE_FOR_LINKEDIN = /checking|updates by itself|refresh by itself|until it says Live or Failed|reload it/i;
+
+  it("F1 post page, /week and the list: a lost LinkedIn answer shows the stored 'open LinkedIn, look at Posts' sentence and does not auto-refresh", async () => {
+    const { describeVariant } = await import("@/lib/status");
+    const { loadPostView } = await import("@/lib/post-view");
+    const { toWeekRow } = await import("@/lib/week-view");
+    const text = "lost on the way F1";
+    const variantId = await linkedinPostDueNow(text);
+    li.postQueue.push("store-then-500");
+    await p.publish.publishVariant(variantId);
+    const stored = String((await only(variantId)).last.error_message);
+
+    const view = await loadPostView(p.workspaceId, (await p.pool.query("select post_id from post_variants where id = $1", [variantId])).rows[0].post_id);
+    const tab = view!.tabs.find((t) => t.variantId === variantId)!;
+    expect(tab.platform).toBe("linkedin");
+    const shown = describeVariant({
+      status: tab.status,
+      externalUrl: tab.externalUrl,
+      attempt: tab.attemptStatus ? { status: tab.attemptStatus, errorMessage: tab.attemptError } : null,
+      platform: tab.platform ?? undefined,
+    });
+    expect(shown).toMatchObject({ state: "unknown", label: "Not sure yet", link: null, inFlight: false }); // the page stops refreshing
+    expect(shown.detail).toBe(stored); // the sentence the provider stored, word for word
+    expect(shown.detail).toContain("open LinkedIn, go to your profile and look at Posts");
+    expect(shown.detail).toContain("will not send it again by itself");
+    expect(shown.detail).not.toMatch(FALSE_FOR_LINKEDIN);
+
+    const week = toWeekRow(
+      {
+        variantId, postId: "p", platform: "linkedin", status: "publishing", body: text, at: new Date(), externalUrl: null, scheduledAt: new Date(), scheduledTimezone: "UTC",
+        retryAt: null, attemptStatus: tab.attemptStatus, attemptError: tab.attemptError, attemptCount: 1,
+      },
+      { timeZone: "UTC", now: new Date(), graceMinutes: 15, maxAttempts: 4 },
+    );
+    expect(week).toMatchObject({ state: "unknown", label: "Not sure yet", when: "Not confirmed by LinkedIn" });
+    expect(week.detail).toBe(stored);
+    expect(week.detail).not.toMatch(FALSE_FOR_LINKEDIN);
+  });
+
+  /** The Bluesky tab of a post that is due now (this workspace also has a LinkedIn connection, so `scheduled()` makes both tabs: pick the Bluesky one). */
+  async function blueskyVariantDue(text: string) {
+    const made = await p.scheduled(text, -1000);
+    const r = await p.pool.query("select id, status from post_variants where workspace_id = $1 and post_id = $2 and connection_id = $3", [p.workspaceId, made.postId, p.connectionId]);
+    if (r.rowCount !== 1 || r.rows[0].status !== "scheduled") throw new Error(`no scheduled Bluesky tab: ${JSON.stringify(r.rows)}`);
+    await p.setDue(r.rows[0].id, -1000); // `scheduled()` moves the clock of ONE of the two tabs: move this one too
+    return r.rows[0].id as string;
+  }
+  /** A variant of the given platform whose worker "died" mid-publish: an attempt stuck in `started`, 10 minutes old. */
+  async function stuckStarted(variantId: string, key: string) {
+    await p.pool.query("update post_variants set status = 'publishing' where id = $1", [variantId]);
+    await p.pool.query(
+      `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key, started_at)
+       values ($1, $2, 1, $3, 'started', $4, now() - interval '10 minutes')`,
+      [p.workspaceId, variantId, `${variantId}:1`, key],
+    );
+  }
+  /** Bluesky answers "cannot tell" here, so its `unknown` attempt stays `unknown` and the sentence the resolver wrote can be read. */
+  const blueskyCannotTell = (platform: string) => {
+    const real = getProvider(platform);
+    return platform === "bluesky" && real ? { ...real, getStatus: async () => ({ state: "indeterminate" as const, message: "cannot tell" }) } : real;
+  };
+
+  it("F1 interrupted: the worker died before LinkedIn answered -> the stored sentence says look at Posts; Bluesky keeps the OLD sentence byte for byte", async () => {
+    const OLD_BLUESKY =
+      "Spectravo stopped before it heard back from the platform. The post may or may not have gone out. We are checking.";
+    const liVariant = await linkedinPostDueNow("died before the answer (LinkedIn)");
+    await stuckStarted(liVariant, "li-key-f1");
+    const bsVariant = await blueskyVariantDue("died before the answer (Bluesky)");
+    await stuckStarted(bsVariant, "3kzzzzzzzzzzb");
+    const summary = await p.resolve.resolveUnknownAttempts(blueskyCannotTell);
+    expect(summary.markedUnknown).toBeGreaterThanOrEqual(2);
+
+    const li1 = (await only(liVariant)).last;
+    expect(li1).toMatchObject({ status: "unknown", error_code: "interrupted" });
+    expect(String(li1.error_message)).toBe(
+      "Spectravo stopped before it heard back from LinkedIn. The post may or may not have gone out. " +
+        "Spectravo cannot look up your LinkedIn posts, so please open LinkedIn, go to your profile and look at Posts. Spectravo will not send it again by itself.",
+    );
+    expect(String(li1.error_message)).not.toMatch(FALSE_FOR_LINKEDIN);
+    const bs = (await p.attempts(bsVariant))[0];
+    expect(bs).toMatchObject({ status: "unknown", error_code: "interrupted" });
+    expect(bs.error_message).toBe(OLD_BLUESKY);
+  });
+
+  it("F1 unexpected error: a crash inside the call -> LinkedIn says look at Posts; Bluesky keeps the OLD sentence byte for byte", async () => {
+    const OLD_BLUESKY = "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.";
+    const boom = (platform: string) => {
+      const real = getProvider(platform);
+      return real ? { ...real, publish: async () => { throw new Error("boom"); } } : null;
+    };
+    const liVariant = await linkedinPostDueNow("boom (LinkedIn)");
+    const before = li.postCount;
+    await p.publish.publishVariant(liVariant, boom);
+    expect(li.postCount).toBe(before); // the throwing stand-in never reached the fake
+    const liAttempt = (await only(liVariant)).last;
+    expect(liAttempt).toMatchObject({ status: "unknown", error_code: "internal_error" });
+    expect(String(liAttempt.error_message)).toContain("look at Posts");
+    expect(String(liAttempt.error_message)).not.toMatch(FALSE_FOR_LINKEDIN);
+
+    const bsVariant = await blueskyVariantDue("boom (Bluesky)");
+    await p.publish.publishVariant(bsVariant, boom);
+    const bsAttempt = (await p.attempts(bsVariant))[0];
+    expect(bsAttempt).toMatchObject({ status: "unknown", error_code: "internal_error" });
+    expect(bsAttempt.error_message).toBe(OLD_BLUESKY);
+  });
+
+  it("F1 the 1-hour alert for LinkedIn: no 'Spectravo has been checking', no '@' before the display name, no profile link we cannot build; Bluesky's alert is the old one", async () => {
+    const liVariant = await linkedinPostDueNow("stuck for an hour (LinkedIn)");
+    li.postQueue.push("store-then-500");
+    await p.publish.publishVariant(liVariant);
+    const bsVariant = await blueskyVariantDue("stuck for an hour (Bluesky)");
+    await stuckStarted(bsVariant, "3kzzzzzzzzzzc");
+    await p.pool.query("update publish_attempts set status = 'unknown', finished_at = now(), error_code = 'timeout', error_message = 'x' where post_variant_id = $1", [bsVariant]);
+    await p.resolve.resolveUnknownAttempts(blueskyCannotTell, 2 * 3_600_000); // both attempts are now "an hour old": the alerts are written
+
+    const messages: Array<{ title: string; body: string; link: string }> = [];
+    const config = { discordUrl: "http://127.0.0.1:9/api/webhooks/1/x", ntfy: null, appBaseUrl: "http://localhost:3000" };
+    // the earlier tests of this file left alerts too, and one round leases at most 10: run rounds until nothing is left
+    for (let round = 0; round < 10; round++) {
+      const sent = await p.dispatch.dispatchAlerts(async (_channel, message) => (messages.push(message), { ok: true }), config);
+      if (sent.sent + sent.retrying + sent.gaveUp === 0) break;
+    }
+
+    const liPostId = (await p.pool.query("select post_id from post_variants where id = $1", [liVariant])).rows[0].post_id;
+    const mine = messages.find((m) => m.body.includes("stuck for an hour (LinkedIn)"));
+    expect(mine, "the LinkedIn alert was sent").toBeDefined();
+    expect(mine!.title).toBe("Please check LinkedIn: Spectravo cannot tell if a post went out");
+    expect(mine!.body).toContain(`(to ${li.account.name})`);
+    expect(mine!.body).not.toContain("@");
+    expect(mine!.body).not.toMatch(FALSE_FOR_LINKEDIN);
+    expect(mine!.body).not.toContain("Check your profile");
+    expect(mine!.body).toContain("open LinkedIn, go to your profile and look at Posts");
+    expect(mine!.body).toContain("Do not post it again until you have looked");
+    expect(mine!.link).toBe(`http://localhost:3000/posts/${liPostId}`); // Spectravo's own page: no verified address for "my posts" exists
+
+    const theirs = messages.find((m) => m.body.includes("stuck for an hour (Bluesky)"));
+    expect(theirs, "the Bluesky alert was sent").toBeDefined();
+    expect(theirs!.body).toContain("Bluesky never gave a clear answer and Spectravo has been checking for over an hour. It may or may not be live. Do not post it again until you have looked.");
+    expect(theirs!.body).toContain("(to @");
+    expect(theirs!.link).toMatch(/^https:\/\/bsky\.app\/profile\//);
   });
 });
