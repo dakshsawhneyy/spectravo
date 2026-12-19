@@ -38,14 +38,37 @@ describe("linkedin-facts", () => {
     expect(new Set(FAKE_LINKEDIN_WIRES).size).toBe(FAKE_LINKEDIN_WIRES.length);
   });
 
+  // S-159 F6: this is a TRIPWIRE, not proof. It reads every file that writes a sentence a person sees about a LinkedIn post (the LinkedIn files and
+  // the shared sentence files), with comments removed, and refuses the phrasings below. A sentence worded some other way gets past it:
+  // the real guard is that LA-06 is UNKNOWN and no sentence mentions who can see a post at all.
+  const PROMISE =
+    /only (?:your |to |for )?(?:connections|network|followers)|(?:connections|network|followers)[- ]only|visible (?:only|to (?:your )?(?:connections|network))|only visible|private post|only you can see|only (?:you|your \w+) can see|restricted (?:visibility|to)|not public|isn't public|is not public|limited to your|just your (?:connections|network)/i;
+  const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+  const SENTENCE_FILES = [
+    "linkedin.ts", "linkedin-errors.ts", "linkedin-config.ts", "linkedin-text.ts",
+    "../lib/platform-name.ts", "../lib/status.ts", "../lib/week-view.ts", "../lib/alerts.ts", "../worker/jobs/resolve-unknown.ts", "../worker/jobs/publish.ts",
+  ];
+
   it("nothing in the LinkedIn code, texts or docs promises restricted visibility (F35 / LA-06)", () => {
-    const dir = __dirname;
-    for (const f of ["linkedin.ts", "linkedin-errors.ts", "linkedin-config.ts", "linkedin-text.ts"]) {
-      const text = readFileSync(path.join(dir, f), "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    for (const f of SENTENCE_FILES) {
       // the words people would read in a message: none of them says the post is private or only for connections
-      expect(text, f).not.toMatch(/only (?:your |to )?connections|connections[- ]only|visible only|private post|only you can see/i);
+      expect(stripComments(readFileSync(path.join(__dirname, f), "utf8")), f).not.toMatch(PROMISE);
     }
+  });
+
+  it("S-159 F6: the tripwire catches the phrasings it is written for (Skeptic mutation K11: 'only your network can see it')", () => {
+    for (const bad of [
+      "It may or may not be live, and only your network can see it.",
+      "Only your connections can see it.",
+      "Visible only to your connections.",
+      "This is a connections-only post.",
+      "Your followers only will see this.",
+      "The post is not public.",
+      "It is restricted to your network.",
+      "Limited to your connections.",
+    ]) {
+      expect(bad, bad).toMatch(PROMISE);
+    }
+    for (const fine of ["It may or may not be live.", "open LinkedIn, go to your profile and look at Posts."]) expect(fine).not.toMatch(PROMISE);
   });
 });
