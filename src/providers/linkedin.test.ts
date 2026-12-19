@@ -258,6 +258,21 @@ describe("6b: every answer is published / failed / unknown", () => {
     expect(fake.postCount).toBe(2); // one POST per send, never a hidden second one (S-159 F4)
   });
 
+  it("S-159 F9: the x-restli-id must be exactly one clean value: two headers, a comma list, spaces or a different case are unknown, never 'the first one'", async () => {
+    // (mutation K8 of the Skeptic, 'trim and take the first of a comma list', survived: nothing sent the header twice)
+    const two = [["urn:li:share:111", "urn:li:share:222"], ["urn:li:share:111", "urn:li:share:111"]];
+    for (const ids of two) {
+      fake.postQueue.push({ status: 201, headers: { "x-restli-id": ids as unknown as string } }); // an array = the header is sent twice on the wire
+      const r = await send(`two ids ${ids.join("/")}`);
+      expect(r, ids.join(",")).toMatchObject({ outcome: "unknown", code: "unreadable_success" });
+    }
+    for (const bad of ["urn:li:share:111, urn:li:share:222", " urn:li:share:111", "urn:li:share:111 ", "urn:li:share:111\t", "URN:LI:SHARE:111", "urn:li:Share:111", "urn:li:share:111?x=1", "urn:li:share:111#f"]) {
+      expect(classifyCreatePost(201, bad, null), JSON.stringify(bad)).toMatchObject({ outcome: "unknown", code: "unreadable_success" });
+    }
+    expect(classifyCreatePost(201, "urn:li:share:111", null)).toMatchObject({ outcome: "succeeded", externalPostId: "urn:li:share:111" });
+    expect(fake.postCount).toBe(2); // and each of the two double-header answers was still ONE post request
+  });
+
   it("the id goes into an address, so only a urn:li:share / ugcPost is trusted", () => {
     for (const bad of ["javascript:alert(1)", "urn:li:person:abc", "urn:li:share:", "urn:li:share:a b", "https://evil.example/", "urn:li:share:../x", ""]) {
       expect(classifyCreatePost(201, bad, null)).toMatchObject({ outcome: "unknown", code: "unreadable_success" });
