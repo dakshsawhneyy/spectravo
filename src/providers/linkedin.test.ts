@@ -173,9 +173,25 @@ describe("6b: every answer is published / failed / unknown", () => {
     fake.postQueue.push({ status });
     const r = await send("a");
     expect(r).toMatchObject(failed(code, retryable));
-    expect((r as { message: string }).message).toMatch(/Nothing was posted\./);
+    // 422 says "by this attempt": it is also LinkedIn's documented answer to a duplicate, where an EARLIER post is live (F2, below).
+    expect((r as { message: string }).message).toMatch(status === 422 ? /Nothing was posted by this attempt\./ : /Nothing was posted\./);
     expect(fake.posts.size).toBe(0);
     expect(fake.postCount).toBe(1);
+  });
+
+  it("S-159 F2: the 422 sentence warns that an identical recent post may already be live, so 'try again' is never the only advice", async () => {
+    // The fake's own duplicate world: the first send is created, the identical second one is refused with 422.
+    fake.world.duplicateSend = "refuses-422";
+    expect((await send("same words twice")).outcome).toBe("succeeded");
+    const second = await send("same words twice");
+    expect(second).toMatchObject({ outcome: "failed", code: "unprocessable", retryable: false });
+    const m = (second as { message: string }).message;
+    expect(m).toContain("it may already be live");
+    expect(m).toContain("If the same text was posted in the last few minutes");
+    expect(m).toContain("check LinkedIn");
+    expect(m).toContain("before trying again");
+    expect(m).not.toMatch(/Edit the text and try again/); // the old advice, alone, invited a second post
+    expect(fake.postsWithText("same words twice")).toHaveLength(1); // and the earlier post really is there
   });
 
   it.each([

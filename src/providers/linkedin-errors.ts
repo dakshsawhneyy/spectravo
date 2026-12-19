@@ -35,7 +35,9 @@ export function explainRefusal(status: number, code: string | null): string {
     return `LinkedIn is limiting how much can be posted right now (its daily limit resets at midnight UTC). ${NOTHING} Spectravo tries again shortly, and tells you if it still cannot.`;
   }
   if (status === 422) {
-    return `LinkedIn could not process this post. ${NOTHING} Edit the text and try again.`;
+    // 422 is also LinkedIn's documented answer to an identical recent post (DOCS for the legacy UGC API, REPORTED for /rest/posts, UNKNOWN for /rest/posts itself: LA-07).
+    // In that case the EARLIER post is live, so "edit and try again" alone would invite a second one.
+    return `LinkedIn could not process this post. Nothing was posted by this attempt. If the same text was posted in the last few minutes, it may already be live: check LinkedIn (your profile, Posts) before trying again.`;
   }
   // 400
   if (code === "FIELD_LENGTH_TOO_LONG") return `LinkedIn says this post is too long. ${NOTHING} Shorten it and try again.`;
