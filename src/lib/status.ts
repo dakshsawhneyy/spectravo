@@ -6,14 +6,16 @@
 //   scheduled, due now or overdue   -> queued     (waiting for the worker)
 //   scheduled + retry_at            -> retrying   ("did not go out because ..., trying again at ...")
 //   publishing                      -> publishing
-//   publishing + attempt 'unknown'  -> unknown    ("we're not sure yet, checking...")
+//   publishing + attempt 'unknown'  -> unknown    ("we're not sure yet, checking..."; for a platform nobody can look up (human-only) the stored
+//                                              sentence instead: "please open LinkedIn and look at Posts", and the page stops refreshing)
 //   published                       -> live       (with the link)
 //   failed                          -> failed     (plain reason)
 //   cancelled                       -> cancelled  (the user cancelled; nothing was posted)
 //   paused                          -> paused     (a login stopped working; nothing was posted, nothing was lost)
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
-import { liveDetail, notSureDetail, platformName, sendingDetail } from "@/lib/platform-name";
+import { isHumanOnly } from "@/lib/human-only";
+import { liveDetail, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
 
@@ -102,6 +104,12 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "publishing" && v.attempt?.status === "unknown") {
+    if (isHumanOnly(platform)) {
+      // S-159 F1: nothing will ever look this post up or move it, so "we're checking / this page updates by itself" would be false.
+      // Show the sentence the provider stored (our own words, never the platform's), and stop refreshing: there is nothing to wait for.
+      const stored = v.attempt.errorMessage?.trim();
+      return { state: "unknown", label: "Not sure yet", detail: stored ? stored : notSureHumanDetail(platform), link: null, inFlight: false };
+    }
     return {
       state: "unknown",
       label: "Not sure yet",

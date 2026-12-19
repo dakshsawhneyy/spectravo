@@ -6,12 +6,15 @@ import {
   alreadySendingMessage,
   cannotDecryptMessage,
   connectFirstMessage,
+  interruptedMessage,
   liveDetail,
   noProviderMessage,
   noRecordMessage,
   notSureDetail,
+  notSureHumanDetail,
   platformName,
   sendingDetail,
+  unexpectedErrorMessage,
 } from "@/lib/platform-name";
 import { explainRefusal } from "@/lib/schedule";
 import { SCHEDULE_MESSAGES, messageFor } from "@/lib/schedule-messages";
@@ -136,5 +139,33 @@ describe("test 47: nobody types the Bluesky sentences again", () => {
       ["app/page.tsx", "connectFirstMessage("],
     ];
     for (const [file, call] of uses) expect(readFileSync(path.join(ROOT, file), "utf8"), file).toContain(call);
+  });
+});
+
+// S-159 F1: the two worker sentences that said "We are checking." keep the old text for every platform that IS looked up, and say the true thing for one that is not.
+describe("S-159 F1: interrupted / unexpected-error sentences", () => {
+  const OLD_INTERRUPTED = "Spectravo stopped before it heard back from the platform. The post may or may not have gone out. We are checking.";
+  const OLD_UNEXPECTED = "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.";
+  it("not human-only (Bluesky): byte for byte the old sentences, whatever the platform", () => {
+    for (const p of ["bluesky", null, "x"]) {
+      expect(interruptedMessage(p, false)).toBe(OLD_INTERRUPTED);
+      expect(unexpectedErrorMessage(p, false)).toBe(OLD_UNEXPECTED);
+    }
+  });
+  it("human-only: names the platform, says Spectravo cannot look, where to look, and that it will not send again; never 'checking'", () => {
+    expect(interruptedMessage("linkedin", true)).toBe(
+      "Spectravo stopped before it heard back from LinkedIn. The post may or may not have gone out. " +
+        "Spectravo cannot look up your LinkedIn posts, so please open LinkedIn, go to your profile and look at Posts. Spectravo will not send it again by itself.",
+    );
+    expect(unexpectedErrorMessage("linkedin", true)).toBe(
+      "Spectravo hit an unexpected error while posting. The post may or may not have gone out. " +
+        "Spectravo cannot look up your LinkedIn posts, so please open LinkedIn, go to your profile and look at Posts. Spectravo will not send it again by itself.",
+    );
+    for (const m of [interruptedMessage("linkedin", true), unexpectedErrorMessage("linkedin", true), notSureHumanDetail("linkedin")]) {
+      expect(m).not.toMatch(/checking|updates by itself|bluesky/i);
+    }
+  });
+  it("with no platform to name it falls back to the old sentence rather than print 'null'", () => {
+    expect(interruptedMessage(null, true)).toBe(OLD_INTERRUPTED);
   });
 });

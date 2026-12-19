@@ -38,3 +38,28 @@ export const noRecordMessage = (platform: string) => `${platformName(platform)} 
 
 /** publish.ts: nobody built a provider for this platform. Nothing was sent. (S-135 F7: it used to print the raw id, `"x"`, with quotes.) */
 export const noProviderMessage = (platform: string) => `Spectravo cannot post to ${platformName(platform)} yet. Nothing was posted.`;
+
+// ---- S-159 F1: the "unknown" sentences for a platform nobody can look up for us (lookupPolicy "human-only", src/lib/human-only.ts) ----
+// For Bluesky the old sentences above stay exactly as they were ("we're checking", "this page updates by itself": true, the resolver
+// looks). For LinkedIn they were false: nothing ever looks, nothing ever refreshes. These say what is true: the post may be live, Spectravo
+// cannot look, a person must, and Spectravo will not send it again by itself. None of them says "checking", "updates by itself" or "Live or Failed".
+
+/** What a person does, in plain words. Takes the DISPLAY name ("LinkedIn"). The alert text uses the same words. */
+export const lookByHandWords = (name: string) =>
+  `Spectravo cannot look up your ${name} posts, so please open ${name}, go to your profile and look at Posts. Spectravo will not send it again by itself.`;
+
+/** status.ts, when no stored sentence exists for an unknown attempt of a human-only platform (normally the stored sentence is shown). */
+export const notSureHumanDetail = (platform: string) =>
+  `We're not sure yet whether this went out. ${platformName(platform)} didn't give us a clear answer. It may or may not be live. ${lookByHandWords(platformName(platform))}`;
+
+/** resolve-unknown.ts: the worker died before the platform answered. The Bluesky sentence is the old one, byte for byte. */
+export const interruptedMessage = (platform: string | null, humanOnly: boolean) =>
+  humanOnly && platform
+    ? `Spectravo stopped before it heard back from ${platformName(platform)}. The post may or may not have gone out. ${lookByHandWords(platformName(platform))}`
+    : "Spectravo stopped before it heard back from the platform. The post may or may not have gone out. We are checking.";
+
+/** publish.ts: something unexpected happened after the call started. The Bluesky sentence is the old one, byte for byte. */
+export const unexpectedErrorMessage = (platform: string | null, humanOnly: boolean) =>
+  humanOnly && platform
+    ? `Spectravo hit an unexpected error while posting. The post may or may not have gone out. ${lookByHandWords(platformName(platform))}`
+    : "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.";

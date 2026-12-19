@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "./status";
+import { interruptedMessage, notSureDetail, notSureHumanDetail, unexpectedErrorMessage } from "@/lib/platform-name";
+import { NETWORK_BROKE, UNREADABLE_SUCCESS, explainTimeout, explainUnsure } from "@/providers/linkedin-errors";
 
 const now = new Date("2026-12-04T10:00:00Z");
 
@@ -115,5 +117,68 @@ describe("scheduling states (M3)", () => {
   it("failed after several tries says how many", () => {
     const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky is limiting how fast we can post right now. Nothing was posted." }, attemptCount: 4 });
     expect(s.detail).toMatch(/tried 4 times/);
+  });
+});
+
+// S-159 F1: for a platform nobody can look up (lookupPolicy "human-only", LinkedIn today) the shared 'unknown' sentences must be TRUE.
+// "We're checking / this page updates by itself / until it says Live or Failed" is true for Bluesky (the resolver looks it up) and false for
+// LinkedIn (nothing ever looks, nothing ever moves it). Bluesky's wording is pinned byte for byte by platform-name.test.ts (test 47).
+describe("S-159 F1: 'Not sure yet' for a human-only platform", () => {
+  const FALSE_FOR_LINKEDIN = /checking|updates by itself|refresh by itself|until it says Live or Failed|reload it/i;
+  const unknown = (errorMessage: string | null, platform = "linkedin") =>
+    describeVariant({ status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage }, platform });
+
+  it("shows the sentence the provider stored (open LinkedIn, look at Posts), and the page stops auto-refreshing", () => {
+    const stored = explainUnsure(500);
+    const s = unknown(stored);
+    expect(s).toMatchObject({ state: "unknown", label: "Not sure yet", link: null, inFlight: false });
+    expect(s.detail).toBe(stored);
+    expect(s.detail).toContain("look at Posts");
+    expect(s.detail).not.toMatch(FALSE_FOR_LINKEDIN);
+  });
+
+  it("every unknown sentence LinkedIn can store (each status, timeout, cut connection, no id, interrupted, unexpected error) is shown whole and says nothing false", () => {
+    const stored = [
+      ...[300, 307, 404, 409, 500, 502, 503, 504, 200, 202].map(explainUnsure),
+      UNREADABLE_SUCCESS,
+      explainTimeout(12),
+      NETWORK_BROKE,
+      interruptedMessage("linkedin", true),
+      unexpectedErrorMessage("linkedin", true),
+    ];
+    for (const m of stored) {
+      const s = unknown(m);
+      expect(s.detail, m).toBe(m);
+      expect(s.inFlight, m).toBe(false);
+      expect(s.detail, m).not.toMatch(FALSE_FOR_LINKEDIN);
+      expect(s.detail, m).toContain("look at Posts");
+      expect(s.detail, m).toContain("will not send it again by itself");
+    }
+  });
+
+  it("with no stored sentence it still says the true thing, in the platform's name", () => {
+    for (const none of [null, "", "   "]) {
+      const s = unknown(none);
+      expect(s.detail).toBe(notSureHumanDetail("linkedin"));
+      expect(s.detail).toContain("LinkedIn didn't give us a clear answer");
+      expect(s.detail).toContain("open LinkedIn, go to your profile and look at Posts");
+      expect(s.detail).not.toMatch(FALSE_FOR_LINKEDIN);
+      expect(s.inFlight).toBe(false);
+    }
+  });
+
+  it("Bluesky (and a post with no platform, as before M5) keeps the old sentence and keeps refreshing", () => {
+    for (const platform of ["bluesky", undefined]) {
+      const s = describeVariant({ status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage: "timeout" }, platform });
+      expect(s.detail).toBe(notSureDetail("bluesky"));
+      expect(s.detail).toMatch(/we're checking/);
+      expect(s.detail).toMatch(/updates by itself/);
+      expect(s.inFlight).toBe(true);
+    }
+  });
+
+  it("only an UNKNOWN attempt changes: a LinkedIn post that is still 'started' keeps its sending sentence and keeps refreshing", () => {
+    const s = describeVariant({ status: "publishing", externalUrl: null, attempt: { status: "started", errorMessage: null }, platform: "linkedin" });
+    expect(s).toMatchObject({ state: "publishing", detail: "Sending it to LinkedIn now.", inFlight: true });
   });
 });
