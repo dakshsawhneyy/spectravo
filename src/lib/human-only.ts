@@ -15,3 +15,12 @@ import type { Provider } from "@/providers/types";
 export function isHumanOnly(platform: string, providerFor: (platform: string) => Provider | null = getProvider): boolean {
   return capabilitiesOf(providerFor(platform)).lookupPolicy === "human-only";
 }
+
+/**
+ * S-161 F1: is this tab stuck in "nobody can tell whether it went out"? Its newest attempt is `unknown` AND nobody will ever look it up.
+ * Only then are "it is being sent right now" / "this page will show whether it went out" FALSE. A human-only platform whose attempt is
+ * still `started` really is being sent, and Bluesky's `unknown` is looked up by the resolver, so both keep the old sentences.
+ */
+export function isStuckUnknown(platform: string | null | undefined, newestAttemptStatus: string | null | undefined, providerFor?: (platform: string) => Provider | null): boolean {
+  return newestAttemptStatus === "unknown" && !!platform && isHumanOnly(platform, providerFor);
+}

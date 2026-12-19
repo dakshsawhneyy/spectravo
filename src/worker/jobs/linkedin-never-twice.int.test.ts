@@ -233,6 +233,75 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     expect(week.detail).not.toMatch(FALSE_FOR_LINKEDIN);
   });
 
+  // ---- S-161 F1: the buttons on a stuck post must not promise "it is being sent / this page will show whether it went out" ----------------
+  // After a lost answer the card says "open LinkedIn and look at Posts". Cancel / Post now / change the time then used to answer
+  // "It is being sent to LinkedIn right now ... This page will show whether it went out" (false: nothing is sent, nothing ever shows it).
+  const NOT_SURE_CANNOT_CHANGE = "Spectravo is not sure whether this went out, so it cannot be changed. Open LinkedIn, go to your profile and look at Posts.";
+  const FALSE_FOR_STUCK = /being sent|will show whether|Reload|right now|checking/i;
+
+  it("S-161 F1: Cancel, Post now and a post-wide move on a stuck (unknown) LinkedIn tab say Spectravo is not sure, and the post page banner says the same", async () => {
+    const { isStuckUnknown } = await import("@/lib/human-only");
+    const { SCHEDULE_MESSAGES, messageFor } = await import("@/lib/schedule-messages");
+    const variantId = await linkedinPostDueNow("stuck, then the buttons F1");
+    const before = li.postCount;
+    li.postQueue.push("store-then-500");
+    await p.publish.publishVariant(variantId);
+    expect((await only(variantId)).last.status).toBe("unknown");
+    const jobs = async () => (await p.jobs(variantId)).length;
+    const jobs0 = await jobs();
+
+    const cancel = await p.schedule.cancelVariant({ workspaceId: p.workspaceId, variantId });
+    expect(cancel).toMatchObject({ ok: false, code: "already_sending", message: NOT_SURE_CANNOT_CHANGE });
+    const now = await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
+    expect(now).toMatchObject({ ok: false, code: "already_sending", message: NOT_SURE_CANNOT_CHANGE });
+    const seen = await p.seenFor(variantId);
+    const postId = String((await p.pool.query("select post_id from post_variants where id = $1", [variantId])).rows[0].post_id);
+    const wholePost = await p.mts.moveToScheduled({ workspaceId: p.workspaceId, scope: { kind: "post", postId }, at: { kind: "now" }, seen: { revision: seen.revision, texts: {}, mainText: seen.mainText } });
+    expect(wholePost).toMatchObject({ ok: false, code: "already_sending", message: NOT_SURE_CANNOT_CHANGE });
+    for (const r of [cancel, now, wholePost]) expect((r as { message: string }).message).not.toMatch(FALSE_FOR_STUCK);
+
+    // the post page's ?m=already_sending banner (what the person actually reads after the redirect) is the same sentence
+    const tab = (await (await import("@/lib/post-view")).loadPostView(p.workspaceId, postId))!.tabs.find((t) => t.variantId === variantId)!;
+    expect(isStuckUnknown(tab.platform, tab.attemptStatus)).toBe(true);
+    expect(messageFor(SCHEDULE_MESSAGES, "already_sending", tab.platform ?? undefined, isStuckUnknown(tab.platform, tab.attemptStatus))).toBe(NOT_SURE_CANNOT_CHANGE);
+
+    // refusing changed nothing: still publishing, still one unknown attempt, no new job, nothing sent
+    expect((await p.variant(variantId)).status).toBe("publishing");
+    expect((await only(variantId)).attempts).toHaveLength(1);
+    expect(await jobs()).toBe(jobs0);
+    expect(li.postCount - before).toBe(1);
+  });
+
+  it("S-161 F1: a LinkedIn tab whose attempt is still 'started' IS being sent: the old sentences stay (only `unknown` changes)", async () => {
+    const { platformName } = await import("@/lib/platform-name");
+    const variantId = await linkedinPostDueNow("really in flight F1");
+    await stuckStarted(variantId, "li-key-s162-started");
+    const cancel = await p.schedule.cancelVariant({ workspaceId: p.workspaceId, variantId });
+    expect(cancel).toMatchObject({ ok: false, code: "already_sending", message: `It is being sent to ${platformName("linkedin")} right now, so it can no longer be changed. This page will show whether it went out.` });
+    const now = await p.reschedule({ workspaceId: p.workspaceId, variantId, at: { kind: "now" } });
+    expect(now).toMatchObject({ ok: false, code: "already_sending", message: `It is being sent to ${platformName("linkedin")} right now, so it can no longer be changed. This page will show whether it went out.` });
+    const seen = await p.seenFor(variantId);
+    const postId = String((await p.pool.query("select post_id from post_variants where id = $1", [variantId])).rows[0].post_id);
+    const wholePost = await p.mts.moveToScheduled({ workspaceId: p.workspaceId, scope: { kind: "post", postId }, at: { kind: "now" }, seen: { revision: seen.revision, texts: {}, mainText: seen.mainText } });
+    expect(wholePost).toMatchObject({ ok: false, code: "already_sending", message: "It is being sent right now, so it can no longer be changed. Reload to see whether it went out." });
+  });
+
+  it("S-161 F1: Bluesky's `unknown` keeps the old sentences byte for byte (the resolver does look it up)", async () => {
+    const bs = await blueskyVariantDue("bluesky unknown F1");
+    await p.pool.query("update post_variants set status = 'publishing' where id = $1", [bs]);
+    await p.pool.query(
+      `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key, started_at, error_message)
+       values ($1, $2, 1, $3, 'unknown', $4, now() - interval '1 minute', 'timeout')`,
+      [p.workspaceId, bs, `${bs}:1`, "3kzzzzzzzzzzs"],
+    );
+    expect(await p.schedule.cancelVariant({ workspaceId: p.workspaceId, variantId: bs })).toMatchObject({
+      ok: false, code: "already_sending", message: "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.",
+    });
+    expect(await p.reschedule({ workspaceId: p.workspaceId, variantId: bs, at: { kind: "now" } })).toMatchObject({
+      ok: false, code: "already_sending", message: "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.",
+    });
+  });
+
   /** The Bluesky tab of a post that is due now (this workspace also has a LinkedIn connection, so `scheduled()` makes both tabs: pick the Bluesky one). */
   async function blueskyVariantDue(text: string) {
     const made = await p.scheduled(text, -1000);

@@ -12,7 +12,7 @@ import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { noAccountWords } from "@/lib/platform-status";
 import { connectHref } from "@/lib/return-path";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
-import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
+import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, bannerTabOf, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
 import { PLATFORM_RULES } from "@/platforms/rules";
@@ -70,8 +70,8 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   const hasDraftTab = view.tabs.some((t) => t.status === "draft");
   const allDraft = view.tabs.every((t) => t.status === "draft");
   // The one platform-named sentence in the ?m= banner (the "it is being sent" one) names this post's platform.
-  const bannerPlatform = (view.tabs.find((t) => t.status === "publishing") ?? view.tabs.find((t) => t.connected))?.platform ?? undefined;
-  const bannerText = (code: string) => messageFor(SCHEDULE_MESSAGES, code, bannerPlatform);
+  const { platform: bannerPlatform, stuckUnknown: bannerStuck } = bannerTabOf(view.tabs);
+  const bannerText = (code: string) => messageFor(SCHEDULE_MESSAGES, code, bannerPlatform, bannerStuck);
 
   return (
     <SvShell active="posts" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>

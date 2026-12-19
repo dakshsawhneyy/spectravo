@@ -23,8 +23,10 @@ export const notSureDetail = (platform: string) =>
 export const sendingDetail = (platform: string) => `Sending it to ${platformName(platform)} now.`;
 
 /** schedule.ts / schedule-messages.ts: the user tried to change a post that is in flight. */
-export const alreadySendingMessage = (platform: string) =>
-  `It is being sent to ${platformName(platform)} right now, so it can no longer be changed. This page will show whether it went out.`;
+export const alreadySendingMessage = (platform: string, stuckUnknown = false) =>
+  stuckUnknown
+    ? notSureCannotChangeMessage(platform)
+    : `It is being sent to ${platformName(platform)} right now, so it can no longer be changed. This page will show whether it went out.`;
 
 /** page.tsx: a post needs a connection that does not exist. */
 export const connectFirstMessage = (platform: string) => `Connect ${platformName(platform)} first.`;
@@ -51,6 +53,14 @@ export const lookByHandWords = (name: string) =>
 /** status.ts, when no stored sentence exists for an unknown attempt of a human-only platform (normally the stored sentence is shown). */
 export const notSureHumanDetail = (platform: string) =>
   `We're not sure yet whether this went out. ${platformName(platform)} didn't give us a clear answer. It may or may not be live. ${lookByHandWords(platformName(platform))}`;
+
+/**
+ * S-161 F1: the person tried to change a post of a human-only platform whose newest attempt is `unknown`. Nothing is being sent and no page
+ * will ever show the outcome, so the "already_sending" sentences ("being sent right now", "this page will show", "reload to see") are false.
+ * The same words serve cancelVariant, moveToScheduled and the post page's ?m=already_sending banner.
+ */
+export const notSureCannotChangeMessage = (platform: string) =>
+  `Spectravo is not sure whether this went out, so it cannot be changed. Open ${platformName(platform)}, go to your profile and look at Posts.`;
 
 /** resolve-unknown.ts: the worker died before the platform answered. The Bluesky sentence is the old one, byte for byte. */
 export const interruptedMessage = (platform: string | null, humanOnly: boolean) =>

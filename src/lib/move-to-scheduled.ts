@@ -27,6 +27,8 @@ import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
 import { isTransientDbError } from "@/lib/db-retry";
 import { PUBLISH_QUEUE, getQueueSender, sendInTransaction, type PublishJobData } from "@/lib/queue";
+import { isStuckUnknown } from "@/lib/human-only";
+import { notSureCannotChangeMessage } from "@/lib/platform-name";
 import { explainRefusal, resolveWhen, type ScheduledWhen } from "@/lib/schedule";
 import { PLATFORM_RULES, checkText, isPlatformId, normalizeNewlines, prepareText, type PlatformId } from "@/platforms/rules";
 
@@ -108,7 +110,11 @@ type Row = {
   platform: string | null;
   conn_status: string | null;
   pending_platform: string | null;
+  /** Status of the NEWEST attempt, null when there is none (S-161 F1: a human-only tab whose newest attempt is unknown is not "being sent"). */
+  attempt_status: string | null;
 };
+
+const stuck = (r: Row) => isStuckUnknown(r.platform, r.attempt_status);
 
 const FROM_STATES = { post: ["draft"], variant: ["scheduled", "cancelled", "missed", "failed"] } as const;
 
@@ -119,6 +125,12 @@ function fail(code: MoveFailure["code"], message: string, extra: Partial<MoveFai
   return { ok: false, code, message, ...extra };
 }
 
+/** S-161 F1: the one sentence for tabs that are all stuck `unknown` on platforms nobody can look up (one platform: its own words). */
+function stuckSentence(rows: Row[]): string {
+  const platforms = [...new Set(rows.map((r) => r.platform ?? ""))];
+  return platforms.length === 1 ? notSureCannotChangeMessage(platforms[0]) : `Spectravo is not sure whether this went out, so it cannot be changed. Open ${platforms.map(label).join(" and ")} and look at your Posts there.`;
+}
+
 /** The refusal sentence for a set that cannot move, built from the REAL current states (per platform). */
 function describeStates(rows: Row[]): MoveFailure {
   const states = new Set(rows.map((r) => r.status));
@@ -126,13 +138,14 @@ function describeStates(rows: Row[]): MoveFailure {
     const only = [...states][0];
     if (only === "scheduled") return fail("already_scheduled", `Already scheduled (${names(rows.map((r) => r.platform ?? ""))}). Nothing was changed.`);
     if (only === "published") return fail("already_live", "It already went out, so it can no longer be changed.");
-    if (only === "publishing") return fail("already_sending", "It is being sent right now, so it can no longer be changed. Reload to see whether it went out.");
+    if (only === "publishing" && rows.every(stuck)) return fail("already_sending", stuckSentence(rows));
+    if (only === "publishing" && !rows.some(stuck)) return fail("already_sending", "It is being sent right now, so it can no longer be changed. Reload to see whether it went out.");
   }
   const parts = rows.map((r) => {
     const what: Record<string, string> = {
       scheduled: "already scheduled",
       published: "already live",
-      publishing: "being sent right now",
+      publishing: stuck(r) ? "not sure whether it went out, so it cannot be changed" : "being sent right now",
       cancelled: "cancelled, use Schedule again",
       missed: "missed, use Schedule again",
       failed: "failed, use Schedule again",
@@ -238,7 +251,8 @@ async function readRows(client: PoolClient, ws: string, where: { postId: string 
   const byPost = "postId" in where;
   const r = await client.query(
     `select v.id, v.status, v.body, v.linked, v.included, v.connection_id, v.pending_platform,
-            coalesce(c.platform, v.pending_platform) as platform, c.status as conn_status
+            coalesce(c.platform, v.pending_platform) as platform, c.status as conn_status,
+            (select a.status from publish_attempts a where a.post_variant_id = v.id order by a.attempt_number desc limit 1) as attempt_status
        from post_variants v
        left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
       where v.workspace_id = $1 and ${byPost ? "v.post_id = $2" : "v.id = $2"}
@@ -254,7 +268,7 @@ async function refreshRefusal(client: PoolClient, input: MoveInput, original: Mo
     const rows = await readRows(client, input.workspaceId, { variantId: scope.variantId });
     if (rows.length === 0) return fail("not_found", "That post does not exist.");
     const wasAllowed = (FROM_STATES.variant as readonly string[]).includes(rows[0].status);
-    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule", rows[0].platform ?? undefined);
+    if (!wasAllowed) return explainRefusal(rows[0].status, "reschedule", rows[0].platform ?? undefined, stuck(rows[0]));
     return original; // still in an allowed state: the race was a different one (the original text stays)
   }
   const rows = (await readRows(client, input.workspaceId, { postId: scope.postId })).filter((r) => r.included && r.connection_id !== null);
@@ -293,7 +307,7 @@ async function moveInTransaction(client: PoolClient, boss: Awaited<ReturnType<ty
   } else {
     const one = all.find((r) => r.id === scope.variantId);
     if (!one) return fail("not_found", "That post does not exist.");
-    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule", one.platform ?? undefined);
+    if (!allowed.includes(one.status)) return explainRefusal(one.status, "reschedule", one.platform ?? undefined, stuck(one));
     set = [one];
   }
 

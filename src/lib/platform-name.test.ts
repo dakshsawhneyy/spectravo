@@ -169,3 +169,27 @@ describe("S-159 F1: interrupted / unexpected-error sentences", () => {
     expect(interruptedMessage(null, true)).toBe(OLD_INTERRUPTED);
   });
 });
+
+// S-161 F1: "already_sending" for a stuck (unknown) tab of a platform nobody can look up. Bluesky's sentence is the old one, byte for byte.
+describe("S-161 F1: already_sending sentences for a stuck human-only tab", () => {
+  const OLD_BLUESKY = "It is being sent to Bluesky right now, so it can no longer be changed. This page will show whether it went out.";
+  const TRUE_LINKEDIN = "Spectravo is not sure whether this went out, so it cannot be changed. Open LinkedIn, go to your profile and look at Posts.";
+  it("without the flag (every existing caller) the sentence is the old one, for every platform", () => {
+    expect(alreadySendingMessage("bluesky")).toBe(OLD_BLUESKY);
+    expect(alreadySendingMessage("bluesky", false)).toBe(OLD_BLUESKY);
+    expect(alreadySendingMessage("linkedin", false)).toBe("It is being sent to LinkedIn right now, so it can no longer be changed. This page will show whether it went out.");
+    expect((explainRefusal("publishing", "cancel", "bluesky", false) as { message: string }).message).toBe(OLD_BLUESKY);
+    expect(messageFor(SCHEDULE_MESSAGES, "already_sending", "bluesky", false)).toBe(OLD_BLUESKY);
+  });
+  it("with the flag it says Spectravo is not sure and where to look, and never 'being sent', 'will show whether' or 'Reload'", () => {
+    expect(alreadySendingMessage("linkedin", true)).toBe(TRUE_LINKEDIN);
+    expect((explainRefusal("publishing", "cancel", "linkedin", true) as { message: string }).message).toBe(TRUE_LINKEDIN);
+    expect((explainRefusal("publishing", "reschedule", "linkedin", true) as { message: string }).message).toBe(TRUE_LINKEDIN);
+    expect(messageFor(SCHEDULE_MESSAGES, "already_sending", "linkedin", true)).toBe(TRUE_LINKEDIN);
+    expect(TRUE_LINKEDIN).not.toMatch(/being sent|will show whether|reload|checking|bluesky/i);
+  });
+  it("the flag only matters for a status of publishing and for the already_sending code", () => {
+    expect((explainRefusal("published", "cancel", "linkedin", true) as { code: string }).code).toBe("already_live");
+    expect(messageFor(SCHEDULE_MESSAGES, "already_live", "linkedin", true)).toBe(SCHEDULE_MESSAGES.already_live);
+  });
+});

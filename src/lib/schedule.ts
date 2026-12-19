@@ -11,6 +11,7 @@
 //   * Every change of a scheduled variant is ONE compare-and-set UPDATE on `status`, so cancel,
 //     reschedule and the worker's claim can never both win. The loser matches 0 rows and is told why.
 import { getPool } from "@/lib/db";
+import { isStuckUnknown } from "@/lib/human-only";
 import { alreadySendingMessage } from "@/lib/platform-name";
 import { checkScheduleWindow, resolveLocalTime } from "@/lib/schedule-time";
 
@@ -38,12 +39,12 @@ export function resolveWhen(localDateTime: string, timeZone: string, now: Date =
 export type ChangeResult = { ok: true; when: ScheduledWhen | null; alreadyDone?: boolean } | Failure;
 
 /** Why a compare-and-set matched nothing, in words. `status` is what the variant is NOW. */
-export function explainRefusal(status: string | undefined, wanted: "cancel" | "reschedule", platform: string = "bluesky"): Failure {
+export function explainRefusal(status: string | undefined, wanted: "cancel" | "reschedule", platform: string = "bluesky", stuckUnknown = false): Failure {
   switch (status) {
     case undefined:
       return { ok: false, code: "not_found", message: "That post does not exist." };
     case "publishing":
-      return { ok: false, code: "already_sending", message: alreadySendingMessage(platform) };
+      return { ok: false, code: "already_sending", message: alreadySendingMessage(platform, stuckUnknown) };
     case "published":
       return { ok: false, code: "already_live", message: "It already went out, so it can no longer be changed." };
     case "cancelled":
@@ -57,15 +58,19 @@ export function explainRefusal(status: string | undefined, wanted: "cancel" | "r
   }
 }
 
-async function currentStatus(variantId: string, workspaceId: string): Promise<{ status: string; platform: string } | undefined> {
+async function currentStatus(variantId: string, workspaceId: string): Promise<{ status: string; platform: string; stuckUnknown: boolean } | undefined> {
   const r = await getPool().query(
-    `select v.status, coalesce(c.platform, v.pending_platform, 'bluesky') as platform
+    `select v.status, coalesce(c.platform, v.pending_platform, 'bluesky') as platform,
+            (select a.status from publish_attempts a where a.post_variant_id = v.id order by a.attempt_number desc limit 1) as attempt_status
        from post_variants v
        left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
       where v.id = $1 and v.workspace_id = $2`,
     [variantId, workspaceId],
   );
-  return r.rows[0] ? { status: r.rows[0].status as string, platform: r.rows[0].platform as string } : undefined;
+  const row = r.rows[0];
+  if (!row) return undefined;
+  const platform = row.platform as string;
+  return { status: row.status as string, platform, stuckUnknown: isStuckUnknown(platform, row.attempt_status as string | null) };
 }
 
 /** scheduled -> cancelled. Cancelling twice is fine (the second click is told it is already done). */
@@ -79,5 +84,5 @@ export async function cancelVariant(input: { workspaceId: string; variantId: str
   if (r.rowCount === 1) return { ok: true, when: null };
   const now = await currentStatus(input.variantId, input.workspaceId);
   if (now?.status === "cancelled") return { ok: true, when: null, alreadyDone: true };
-  return explainRefusal(now?.status, "cancel", now?.platform);
+  return explainRefusal(now?.status, "cancel", now?.platform, now?.stuckUnknown);
 }
