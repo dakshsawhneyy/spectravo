@@ -32,7 +32,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
   const sections = buildWeek(data.rows, { timeZone, now, graceMinutes, maxAttempts: MAX_ATTEMPTS });
   const total = WEEK_SECTIONS.reduce((n, s) => n + sections[s].length, 0);
-  const needs = needsYouLine(countPosts(sections.failed), countPosts(sections.missed), countPosts(sections.paused));
+  const needs = needsYouLine(countPosts(sections.failed), countPosts(sections.missed), countPosts(sections.paused), countPosts(sections.late));
   const later = laterLine(data.later);
 
   return (
@@ -68,6 +68,12 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
             {sections.missed.length > 0 ? <a href="#week-missed">See missed</a> : null}
             {(sections.failed.length > 0 || sections.missed.length > 0) && sections.paused.length > 0 ? " · " : null}
             {sections.paused.length > 0 ? <a href="#week-paused">See paused</a> : null}
+            {sections.late.length > 0 ? (
+              <>
+                {sections.failed.length + sections.missed.length + sections.paused.length > 0 ? " · " : null}
+                <a href="#week-late">See late</a>
+              </>
+            ) : null}
           </span>
         </p>
       ) : null}

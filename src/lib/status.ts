@@ -13,6 +13,7 @@
 //   paused                          -> paused     (a login stopped working; nothing was posted, nothing was lost)
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
+import { scrub } from "@/lib/alerts";
 import { liveDetail, notSureDetail, platformName, sendingDetail } from "@/lib/platform-name";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
@@ -44,6 +45,8 @@ export type Shown = {
   link: string | null;
   /** Keep refreshing the page while this is true. */
   inFlight: boolean;
+  /** True only for a scheduled post past the grace window: Spectravo will not post it, it turns into Missed (S-157). */
+  late?: boolean;
 };
 
 const SOON_MS = 2 * 60_000;
@@ -67,7 +70,7 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "failed") {
-    const base = v.attempt?.errorMessage ?? "This post could not be published. Nothing was posted.";
+    const base = v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
       label: "Failed",
@@ -122,7 +125,7 @@ export function describeVariant(v: VariantView): Shown {
         state: "retrying",
         label: "Retrying",
         detail:
-          `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${v.attempt.errorMessage}` : "."} ` +
+          `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${scrub(v.attempt.errorMessage)}` : "."} ` +
           `Spectravo will try again at ${formatInZone(v.retryAt, v.scheduledTimezone ?? null)} (attempt ${Math.min(made + 1, max)} of ${max}).`,
         link: null,
         inFlight: v.retryAt.getTime() - now.getTime() < SOON_MS,
@@ -138,13 +141,25 @@ export function describeVariant(v: VariantView): Shown {
       };
     }
     const overdueMs = due ? now.getTime() - due.getTime() : 0;
+    const grace = v.graceMinutes ?? 15;
+    if (overdueMs > grace * 60_000) {
+      // Past the grace window the post will never go out: say so now instead of promising a send that cannot happen (S-156 finding 1).
+      return {
+        state: "queued",
+        label: "Overdue",
+        detail: `This will not be posted (it is more than ${grace} minutes late) and will show as Missed. Is Spectravo running?`,
+        link: null,
+        inFlight: false,
+        late: true,
+      };
+    }
     return {
       state: "queued",
       label: "Queued",
       detail:
         overdueMs > SOON_MS
-          ? `This was due ${Math.round(overdueMs / 60_000)} minutes ago and the worker has not picked it up. Is the worker running? ` +
-            `Spectravo will not post it if it is more than ${v.graceMinutes ?? 15} minutes late.`
+          ? `This was due ${Math.round(overdueMs / 60_000)} minutes ago and has not been sent yet. Is Spectravo running? ` +
+            `It will not be posted if it is more than ${grace} minutes late.`
           : "Waiting for the worker to pick it up.",
       link: null,
       inFlight: true,

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
-import { EXPORT_COLUMNS, NOT_SECRET_DESPITE_NAME, SECRET_LOOKING, classificationProblems } from "@/repo-safety/export-columns";
+import { EXPORT_COLUMNS, NOT_SECRET_DESPITE_NAME, classificationProblems, looksLikeCredential } from "@/repo-safety/export-columns";
 
 // M6 (S-155): the export's column ALLOW-LIST. Every column of every table has a written decision (src/repo-safety/export-columns.ts); a column
 // nobody decided about fails here. The database side (the migrated tables) is export-columns.int.test.ts.
@@ -58,10 +58,37 @@ describe("the allow-list agrees with schema.ts", () => {
   it("every name that looks like a credential in the real schema is `secret`, except the named exceptions", () => {
     for (const [t, cols] of Object.entries(real)) {
       for (const c of cols) {
-        if (SECRET_LOOKING.test(c) && !NOT_SECRET_DESPITE_NAME[`${t}.${c}`]) expect(EXPORT_COLUMNS[t][c], `${t}.${c}`).toBe("secret");
+        if (looksLikeCredential(c) && !NOT_SECRET_DESPITE_NAME[`${t}.${c}`]) expect(EXPORT_COLUMNS[t][c], `${t}.${c}`).toBe("secret");
       }
     }
     for (const reason of Object.values(NOT_SECRET_DESPITE_NAME)) expect(reason.length).toBeGreaterThan(20);
+  });
+
+  it("S-157: M6/M7-style names (auth_blob, bearer_jwt, login_pat ...) cannot be filed as anything but `secret`; ordinary words are left alone", () => {
+    for (const name of ["auth_blob", "bearer_jwt", "jwt", "login_pat", "pat", "pin", "otp_code", "pin_hash", "password_salt", "salt", "signature", "request_signature", "private_note", "passphrase", "Authorization", "oauth_state"]) {
+      expect(looksLikeCredential(name), name).toBe(true);
+    }
+    for (const name of ["author", "author_name", "co_author", "authored_at", "path", "file_path", "pattern", "mapping", "pinned_at", "spinner", "patch", "body", "scheduled_at", "external_url"]) {
+      expect(looksLikeCredential(name), name).toBe(false);
+    }
+    // and the check really bites: a new `auth_blob` on a table, filed as exported (or left_out, or not at all), is a problem
+    const real = schemaColumns();
+    for (const filed of ["exported", "left_out", "filter"] as const) {
+      const sneaky = structuredClone(EXPORT_COLUMNS);
+      sneaky.users.auth_blob = filed;
+      sneaky.connections.bearer_jwt = filed;
+      const problems = classificationProblems({ ...real, users: [...real.users, "auth_blob"], connections: [...real.connections, "bearer_jwt"] }, sneaky);
+      expect(problems.sort(), filed).toEqual([expect.stringContaining('"connections.bearer_jwt" looks like a credential'), expect.stringContaining('"users.auth_blob" looks like a credential')]);
+    }
+    // filed deliberately as secret: fine
+    const ok = structuredClone(EXPORT_COLUMNS);
+    ok.users.auth_blob = "secret";
+    ok.connections.bearer_jwt = "secret";
+    expect(classificationProblems({ ...real, users: [...real.users, "auth_blob"], connections: [...real.connections, "bearer_jwt"] }, ok)).toEqual([]);
+    // an innocent word that only contains a piece of a credential name is not a problem
+    const author = structuredClone(EXPORT_COLUMNS);
+    author.posts.author_name = "exported";
+    expect(classificationProblems({ ...real, posts: [...real.posts, "author_name"] }, author)).toEqual([]);
   });
 
   it("the columns S-155 had to look at (new on main since M6 branched) are classified on purpose", () => {

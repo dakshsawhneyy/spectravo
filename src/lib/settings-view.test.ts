@@ -35,6 +35,15 @@ describe("time zone", () => {
     expect(currentZoneName("Europe/London")).toBe("Europe/London");
     expect(timeZoneChoices("Asia/Calcutta", () => [])).toEqual(["Asia/Kolkata", "UTC"]);
   });
+  it("S-157: the select hides the legacy spellings this runtime lists (Africa/Asmera) and shows the current ones", () => {
+    const real = timeZoneChoices("UTC");
+    for (const legacy of ["Africa/Asmera", "America/Coral_Harbour", "Pacific/Truk", "Pacific/Ponape", "Asia/Katmandu", "Asia/Rangoon", "Asia/Saigon", "Europe/Kiev", "America/Godthab"]) {
+      expect(real, legacy).not.toContain(legacy);
+    }
+    for (const modern of ["Africa/Asmara", "Pacific/Chuuk", "Pacific/Pohnpei", "Asia/Kathmandu", "Europe/Kyiv"]) expect(real, modern).toContain(modern);
+    // every name in the select is one the save accepts
+    for (const z of real) expect(checkTimeZone(z).ok, z).toBe(true);
+  });
   it("refuses abbreviations that the runtime would accept but that can mean two places (IST, EST)", () => {
     for (const abbr of ["IST", "EST", "PST8PDT", "CET"]) expect(checkTimeZone(abbr).ok, abbr).toBe(false);
     expect(checkTimeZone("Etc/GMT+5").ok).toBe(true);
@@ -160,6 +169,19 @@ describe("the settings page", () => {
     expect(action).toContain("getCurrentUser()");
     expect(action).toMatch(/if \(!user\) redirect\("\/"\)/);
     expect(page).toContain("action={saveTimezoneAction}");
+  });
+  it("S-157: the first-sign-in zone goes through a Server Action (Origin check) that checks the session, with one FormData argument, and the shell mounts it", () => {
+    const action = readFileSync("src/app/settings-actions.ts", "utf8");
+    const adopt = action.slice(action.indexOf("export async function adoptBrowserTimeZoneAction"));
+    expect(adopt).toContain("(form: FormData)");
+    expect(adopt).toMatch(/const user = await getCurrentUser\(\);\s*if \(!user\) return false;/);
+    expect(adopt).toContain("userId: user.userId, workspaceId: user.workspaceId");
+    const comp = readFileSync("src/components/sv/browser-zone.tsx", "utf8");
+    expect(comp).toContain('"use client"');
+    expect(comp).toContain("Intl.DateTimeFormat().resolvedOptions().timeZone");
+    expect(comp).toContain("adoptBrowserTimeZoneAction(form)");
+    expect(comp).not.toMatch(/\bfetch\(|XMLHttpRequest|sendBeacon/); // no hand-made POST that would skip the Origin check
+    expect(readFileSync("src/components/sv/sv-shell.tsx", "utf8")).toContain("<BrowserZone />");
   });
 });
 
