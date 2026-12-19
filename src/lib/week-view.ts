@@ -6,6 +6,7 @@
 // A fifth, Paused (a platform login stopped working, so the post is on hold), appears only when something is in it.
 // The state words (Scheduled, Live, Failed, Missed ...) come from describeVariant (src/lib/status.ts), the one place that names a state, so a
 // state is called the same on this screen, on the Posts list and on the post page.
+import { isHumanOnly } from "@/lib/human-only";
 import { platformName } from "@/lib/platform-name";
 import { formatInZone, resolveLocalTime } from "@/lib/schedule-time";
 import { describeVariant, type ShownState } from "@/lib/status";
@@ -189,6 +190,7 @@ export type WeekOptions = { timeZone: string; now: Date; graceMinutes: number; m
 
 export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
   const name = input.platform ? platformName(input.platform) : "A platform";
+  const shownPlatform = input.platform ?? "bluesky"; // the same default describeVariant uses
   const shown = describeVariant({
     status: input.status,
     externalUrl: input.externalUrl,
@@ -225,6 +227,12 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
       detail = shown.detail;
       break;
     case "unknown":
+      if (isHumanOnly(shownPlatform)) {
+        // S-159 F1: a platform nobody can look up. Nothing is "sending now" and nobody is "checking": show the stored sentence (open the platform, look at Posts).
+        when = `Not confirmed by ${name}`;
+        detail = shown.detail;
+        break;
+      }
       // The shared sentence says "This page updates by itself", which is true on the post page but NOT here: /week has no refresh.
       // Someone waiting on this line would wait forever and might post it again (S-150 W2).
       when = "Sending now";

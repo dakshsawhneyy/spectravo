@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { explainUnsure } from "@/providers/linkedin-errors";
 import {
   FIRST_STEPS, WEEK_SECTIONS, addDays, buildWeek, countPosts, excerpt, laterLine, mondayOf, needsYouLine, safeHttpsLink, sectionOf, sectionWords, toWeekRow, visibleSections, weekHref, weekRange,
   type WeekRowInput,
@@ -297,5 +298,25 @@ describe("first-time misreadings", () => {
     expect(r.detail).toContain("not posted late");
     expect(sectionOf("missed")).toBe("missed");
     expect(sectionWords("missed", "current", 15).what).toContain("NOT posted late");
+  });
+});
+
+// S-159 F1: /week for a platform nobody can look up. The Bluesky line (W2 above) is untouched; for LinkedIn nobody is "checking" and nothing is "sending now".
+describe("S-159 F1: /week 'Not sure yet' for a human-only platform", () => {
+  const stored = explainUnsure(500);
+  const FALSE_FOR_LINKEDIN = /checking|updates by itself|refresh by itself|until it says Live or Failed|reload it|Sending now/i;
+  it("shows the stored 'open LinkedIn, look at Posts' sentence and says it is not confirmed, instead of 'Sending now' and 'Spectravo is checking'", () => {
+    const r = toWeekRow(row({ variantId: "v1", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: stored }), OPTS);
+    expect(r).toMatchObject({ state: "unknown", label: "Not sure yet", when: "Not confirmed by LinkedIn", platformName: "LinkedIn" });
+    expect(r.detail).toBe(stored);
+    expect(r.detail).toContain("look at Posts");
+    expect(`${r.when} ${r.detail}`).not.toMatch(FALSE_FOR_LINKEDIN);
+    expect(r.zone).toBeNull();
+  });
+  it("with no stored sentence it falls back to the true one, never the Bluesky one", () => {
+    const r = toWeekRow(row({ variantId: "v1", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: null }), OPTS);
+    expect(r.detail).toContain("look at Posts");
+    expect(`${r.when} ${r.detail}`).not.toMatch(FALSE_FOR_LINKEDIN);
+    expect(r.detail).not.toMatch(/bluesky/i);
   });
 });
