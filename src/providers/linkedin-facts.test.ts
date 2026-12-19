@@ -29,6 +29,7 @@ describe("linkedin-facts", () => {
     expect(LINKEDIN_FACTS.find((f) => f.id === "LA-07")?.status).toBe("UNKNOWN");
     expect(LINKEDIN_FACTS.find((f) => f.id === "LA-10")?.status).toBe("UNKNOWN");
     expect(LINKEDIN_FACTS.find((f) => f.id === "LA-15")?.status).toBe("UNKNOWN");
+    expect(LINKEDIN_FACTS.find((f) => f.id === "LA-16")?.status).toBe("UNKNOWN"); // whether LinkedIn answers 421 at all
   });
 
   it("the fake hard-wires only listed facts, once each", () => {

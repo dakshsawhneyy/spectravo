@@ -28,6 +28,10 @@ beforeAll(async () => {
         res.end('{"error":"InvalidRequest"}');
       } else if (req.url === "/ok") {
         res.end("hello");
+      } else if (req.url === "/misdirected") {
+        // 421 Misdirected Request: the Fetch standard re-sends a request that has a body ONCE when it sees this (S-159 F3).
+        res.writeHead(421, { "content-type": "text/plain" });
+        res.end("misdirected");
       }
       // any other path: never answer (a hung platform)
     });
@@ -105,5 +109,36 @@ describe("providerFetch", () => {
     const res = await providerFetch(`${base}/redirect-307`, { method: "POST", body: "x", redirect: "follow" });
     expect(res.status).toBe(307);
     expect(seen.some((s) => s.url === "/elsewhere")).toBe(false);
+  });
+
+  // S-159 F3: Node's fetch (the Fetch standard, step 16 of HTTP-network-or-cache fetch) sends a request with a body AGAIN when the
+  // answer is 421. For a post with no idempotency key (LinkedIn, X) that is a possible double post nobody asked for. Executed before the
+  // fix: first answer 421 -> the server received 2 POSTs. Now a 421 is never replayed: the call throws, which every provider classifies
+  // as `unknown` (the post may or may not exist), and the server sees exactly ONE POST.
+  it("S-159 F3: a 421 on a POST is NOT replayed: the server receives exactly one POST, and the call throws (which providers treat as unknown)", async () => {
+    seen.length = 0;
+    const err = await providerFetch(`${base}/misdirected`, { method: "POST", body: '{"text":"my post"}' }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ProviderTimeoutError); // not a timeout: a distinct, plain failure
+    expect(String((err as Error).message) + String(((err as Error).cause as Error | undefined)?.message ?? "")).not.toContain("my post");
+    const mine = seen.filter((s) => s.url === "/misdirected");
+    expect(mine.map((s) => s.method)).toEqual(["POST"]);
+    // the aborted connection does not poison the pool: the next POST works
+    const next = await providerFetch(`${base}/ok`, { method: "POST", body: "x" });
+    expect(await next.text()).toBe("hello");
+  });
+
+  it("S-159 F3: the same holds for PUT, PATCH and DELETE with a body, and the next call on the same pool still works", async () => {
+    for (const method of ["PUT", "PATCH", "DELETE"]) {
+      seen.length = 0;
+      await providerFetch(`${base}/misdirected`, { method, body: "x" }).catch(() => undefined);
+      expect(seen.filter((s) => s.url === "/misdirected").map((s) => s.method), method).toEqual([method]);
+    }
+  });
+
+  it("S-159 F3: a GET is not touched (a replay of a read is harmless): the caller still sees the 421", async () => {
+    const res = await providerFetch(`${base}/misdirected`);
+    expect(res.status).toBe(421);
+    expect(await res.text()).toBe("misdirected");
   });
 });

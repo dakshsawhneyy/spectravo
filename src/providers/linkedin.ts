@@ -123,7 +123,7 @@ async function publish(input: Parameters<Provider["publish"]>[0]): Promise<Publi
   const sub = input.credentials.accountId;
   if (!MEMBER_ID.test(sub)) return refuse("no_account", REFUSED_BEFORE_SENDING.noAccount);
 
-  // 2. ONE request. No loop, no retry, no second attempt on any answer: the body is exactly what A0 sent (a0 script, 18 Dec), with the
+  // 2. ONE request. No loop, no retry, no second attempt on any answer (and providerFetch never replays a POST on a 421 either: S-159 F3): the body is exactly what A0 sent (a0 script, 18 Dec), with the
   //    visibility as a typed field and the commentary fully escaped.
   let res: Response;
   try {

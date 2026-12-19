@@ -14,7 +14,7 @@
 // as an AMBIGUOUS outcome (publish_attempts.status = 'unknown'), never as
 // 'failed'. Misclassifying it as 'failed' is how a retry double-posts.
 
-import { Agent, type buildConnector } from "undici";
+import { Agent, type Dispatcher, type buildConnector } from "undici";
 
 // IPv4 only, for every provider call.
 //
@@ -31,10 +31,54 @@ import { Agent, type buildConnector } from "undici";
 // to work with it).
 //
 // One shared Agent, created once at module load: it holds the connection pool.
-const ipv4Agent = new Agent({
+//
+// NEVER REPLAY A POST ON HTTP 421 (S-159 F3). The Fetch standard says: when the answer is 421 (Misdirected Request) and the request has a
+// body, send it once more on a new connection, and give the caller only the second answer. Node's fetch does exactly that (executed:
+// first answer 421 -> the server received 2 POSTs). A platform call with a body and no idempotency key (LinkedIn, X) must never be
+// sent twice behind our back: the first one may have been processed. So the dispatcher below stops a 421 for any method except GET and
+// HEAD: the connection is aborted, fetch throws (TypeError "fetch failed"), and every provider classifies a throw as `unknown`.
+// Note this also hides a 421's own body and headers: nothing in them could change what we do.
+const rawAgent = new Agent({
   // (cast: undici's typings wrongly demand a `port` here; it is filled in per request)
   connect: { family: 4 } as buildConnector.BuildOptions,
 });
+
+export class MisdirectedRequestError extends Error {
+  constructor() {
+    super("The platform answered 421 (Misdirected Request); the request was not repeated");
+    this.name = "MisdirectedRequestError";
+  }
+}
+
+const noReplayOn421: Dispatcher.DispatchInterceptor = (dispatch) => (opts, handler) => {
+  const method = String(opts.method ?? "GET").toUpperCase();
+  if (method === "GET" || method === "HEAD") return dispatch(opts, handler);
+  let abort: ((err?: Error) => void) | null = null;
+  const guarded = new Proxy(handler as object, {
+    get(target, prop) {
+      const value = (target as Record<string | symbol, unknown>)[prop];
+      if (prop === "onConnect") {
+        return (a: (err?: Error) => void, ...rest: unknown[]) => {
+          abort = a;
+          return (value as (...args: unknown[]) => unknown).call(target, a, ...rest);
+        };
+      }
+      if (prop === "onHeaders") {
+        return (status: number, ...rest: unknown[]) => {
+          if (status === 421 && abort) {
+            abort(new MisdirectedRequestError());
+            return false;
+          }
+          return (value as (...args: unknown[]) => unknown).call(target, status, ...rest);
+        };
+      }
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+  return dispatch(opts, guarded as Dispatcher.DispatchHandlers);
+};
+
+const ipv4Agent = rawAgent.compose(noReplayOn421);
 
 export const PROVIDER_HTTP_TIMEOUT_MS = 12_000;
 

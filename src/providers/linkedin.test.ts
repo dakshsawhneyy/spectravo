@@ -218,10 +218,17 @@ describe("6b: every answer is published / failed / unknown", () => {
     expect(fake.postCount).toBe(1);
   });
 
+  it("S-159 F3 (LA-16): a 421 is ONE POST and unknown: fetch used to re-send it once by itself and show the second answer (here: a 201 with an id = a false 'succeeded')", async () => {
+    fake.postQueue.push({ status: 421 }, "created-without-id"); // a replay would take the second entry and say 201
+    const r = await send("misdirected once");
+    expect(r).toMatchObject({ outcome: "unknown", code: "network_error" });
+    expect(fake.postCount).toBe(1);
+    expect(fake.postQueue).toHaveLength(1); // the second entry was never used
+  });
+
   it("S-159 F4: every HTTP status 200-599 the fake can send is exactly ONE POST, whatever the verdict", async () => {
     const seen: Record<string, number[]> = { succeeded: [], failed: [], unknown: [] };
     for (let status = 200; status <= 599; status++) {
-      if (status === 421) continue; // F3: fetch replays a 421 by itself; proved and fixed in the next commit (the skip is removed there)
       const before = fake.postCount;
       if (status !== 201) fake.postQueue.push({ status }); // 201 is the fake's normal success (with x-restli-id)
       const r = await send(`sweep ${status}`);
@@ -230,7 +237,7 @@ describe("6b: every answer is published / failed / unknown", () => {
     }
     expect(seen.succeeded).toEqual([201]);
     expect(seen.failed).toEqual([400, 401, 403, 422, 426, 429]);
-    expect(seen.unknown).toHaveLength(400 - 7 - 1);
+    expect(seen.unknown).toHaveLength(400 - 7);
   }, 60_000);
 
   it("201 + x-restli-id urn:li:share = PUBLISHED, with the address A0 opened", async () => {
