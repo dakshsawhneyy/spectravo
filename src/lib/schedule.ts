@@ -73,11 +73,11 @@ async function currentStatus(variantId: string, workspaceId: string): Promise<{ 
   return { status: row.status as string, platform, stuckUnknown: isStuckUnknown(platform, row.attempt_status as string | null) };
 }
 
-/** scheduled -> cancelled. Cancelling twice is fine (the second click is told it is already done). */
+/** scheduled -> cancelled, and (M5a A3) paused -> cancelled: a post held because its login ended can be given up on. Cancelling twice is fine (the second click is told it is already done). */
 export async function cancelVariant(input: { workspaceId: string; variantId: string }): Promise<ChangeResult> {
   const r = await getPool().query(
     `update post_variants set status = 'cancelled', retry_at = null, updated_at = now()
-      where id = $1 and workspace_id = $2 and status = 'scheduled'
+      where id = $1 and workspace_id = $2 and status in ('scheduled', 'paused')
       returning id`,
     [input.variantId, input.workspaceId],
   );

@@ -15,6 +15,7 @@ import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, bannerTabOf, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { describeVariant } from "@/lib/status";
+import { reconnectLinkFor } from "@/lib/week-view";
 import { PLATFORM_RULES } from "@/platforms/rules";
 import { cancelAction, postItNowAction, rescheduleAction } from "../../actions";
 import { copyIntoNewPostAction } from "../../compose-actions";
@@ -128,7 +129,7 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
   const onCalendar = t.connected && t.included;
   const noAccount = noAccountWords(t.platform);
   const state = onCalendar ? (t.status === "draft" ? "draft" : (shown?.state ?? "draft")) : "muted";
-  const canCancel = onCalendar && t.status === "scheduled";
+  const canCancel = onCalendar && (t.status === "scheduled" || t.status === "paused");
   const canReschedule = onCalendar && ["scheduled", "cancelled", "missed", "failed"].includes(t.status);
   const canPostNow = onCalendar && ["cancelled", "missed", "failed"].includes(t.status);
   // What the user is looking at right now. The server refuses to schedule anything else (design 1b).
@@ -193,6 +194,9 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
           <b>{shown.label}</b>
           <p>{shown.detail}</p>
           {shown.link ? <p><a href={shown.link} target="_blank" rel="noopener noreferrer">View it on {name}</a></p> : null}
+          {shown.state === "paused" && t.platform ? (
+            <p><Link className="link-btn" href={reconnectLinkFor(t.platform, name).href} data-testid="paused-reconnect">{reconnectLinkFor(t.platform, name).text}</Link></p>
+          ) : null}
         </div>
       ) : null}
       {onCalendar && t.status === "draft" ? <div className="tc-status"><b>Draft</b><p>Not scheduled yet. Open it in the composer to schedule it.</p></div> : null}
