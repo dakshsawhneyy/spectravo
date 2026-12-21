@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
 import { FakeLinkedIn } from "@/test-support/fake-linkedin";
 import { ageOutPausedPosts, expireEndedLogins, runHealth, PAUSED_MAX_AGE_DAYS } from "@/worker/jobs/health";
+import { enqueueConnectionAlerts } from "@/lib/alerts";
 import { expireConnection } from "@/lib/connection-expiry";
 import { resumePaused } from "@/lib/connection-resume";
 import { cancelVariant } from "@/lib/schedule";
@@ -172,6 +173,40 @@ describe.skipIf(!url)("A3: a login that ends pauses its posts, a reconnect gives
       await endLogin("2 days");
       await runHealth();
       expect(await connAlerts()).toHaveLength(2);
+    });
+
+    it("one login episode = one alert key: if the same login is flipped twice (status reset by hand), the second flip writes no second alert; and the same key written twice is one row", async () => {
+      await post("scheduled", 3_600_000);
+      await endLogin("1 day");
+      await runHealth();
+      expect(await connAlerts()).toHaveLength(1);
+      await p.pool.query("update connections set status = 'active', status_reason = null where id = $1", [connId]); // an operator undoes it; the end date is the same
+      await runHealth();
+      expect((await conn()).status).toBe("expired");
+      expect(await connAlerts()).toHaveLength(1);
+      // and at the alert writer itself: the same key is one row, however many times it is written
+      const client = await p.pool.connect();
+      try {
+        for (let i = 0; i < 3; i++) await enqueueConnectionAlerts(client, { workspaceId: p.workspaceId, connectionId: connId, kind: "connection_expired", discriminator: "same-key" });
+      } finally {
+        client.release();
+      }
+      expect((await connAlerts()).filter((a) => String(a.dedupe_key).includes("same-key"))).toHaveLength(1);
+    });
+
+    it("the health job's own rule is inside the flip: a login that was reconnected a moment ago (end date in the future) is NOT expired by a stale health round", async () => {
+      await post("scheduled", 3_600_000);
+      const client = await p.pool.connect();
+      try {
+        await client.query("begin");
+        const r = await expireConnection(client, { workspaceId: p.workspaceId, connectionId: connId, reason: "token_expired", onlyIfEndDatePassed: true });
+        await client.query("commit");
+        expect(r).toEqual({ flipped: false, paused: 0 });
+      } finally {
+        client.release();
+      }
+      expect((await conn()).status).toBe("active");
+      expect(await connAlerts()).toHaveLength(0);
     });
 
     it("a login that ends later, or has no end date, is left alone; so is a post that is already being sent", async () => {

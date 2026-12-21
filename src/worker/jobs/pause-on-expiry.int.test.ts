@@ -354,6 +354,8 @@ describe.skipIf(!url)("A3 in the publish worker: claim race, a platform 401, ret
       await endLogin();
       li.revokeToken(token);
       await runHealth();
+      // dispatchAlerts reads the WHOLE database: alerts that other test files left pending are not part of this test (test DB only)
+      await p.pool.query("update alerts set status = 'sent' where workspace_id <> $1 and status = 'pending'", [p.workspaceId]);
       const sentTo: AlertMessage[] = [];
       let rounds = 0;
       let round;

@@ -20,9 +20,11 @@ describe.skipIf(!url)("A3: reconnect through the callback resumes the paused pos
   let route: typeof import("@/lib/oauth/callback-route");
   let apps: typeof import("@/lib/platform-apps");
   type Ctx = { workspaceId: string; userId: string };
+  const made: string[] = []; // every workspace this file created: removed at the end, so no due post or queued job is left for a later test file
 
   async function newCtx(): Promise<Ctx> {
     const ws = (await pool.query("insert into workspaces (name) values ('a3 resume') returning id")).rows[0].id as string;
+    made.push(ws);
     const userId = (await pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [ws, `a3-${randomUUID()}@example.test`])).rows[0].id as string;
     await apps.saveAppKeys({ workspaceId: ws, platform: "linkedin", clientId: fakeLi.clientId, clientSecret: fakeLi.clientSecret, redirectUri: `${BASE}/api/oauth/linkedin/callback` });
     return { workspaceId: ws, userId };
@@ -64,6 +66,8 @@ describe.skipIf(!url)("A3: reconnect through the callback resumes the paused pos
   afterAll(async () => {
     vi.restoreAllMocks();
     delete process.env.DISCORD_WEBHOOK_URL;
+    await pool.query("delete from pgboss.job where name = 'publish-variant' and data->>'variantId' in (select id::text from post_variants where workspace_id = any($1::uuid[]))", [made]);
+    await pool.query("delete from workspaces where id = any($1::uuid[])", [made]);
     await fakeLi.stop();
     const { getQueueSender } = await import("@/lib/queue");
     await (await getQueueSender()).stop({ graceful: true }).catch(() => {});
