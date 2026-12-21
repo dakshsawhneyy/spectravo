@@ -87,3 +87,10 @@ export const loginEndedPausedMessage = (platform: string) =>
  */
 export const loginEndedMissedMessage = (platform: string, graceMinutes: number) =>
   `Your ${platformName(platform)} login had ended and was not reconnected within ${graceMinutes} minutes of this post's time, so it was NOT posted late. Nothing was posted.`;
+
+/**
+ * S-165 F2: LinkedIn refused a post because of a login that the person REPLACED (reconnected) while the post was on its way. Nothing was
+ * posted, the new login is fine, and Spectravo tries again with it. Stored on that attempt; the retry sentence on screen quotes it.
+ */
+export const loginReplacedMessage = (platform: string) =>
+  `Your ${platformName(platform)} login was replaced while this post was being sent, so ${platformName(platform)} refused the old one. Nothing was posted. Spectravo will try again with the new login.`;
