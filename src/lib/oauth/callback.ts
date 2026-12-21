@@ -23,7 +23,10 @@ import type { ConnectCode } from "@/lib/oauth/messages";
 import { capabilitiesOf } from "@/providers/capabilities";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
+import { resumePaused } from "@/lib/connection-resume";
+import { getQueueSender } from "@/lib/queue";
 import type { PoolClient } from "pg";
+import type { PgBoss } from "pg-boss";
 
 export type CallbackInput = {
   platform: string;
@@ -37,8 +40,10 @@ export type CallbackInput = {
 export type CallbackDeps = {
   providerFor?: (platform: string) => Provider | null;
   now?: () => Date;
-  /** Slice A3 plugs "resume the paused posts of this connection" in here; it runs inside the save transaction. */
+  /** Slice A3: "resume the paused posts of this connection" runs here, inside the save transaction. When not given, the default (resumePaused) is used for a platform that pauses on expiry. */
   afterSave?: (client: PoolClient, connectionId: string) => Promise<void>;
+  /** A3: the queue sender for the resumed posts' jobs (tests pass their own). Only asked for when a paused post has to be scheduled. */
+  getBoss?: () => Promise<PgBoss>;
 };
 
 export type CallbackResult = { kind: "not_found" } | { kind: "redirect"; location: string };
@@ -97,6 +102,16 @@ export async function handleCallback(input: CallbackInput, deps: CallbackDeps = 
   const tokenExpiresAt = tokens.expiresInSec ? new Date(issuedAt.getTime() + tokens.expiresInSec * 1000) : null;
   // A platform with no refresh token (LinkedIn) has a hard end: after it a person must reconnect. One with a rotating refresh token (X) does not.
   const hardExpiresAt = capabilitiesOf(provider).refresh === "none" ? tokenExpiresAt : null;
+  // Step 10 (A3): a platform that pauses posts when its login ends gets them back here, in the SAME transaction as the new login:
+  // either the login is saved AND its paused posts are judged by their own due time, or neither happens.
+  const getBoss = deps.getBoss ?? getQueueSender;
+  const afterSave =
+    deps.afterSave ??
+    (capabilitiesOf(provider).pausesOnExpiry
+      ? async (client: PoolClient, connectionId: string) => {
+          await resumePaused(client, { workspaceId, connectionId, getBoss });
+        }
+      : undefined);
 
   const saved = await saveOAuthConnection({
     // 9 + 10
@@ -113,7 +128,7 @@ export async function handleCallback(input: CallbackInput, deps: CallbackDeps = 
     hardExpiresAt,
     scopes: tokens.scope,
     refreshTokenOptional: tokens.refreshToken === null,
-    afterSave: deps.afterSave,
+    afterSave,
   });
   if (!saved.ok) return to(saved.reason);
 
