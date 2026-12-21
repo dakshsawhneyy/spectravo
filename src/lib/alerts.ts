@@ -155,6 +155,8 @@ export type AlertContext = {
   graceMinutes: number;
   /** M5, account alerts: the date after which the login stops working (LinkedIn: 60 days after connecting). */
   hardExpiresAt?: Date | null;
+  /** M5a A3, `connection_expired` only: how many posts of this login are paused right now (read when the alert is sent). */
+  pausedCount?: number;
 };
 
 export type AlertMessage = { title: string; body: string; link: string; urgent: boolean };
@@ -230,16 +232,23 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
         urgent: true,
       };
     // M5: account-level kinds. They carry no post: the words come from the connection (platform, account, date) only.
-    case "connection_expired":
+    case "connection_expired": {
+      // A3: how many posts are paused is read when the alert is SENT (send-alerts.ts), so it is true then. Undefined = not asked (older callers): the original sentence.
+      const n = c.pausedCount;
+      const who = c.humanOnly ? c.accountLabel : `@${c.accountLabel}`; // a display name (LinkedIn) is not a handle: no "@"
+      const posts =
+        n === undefined
+          ? `Posts that were waiting for ${c.platformName} are paused, not lost. Reconnect to resume them: ${c.statusUrl}`
+          : n === 0
+            ? `No posts were waiting for ${c.platformName}. Reconnect to post there again: ${c.statusUrl}`
+            : `${n} ${n === 1 ? "post that was" : "posts that were"} waiting for ${c.platformName} ${n === 1 ? "is" : "are"} paused, not lost. Reconnect to resume ${n === 1 ? "it" : "them"}: ${c.statusUrl}`;
       return {
         title: `Your ${c.platformName} login ended`,
-        body: [
-          `The saved ${c.platformName} login for @${c.accountLabel} no longer works.`,
-          `Posts that were waiting for ${c.platformName} are paused, not lost. Reconnect to resume them: ${c.statusUrl}`,
-        ].join("\n"),
+        body: [`The saved ${c.platformName} login for ${who} no longer works.`, posts].join("\n"),
         link: c.statusUrl,
         urgent: true,
       };
+    }
     case "connection_expiring":
       return {
         title: `Your ${c.platformName} login ends soon`,

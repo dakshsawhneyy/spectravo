@@ -48,6 +48,8 @@ type LeasedRow = {
   hard_expires_at: Date | null;
   attempt_count: number | null;
   error_message: string | null;
+  /** Only for an account alert: how many posts of this login are paused now. NULL for a post alert. */
+  paused_count: number | null;
 };
 
 async function lease(): Promise<LeasedRow[]> {
@@ -68,6 +70,9 @@ async function lease(): Promise<LeasedRow[]> {
      select l.id, l.kind, l.channel, l.tries, l.connection_id,
             v.post_id, v.body, v.status, v.scheduled_at, v.scheduled_timezone, v.external_url,
             c.platform, c.account_label, c.hard_expires_at,
+            case when l.connection_id is null then null
+                 else (select count(*)::int from post_variants p
+                        where p.workspace_id = l.workspace_id and p.connection_id = l.connection_id and p.status = 'paused') end as paused_count,
             (select count(*)::int from publish_attempts x where x.post_variant_id = v.id) as attempt_count,
             (select x.error_message from publish_attempts x where x.post_variant_id = v.id
               order by x.attempt_number desc limit 1) as error_message
@@ -99,6 +104,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     statusUrl: row.post_id ? `${config.appBaseUrl}/posts/${row.post_id}` : `${config.appBaseUrl}/connect/${encodeURIComponent(row.platform)}`,
     graceMinutes: Math.round(missedGraceSeconds() / 60),
     hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
+    pausedCount: row.paused_count ?? undefined,
   };
 }
 
