@@ -146,7 +146,7 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     expect((await p.variant(variantId)).status).toBe("published");
   });
 
-  it("FAILED: 401 (login ended) is not retried, nothing is written, the words say reconnect", async () => {
+  it("401 (login ended) is not retried, nothing is written, the post is PAUSED (A3), not failed; a reconnect gives the post back", async () => {
     const variantId = await linkedinPostDueNow("login ended");
     const before = li.postCount;
     li.postQueue.push({ status: 401 });
@@ -156,9 +156,24 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     expect(attempts).toHaveLength(1);
     expect(last).toMatchObject({ status: "failed", error_code: "connection_expired" });
     expect(String(last.error_message)).toMatch(/Reconnect LinkedIn/);
-    expect((await p.variant(variantId)).status).toBe("failed");
+    // A3: held, not failed (S-163). Before A3 this was 'failed' plus a "failed" alert.
+    expect((await p.variant(variantId)).status).toBe("paused");
+    expect((await p.alertRows(variantId)).map((a) => a.kind)).not.toContain("failed");
     expect(li.postCount - before).toBe(1);
     expect(li.postsWithText("login ended")).toHaveLength(0);
+    // Put the shared login back for the tests below (same account, a fresh token). The real resume is tested in connection-expiry.int.test.ts.
+    const again = await p.conns.saveOAuthConnection({
+      workspaceId: p.workspaceId,
+      userId: p.userId,
+      platform: "linkedin",
+      credentials: { accessToken: li.issueToken(), refreshToken: "", accountId: li.account.sub, accountLabel: li.account.name },
+      tokenExpiresAt: new Date(Date.now() + 5_184_000_000),
+      hardExpiresAt: new Date(Date.now() + 5_184_000_000),
+      scopes: "openid profile w_member_social",
+      refreshTokenOptional: true,
+    });
+    expect(again.ok).toBe(true);
+    await p.pool.query("update post_variants set status = 'cancelled' where id = $1", [variantId]); // this post is done with
   });
 
   it("FAILED: too long is refused before sending (the composer already blocks it; this is the second lock): no request, `too_long`, not retried", async () => {

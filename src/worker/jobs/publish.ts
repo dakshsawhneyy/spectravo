@@ -30,16 +30,17 @@ import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
+import { expireConnection, type ExpiryReason } from "@/lib/connection-expiry";
 import type { PublishJobData } from "@/lib/queue";
 import { isHumanOnly } from "@/lib/human-only";
-import { cannotDecryptMessage, noProviderMessage, unexpectedErrorMessage } from "@/lib/platform-name";
+import { cannotDecryptMessage, loginEndedPausedMessage, noProviderMessage, unexpectedErrorMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
 import { costFor } from "@/platforms/rules/cost";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import { capabilitiesOf } from "@/providers/capabilities";
 import type { Provider, PublishOutcome } from "@/providers/types";
-import { settleFailed, settleSucceeded } from "@/worker/jobs/settle";
+import { settleFailed, settlePaused, settleSucceeded } from "@/worker/jobs/settle";
 
 type Claim = {
   variantId: string;
@@ -54,6 +55,14 @@ type Claim = {
 };
 
 export type PublishResult = "claimed-and-finished" | "skipped";
+
+/**
+ * What callProvider decided. Everything a provider can say, plus (M5a A3) one more thing only THIS file can decide: the login of a
+ * `pausesOnExpiry` provider has ended, nothing was sent, so the post is paused instead of failed. `expire` is set when this call is the
+ * one that learned of the ending (the platform said 401, or the login's own end date had passed) and the connection is still `active`;
+ * it is absent when the connection was already `expired` (the health job or another worker got there first).
+ */
+type Verdict = PublishOutcome & { pause?: { expire?: ExpiryReason } };
 
 /** Step 1. Returns null if somebody else already claimed this variant. */
 async function claim(variantId: string, providerFor: (platform: string) => Provider | null): Promise<Claim | null> {
@@ -124,13 +133,13 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
 }
 
 /** Step 3. Attempt + variant (+ alert) move together, or not at all. */
-async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
+async function record(c: Claim, outcome: Verdict): Promise<void> {
   // The platform has ALREADY answered; if Postgres blinks right now, wait and write again
   // (every statement is a compare-and-set, so repeating the transaction is harmless).
   await withDbRetry(() => recordOnce(c, outcome));
 }
 
-async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
+async function recordOnce(c: Claim, outcome: Verdict): Promise<void> {
   const client: PoolClient = await getPool().connect();
   try {
     await client.query("begin");
@@ -165,7 +174,13 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
           where ${where}`,
         [c.attemptId, outcome.code, outcome.message],
       );
-      if (r.rowCount === 1) {
+      if (r.rowCount === 1 && outcome.pause) {
+        // M5a A3: the login ended and nothing was sent. The attempt is `failed` (proven not sent), the post is HELD, not failed: no retry
+        // time, no "failed" alert, no retry budget used (the budget restarts when the person reconnects). The connection is flipped first
+        // when this call was the one that learned of it (lock order: connection, then posts), all in this ONE transaction.
+        if (outcome.pause.expire) await expireConnection(client, { workspaceId: c.workspaceId, connectionId: c.connectionId, reason: outcome.pause.expire });
+        await settlePaused(client, { workspaceId: c.workspaceId, variantId: c.variantId });
+      } else if (r.rowCount === 1) {
         await settleFailed(client, {
           workspaceId: c.workspaceId,
           variantId: c.variantId,
@@ -191,14 +206,15 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
   }
 }
 
-async function callProvider(c: Claim, providerFor: (platform: string) => Provider | null): Promise<PublishOutcome> {
+async function callProvider(c: Claim, providerFor: (platform: string) => Provider | null): Promise<Verdict> {
   const r = await getPool().query(
     `select id, workspace_id, platform, external_account_id, account_label,
-            access_token_enc, refresh_token_enc, key_version, status
+            access_token_enc, refresh_token_enc, key_version, status,
+            (hard_expires_at is not null and hard_expires_at <= now()) as end_date_passed
        from connections where id = $1 and workspace_id = $2`,
     [c.connectionId, c.workspaceId],
   );
-  const row = r.rows[0] as ConnectionRow | undefined;
+  const row = r.rows[0] as (ConnectionRow & { end_date_passed: boolean }) | undefined;
   // Everything below is refused BEFORE any request is sent, so it is a definite "not posted".
   if (!row) {
     return { outcome: "failed", code: "no_connection", retryable: false, message: "The connected account no longer exists. Nothing was posted." };
@@ -206,6 +222,16 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
   const provider = providerFor(row.platform);
   if (!provider || !c.platformKey) {
     return { outcome: "failed", code: "no_provider", retryable: false, message: noProviderMessage(row.platform) };
+  }
+  const pauses = capabilitiesOf(provider).pausesOnExpiry;
+  if (pauses && row.status !== "active") {
+    // M5a A3 (design 5c, "Claim races the health job"): the login ended after this post was claimed. Nothing is sent. Held, not failed.
+    return { outcome: "failed", code: "connection_expired", retryable: false, message: loginEndedPausedMessage(row.platform), pause: {} };
+  }
+  if (pauses && row.end_date_passed) {
+    // The login's own end date has passed but the health job has not run yet (it runs every 5 minutes): do not send a request that
+    // cannot work. This call is the one that learns of it, so it flips the connection (one alert, whoever is first).
+    return { outcome: "failed", code: "connection_expired", retryable: false, message: loginEndedPausedMessage(row.platform), pause: { expire: "token_expired" } };
   }
   if (row.status !== "active") {
     return { outcome: "failed", code: "connection_inactive", retryable: false, message: "The account needs to be reconnected. Nothing was posted." };
@@ -230,8 +256,12 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
     platformKey: c.platformKey,
     onCredentialsRefreshed: (next) => saveRenewedCredentials(c.connectionId, c.workspaceId, next),
   });
-  if (outcome.outcome === "failed" && outcome.code === "reconnect_needed") {
-    await markConnectionExpired(c.connectionId, c.workspaceId);
+  if (outcome.outcome === "failed" && (outcome.code === "reconnect_needed" || outcome.code === "connection_expired")) {
+    if (pauses) {
+      // The platform itself says the login is dead (LinkedIn 401, LA-08). Same road as the claim race, plus the connection flip.
+      return { ...outcome, pause: { expire: "token_rejected" } };
+    }
+    if (outcome.code === "reconnect_needed") await markConnectionExpired(c.connectionId, c.workspaceId); // Bluesky, exactly as before M5
   }
   return outcome;
 }
@@ -246,7 +276,7 @@ export async function publishVariant(
     console.log(`worker: variant ${variantId} already claimed or not due, skipping`);
     return "skipped";
   }
-  let outcome: PublishOutcome;
+  let outcome: Verdict;
   try {
     outcome = await callProvider(c, providerFor);
   } catch (err) {

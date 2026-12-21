@@ -73,3 +73,9 @@ export const unexpectedErrorMessage = (platform: string | null, humanOnly: boole
   humanOnly && platform
     ? `Spectravo hit an unexpected error while posting. The post may or may not have gone out. ${lookByHandWords(platformName(platform))}`
     : "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.";
+
+// ---- M5a A3: a login that ended. Same rule as above: the platform's name comes from platformName, never a hard-coded word. ----
+
+/** publish.ts: the post was claimed, then its login was found ended. Stored on the attempt that was refused before sending. Nothing was sent. */
+export const loginEndedPausedMessage = (platform: string) =>
+  `Your ${platformName(platform)} login ended before this was sent. Nothing was posted. The post is paused, not lost: reconnect ${platformName(platform)} to resume it.`;
