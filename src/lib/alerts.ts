@@ -252,7 +252,14 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
             : `${n} ${n === 1 ? "post that was" : "posts that were"} waiting for ${c.platformName} ${n === 1 ? "is" : "are"} paused, not lost. Reconnect to resume ${n === 1 ? "it" : "them"}: ${c.statusUrl}`;
       return {
         title: `Your ${c.platformName} login ended`,
-        body: [`The saved ${c.platformName} login for ${who} no longer works.`, posts].join("\n"),
+        body: [
+          `The saved ${c.platformName} login for ${who} no longer works.`,
+          posts,
+          // S-165 F5.2: the truth about the grace. A post that is too late by the time of the reconnect is never posted late.
+          n !== undefined && n > 0 ? `A post that is more than ${c.graceMinutes} minutes past its time by then becomes Missed: it is never posted late.` : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
         link: c.statusUrl,
         urgent: true,
       };

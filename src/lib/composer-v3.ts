@@ -147,6 +147,7 @@ export const STATUS_WORDS: Record<string, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   missed: "Missed",
+  paused: "Paused", // S-165 F5.3: a tab whose login ended (A3); without this the chip showed the raw word "paused"
 };
 
 export type Tile = {
