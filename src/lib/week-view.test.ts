@@ -108,14 +108,22 @@ describe("one row", () => {
     expect(r.detail).toContain("Nothing was posted");
   });
   it("a paused post says its login stopped, that nothing was posted or lost, and what to do; the time is in the person's zone", () => {
-    const past = toWeekRow(row({ variantId: "v1", status: "paused", platform: "x", at: new Date("2026-12-15T09:00:00Z") }), OPTS);
+    // S-163 (A3): its time AND the grace have passed, so the row says what reconnecting would do (Missed), in the same words as the post page.
+    const past = toWeekRow(row({ variantId: "v1", status: "paused", platform: "x", at: new Date("2026-12-15T09:00:00Z"), scheduledAt: new Date("2026-12-15T09:00:00Z") }), OPTS);
     expect(past.state).toBe("paused");
-    expect(past.label).toBe("Paused");
+    expect(past.label).toBe("Paused, would now be missed");
     expect(past.platformName).toBe("X");
     expect(past.when).toBe("Was due Tue, 15 Dec 2026, 14:30");
-    expect(past.detail).toContain("login for X no longer works");
-    expect(past.detail).toContain("Nothing was posted and nothing was lost");
-    expect(past.detail).toContain("Reconnect X");
+    expect(past.detail).toContain("your X login ended");
+    expect(past.detail).toContain("it becomes Missed");
+    expect(past.detail).toContain("never posted late");
+    expect(past.detail).toContain("Nothing was posted");
+    // still inside its time: plain Paused
+    const soon = toWeekRow(row({ variantId: "v5", status: "paused", platform: "linkedin" }), OPTS);
+    expect(soon.label).toBe("Paused");
+    expect(soon.detail).toContain("Paused: your LinkedIn login ended.");
+    expect(soon.detail).toContain("Reconnect LinkedIn to resume it");
+    expect(soon.detail).toContain("nothing was lost");
     expect(past.openHref).toBe("/posts/p1");
     expect(past.platformLink).toBeNull();
     expect(past.reconnectLink).toEqual({ href: "/connect/x", text: "Reconnect X" });

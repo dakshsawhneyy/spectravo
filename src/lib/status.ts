@@ -49,6 +49,8 @@ export type Shown = {
   inFlight: boolean;
   /** True only for a scheduled post past the grace window: Spectravo will not post it, it turns into Missed (S-157). */
   late?: boolean;
+  /** True only for a paused post whose time + the grace has passed: reconnecting would make it Missed, not send it (M5a A3). */
+  pastGrace?: boolean;
 };
 
 const SOON_MS = 2 * 60_000;
@@ -97,11 +99,31 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "paused") {
+    // M5a A3 (design 5c, "While paused"): says what happened, when it was due, what reconnecting does, and the truth about the grace.
+    // Never "we will retry" (nothing retries a paused post), never a platform's own words. Platform-neutral: only the display name changes.
     const name = platformName(platform);
+    const grace = v.graceMinutes ?? 15;
+    const when = v.scheduledAt ? describeWhen(v.scheduledAt, v.scheduledTimezone ?? null) : null;
+    const overdueMs = v.scheduledAt ? now.getTime() - v.scheduledAt.getTime() : 0;
+    if (v.scheduledAt && overdueMs > grace * 60_000) {
+      // Same rule the reconnect uses (connection-expiry.ts resumePaused: due earlier than now - grace -> Missed). Computed here, no job.
+      return {
+        state: "paused",
+        label: "Paused, would now be missed",
+        detail:
+          `Paused: your ${name} login ended. It was due ${when}, more than ${grace} minutes ago, so when you reconnect ${name} it becomes Missed. ` +
+          "It is never posted late. Nothing was posted. After reconnecting you can post it now or pick a new time.",
+        link: null,
+        inFlight: false,
+        pastGrace: true,
+      };
+    }
     return {
       state: "paused",
       label: "Paused",
-      detail: `Spectravo stopped sending this because the login for ${name} no longer works. Nothing was posted and nothing was lost. Reconnect ${name} to resume it.`,
+      detail:
+        `Paused: your ${name} login ended. ${when ? `It ${overdueMs > 0 ? "was" : "is"} due ${when}. ` : ""}Reconnect ${name} to resume it. ` +
+        `If it is more than ${grace} minutes past its time by then, it becomes Missed instead: it is never posted late. Nothing was posted and nothing was lost.`,
       link: null,
       inFlight: false,
     };

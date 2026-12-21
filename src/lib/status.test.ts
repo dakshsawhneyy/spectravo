@@ -25,11 +25,60 @@ describe("status wording", () => {
     expect(s.link).toBeNull();
   });
 
-  it("paused says the login stopped, names the platform, and promises nothing was lost", () => {
+  it("paused says the login ended, names the platform, and promises nothing was lost", () => {
     const s = describeVariant({ status: "paused", externalUrl: null, attempt: null, platform: "linkedin" });
     expect(s).toMatchObject({ state: "paused", label: "Paused", link: null, inFlight: false });
-    expect(s.detail).toContain("login for LinkedIn no longer works");
+    expect(s.detail).toContain("Paused: your LinkedIn login ended.");
     expect(s.detail).toContain("Nothing was posted and nothing was lost");
+  });
+
+  // M5a A3 (design 5c "While paused", test 46): the words, and the exact moment they change.
+  describe("paused: when it would now be missed", () => {
+    const due = new Date("2026-12-17T16:30:00Z");
+    const at = (ms: number) => new Date(due.getTime() + ms);
+    const shown = (now: Date, extra: Partial<Parameters<typeof describeVariant>[0]> = {}) =>
+      describeVariant({ status: "paused", externalUrl: null, attempt: null, platform: "linkedin", scheduledAt: due, scheduledTimezone: "Asia/Kolkata", graceMinutes: 15, now, ...extra });
+
+    it("before its time: 'Paused', says when it is due, how reconnecting works, and that a late post is Missed, never sent late", () => {
+      const s = shown(at(-3_600_000));
+      expect(s.label).toBe("Paused");
+      expect(s.pastGrace).toBeUndefined();
+      expect(s.detail).toContain("Paused: your LinkedIn login ended.");
+      expect(s.detail).toContain("It is due Thu, 17 Dec 2026, 22:00 (Asia/Kolkata)");
+      expect(s.detail).toContain("Reconnect LinkedIn to resume it.");
+      expect(s.detail).toContain("more than 15 minutes past its time by then, it becomes Missed instead: it is never posted late");
+    });
+    it("late by less than the grace, and by exactly the grace: still 'Paused' (a reconnect would still send it)", () => {
+      expect(shown(at(14 * 60_000)).label).toBe("Paused");
+      expect(shown(at(15 * 60_000)).label).toBe("Paused"); // exactly 15 min: the claim (>= now - grace) still accepts it
+      expect(shown(at(15 * 60_000)).detail).toContain("It was due Thu, 17 Dec 2026, 22:00");
+    });
+    it("one millisecond past the grace: 'Paused, would now be missed', and it says reconnecting makes it Missed", () => {
+      const s = shown(at(15 * 60_000 + 1));
+      expect(s).toMatchObject({ state: "paused", label: "Paused, would now be missed", pastGrace: true, inFlight: false });
+      expect(s.detail).toContain("more than 15 minutes ago");
+      expect(s.detail).toContain("it becomes Missed");
+      expect(s.detail).toContain("never posted late");
+    });
+    it("uses the configured grace, not a fixed 15", () => {
+      expect(shown(at(20 * 60_000), { graceMinutes: 30 }).label).toBe("Paused");
+      expect(shown(at(31 * 60_000), { graceMinutes: 30 }).label).toBe("Paused, would now be missed");
+    });
+    it("never promises a retry: no 'try again', 'retry', 'will be sent', in either wording; no platform jargon", () => {
+      for (const ms of [-3_600_000, 20 * 60_000]) {
+        const d = shown(at(ms)).detail;
+        expect(d).not.toMatch(/try again|retry|retrying|we will|will be sent|token|401|oauth/i);
+      }
+    });
+    it("names whichever platform it is (platform-neutral), and never says Bluesky for a LinkedIn tab", () => {
+      expect(shown(at(0), { platform: "x" }).detail).toContain("your X login ended");
+      expect(shown(at(0)).detail).not.toContain("Bluesky");
+    });
+    it("a paused post with no time on record still reads sensibly (no 'undefined', no date)", () => {
+      const s = describeVariant({ status: "paused", externalUrl: null, attempt: null, platform: "linkedin", now: due });
+      expect(s.detail).not.toMatch(/undefined|null|Invalid/);
+      expect(s.label).toBe("Paused");
+    });
   });
 
   it("failed shows the plain reason and stops refreshing", () => {

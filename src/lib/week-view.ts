@@ -281,7 +281,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
 }
 
 /** Same addresses as the Settings account rows (src/lib/settings-view.ts): Bluesky is connected on the Posts page, the others on /connect/<platform>. */
-function reconnectLinkFor(platform: PlatformId, name: string): { href: string; text: string } {
+export function reconnectLinkFor(platform: PlatformId, name: string): { href: string; text: string } {
   return platform === "bluesky" ? { href: "/#connect", text: "Reconnect on the Posts page" } : { href: `/connect/${platform}`, text: `Reconnect ${name}` };
 }
 
