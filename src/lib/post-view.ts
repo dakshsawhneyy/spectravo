@@ -5,6 +5,7 @@
 // LEFT JOIN (design 1c, "decided one by one"). The full per-tab view (N4, F6) is slice S3b-safety; this is the
 // part S3a needs so a pending tab breaks nothing and a mixed post says what it did NOT send.
 import { getPool } from "@/lib/db";
+import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
 import { FROZEN_SQL } from "@/lib/move-to-scheduled";
 import { noAccountWords } from "@/lib/platform-status";
 import { PLATFORM_IDS, PLATFORM_RULES, isPlatformId, type PlatformId } from "@/platforms/rules";
@@ -27,6 +28,8 @@ export type PostTab = {
   attemptStatus: string | null;
   attemptError: string | null;
   attemptNumber: number | null;
+  /** S-165 F1: Missed AND it was paused for its login first (the login ended, not reconnected in time). The page says so instead of "the worker". */
+  missedLoginEnded: boolean;
   /**
    * The text of this tab can no longer be changed (design F4): it is publishing/published, or an attempt of it may be
    * live. The page then says so and offers "Copy into new post" instead of a text choice. The server's real check is
@@ -45,7 +48,8 @@ export async function loadPostView(workspaceId: string, postId: string): Promise
             v.connection_id is not null as connected,
             (v.status in ('publishing', 'published') or ${FROZEN_SQL}) as frozen,
             coalesce(c.platform, v.pending_platform) as platform, c.account_label,
-            a.status as attempt_status, a.error_message, a.attempt_number
+            a.status as attempt_status, a.error_message, a.attempt_number,
+            ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
        from post_variants v
        left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
        left join lateral (
@@ -74,6 +78,7 @@ export async function loadPostView(workspaceId: string, postId: string): Promise
       attemptStatus: (x.attempt_status as string | null) ?? null,
       attemptError: (x.error_message as string | null) ?? null,
       attemptNumber: (x.attempt_number as number | null) ?? null,
+      missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
       frozen: x.frozen as boolean,
     }))
     .sort((a, b) => order(a.platform) - order(b.platform));

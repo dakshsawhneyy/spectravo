@@ -157,9 +157,14 @@ export type AlertContext = {
   hardExpiresAt?: Date | null;
   /** M5a A3, `connection_expired` only: how many posts of this login are paused right now (read when the alert is sent). */
   pausedCount?: number;
+  /** S-165 F1, `missed` only: the post was PAUSED because its login ended and then became Missed, so the cause is the login (not the worker). */
+  loginEnded?: boolean;
 };
 
 export type AlertMessage = { title: string; body: string; link: string; urgent: boolean };
+
+/** "@handle" for a platform whose account label is a handle (Bluesky), the plain display name for one where it is a person's name (LinkedIn). */
+const atLabel = (c: AlertContext) => (c.humanOnly ? c.accountLabel : `@${c.accountLabel}`);
 
 export function excerpt(text: string, max = 100): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -180,7 +185,7 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
       return {
         title: `A post to ${c.platformName} did not go out`,
         body: [
-          `${quoted} (to @${c.accountLabel})`,
+          `${quoted} (to ${atLabel(c)})`,
           `What happened: ${c.errorMessage ?? "Spectravo could not publish it."}`,
           c.attemptsMade > 1 ? `Spectravo tried ${c.attemptsMade} times.` : "",
           `Open it to fix or try again: ${c.statusUrl}`,
@@ -195,9 +200,12 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
       return {
         title: `A scheduled ${c.platformName} post was NOT posted (missed)`,
         body: [
-          `${quoted} (to @${c.accountLabel})`,
-          `It was scheduled for ${when}, but Spectravo could not send it within ${c.graceMinutes} minutes of that time (the worker was probably not running), so it was NOT posted late.`,
-          `Post it now or pick a new time: ${c.statusUrl}`,
+          `${quoted} (to ${atLabel(c)})`,
+          c.loginEnded
+            ? // S-165 F1: the post was paused because its login ended. The cause is the login, never "the worker".
+              `It was scheduled for ${when}, but your ${c.platformName} login had ended and was not reconnected within ${c.graceMinutes} minutes of that time, so it was NOT posted late.`
+            : `It was scheduled for ${when}, but Spectravo could not send it within ${c.graceMinutes} minutes of that time (the worker was probably not running), so it was NOT posted late.`,
+          c.loginEnded ? `Reconnect ${c.platformName}, then post it now or pick a new time: ${c.statusUrl}` : `Post it now or pick a new time: ${c.statusUrl}`,
         ].join("\n"),
         link: c.statusUrl,
         urgent: true,
@@ -235,7 +243,7 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
     case "connection_expired": {
       // A3: how many posts are paused is read when the alert is SENT (send-alerts.ts), so it is true then. Undefined = not asked (older callers): the original sentence.
       const n = c.pausedCount;
-      const who = c.humanOnly ? c.accountLabel : `@${c.accountLabel}`; // a display name (LinkedIn) is not a handle: no "@"
+      const who = atLabel(c); // a display name (LinkedIn) is not a handle: no "@"
       const posts =
         n === undefined
           ? `Posts that were waiting for ${c.platformName} are paused, not lost. Reconnect to resume them: ${c.statusUrl}`

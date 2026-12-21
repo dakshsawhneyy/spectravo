@@ -8,11 +8,34 @@
 // Lock order: the login's row was just updated by the save, then the post rows (the same order as expireConnection).
 import type { PgBoss } from "pg-boss";
 import { enqueueAlerts } from "@/lib/alerts";
+import { LOGIN_ENDED_MISSED_CODE } from "@/lib/missed-cause";
+import { loginEndedMissedMessage } from "@/lib/platform-name";
 import { PUBLISH_QUEUE, sendInTransaction, type PublishJobData } from "@/lib/queue";
 import { missedGraceSeconds, missedSql } from "@/lib/schedule-policy";
 import type { Tx } from "@/worker/jobs/settle";
 
 export type ResumeResult = { resumed: number; missed: number };
+
+/**
+ * A PAUSED post becomes Missed (the reconnect came after its time + the grace, or it waited more than 7 days). Call it in the SAME transaction
+ * as the move to `missed`. It does the two things that must travel with it:
+ *   1. records the TRUE cause: one `failed` attempt row (code login_ended_missed, nothing was sent), which the post page, /week and the alert
+ *      read, so none of them says "the worker was probably not running" (S-165 F1). `on conflict do nothing`: this can never fail a reconnect.
+ *   2. the usual `missed` alert (same key as the sweeper's, so one missed post never gets two).
+ */
+export async function markPausedMissed(
+  client: Tx,
+  input: { workspaceId: string; variantId: string; platform: string; scheduledAt: Date },
+): Promise<void> {
+  await client.query(
+    `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_code, error_message, finished_at)
+     select $1, $2, n.n, $2::text || ':' || n.n::text, 'failed', $3, $4, now()
+       from (select coalesce(max(attempt_number), 0) + 1 as n from publish_attempts where post_variant_id = $2) n
+     on conflict do nothing`,
+    [input.workspaceId, input.variantId, LOGIN_ENDED_MISSED_CODE, loginEndedMissedMessage(input.platform, Math.round(missedGraceSeconds() / 60))],
+  );
+  await enqueueAlerts(client, { workspaceId: input.workspaceId, variantId: input.variantId, kind: "missed", discriminator: Math.floor(new Date(input.scheduledAt).getTime() / 1000) });
+}
 
 /**
  * Reconnect succeeded (callback step 10, inside the save transaction). Safe to run twice: the second run finds nothing `paused`.
@@ -30,8 +53,12 @@ export async function resumePaused(
       returning id, scheduled_at`,
     [input.workspaceId, input.connectionId, missedGraceSeconds()],
   );
-  for (const row of late.rows as Array<{ id: string; scheduled_at: Date }>) {
-    await enqueueAlerts(client, { workspaceId: input.workspaceId, variantId: row.id, kind: "missed", discriminator: Math.floor(new Date(row.scheduled_at).getTime() / 1000) });
+  if (late.rows.length > 0) {
+    const conn = await client.query("select platform from connections where id = $1 and workspace_id = $2", [input.connectionId, input.workspaceId]);
+    const platform = String((conn.rows[0] as { platform?: string } | undefined)?.platform ?? "");
+    for (const row of late.rows as Array<{ id: string; scheduled_at: Date }>) {
+      await markPausedMissed(client, { workspaceId: input.workspaceId, variantId: row.id, platform, scheduledAt: row.scheduled_at });
+    }
   }
   // 2. Everything else that is still paused is in the future or inside the grace: it goes back to `scheduled`, text and time unchanged.
   // The retry budget starts again (attempts_at_schedule = attempts so far), like any deliberate re-schedule.

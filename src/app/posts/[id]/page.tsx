@@ -52,6 +52,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
       maxAttempts: MAX_ATTEMPTS,
       graceMinutes,
       platform: t.platform ?? undefined,
+      missedLoginEnded: t.missedLoginEnded,
     });
   const states = new Map(onCalendar.map((t) => [t.variantId, shownOf(t)]));
   const anyInFlight = [...states.values()].some((s) => s.inFlight);

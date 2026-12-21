@@ -8,8 +8,8 @@
 //               "Paused" on a post due weeks ago. (7 days is the Builder's decision, design 5c "Paused for a long time"; overrule freely.)
 //
 // Only providers with `pausesOnExpiry` (LinkedIn) are touched; Bluesky's login behaves exactly as M3 approved (decision D8).
-import { enqueueAlerts } from "@/lib/alerts";
 import { expireConnection, isPausingPlatform } from "@/lib/connection-expiry";
+import { markPausedMissed } from "@/lib/connection-resume";
 import { getPool } from "@/lib/db";
 import { PLATFORM_IDS } from "@/platforms/rules";
 import type { Provider } from "@/providers/types";
@@ -71,12 +71,12 @@ export async function ageOutPausedPosts(opts: { at?: Date; providerFor?: (platfo
         where c.id = v.connection_id and c.workspace_id = v.workspace_id and c.platform = any($1::text[])
           and v.status = 'paused'
           and v.scheduled_at < coalesce($2::timestamptz, now()) - make_interval(days => $3::int)
-        returning v.id, v.workspace_id, v.scheduled_at`,
+        returning v.id, v.workspace_id, v.scheduled_at, c.platform`,
       [platforms, opts.at ?? null, PAUSED_MAX_AGE_DAYS],
     );
-    for (const row of r.rows as Array<{ id: string; workspace_id: string; scheduled_at: Date }>) {
-      // The same key the sweeper's markMissed and the reconnect use for a missed post, so one missed post never gets two alerts.
-      await enqueueAlerts(client, { workspaceId: row.workspace_id, variantId: row.id, kind: "missed", discriminator: Math.floor(new Date(row.scheduled_at).getTime() / 1000) });
+    for (const row of r.rows as Array<{ id: string; workspace_id: string; scheduled_at: Date; platform: string }>) {
+      // The cause (the login ended) and the alert, written the same way as by the reconnect; the alert key is the sweeper's, so one missed post never gets two.
+      await markPausedMissed(client, { workspaceId: row.workspace_id, variantId: row.id, platform: row.platform, scheduledAt: row.scheduled_at });
       console.warn(`health: paused variant ${row.id} was due more than ${PAUSED_MAX_AGE_DAYS} days ago: marked missed, NOT posted`);
     }
     await client.query("commit");

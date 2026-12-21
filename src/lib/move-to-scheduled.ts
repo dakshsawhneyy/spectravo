@@ -186,6 +186,7 @@ export const NOT_FROZEN_ERROR_CODES = [
   "refresh_unavailable_after_401", // proven not sent
   "refresh_rejected", // proven not sent
   "refresh_failed", // proven not sent
+  "login_ended_missed", // S-165 F1: evidence row written when a paused post becomes Missed; nothing was sent
 ] as const;
 
 const sqlList = (codes: readonly string[]) => codes.map((c) => `'${c.replace(/'/g, "''")}'`).join(", ");

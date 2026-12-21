@@ -10,6 +10,7 @@
 //                  person to reconnect a login, so it must not vanish because its time is long past or still far away)
 // Drafts and cancelled posts are not on this screen (the Posts page has them).
 import { getPool } from "@/lib/db";
+import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
 import { isPlatformId } from "@/platforms/rules";
 import type { WeekRowInput } from "@/lib/week-view";
 
@@ -36,7 +37,8 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
                    when v.status = 'scheduled' then coalesce(v.retry_at, v.scheduled_at)
                    else coalesce(v.scheduled_at, v.updated_at) end as at,
               coalesce(c.platform, v.pending_platform) as platform,
-              a.status as attempt_status, a.error_message, a.n as attempt_count
+              a.status as attempt_status, a.error_message, a.n as attempt_count,
+              ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
          from post_variants v
          left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
          left join lateral (
@@ -68,6 +70,7 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
     attemptStatus: (x.attempt_status as string | null) ?? null,
     attemptError: (x.error_message as string | null) ?? null,
     attemptCount: Number(x.attempt_count ?? 0),
+    missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
   }));
 
   let later = 0;

@@ -16,6 +16,7 @@
 import { buildAlertMessage, readAlertConfig, sendToChannel, type AlertConfig, type AlertContext, type AlertMessage, type SendResult } from "@/lib/alerts";
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import { getPool } from "@/lib/db";
+import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isHumanOnly } from "@/lib/human-only";
 import { platformName } from "@/lib/platform-name";
@@ -50,6 +51,8 @@ type LeasedRow = {
   error_message: string | null;
   /** Only for an account alert: how many posts of this login are paused now. NULL for a post alert. */
   paused_count: number | null;
+  /** Only for a `missed` alert: the post was paused for its login first (S-165 F1). */
+  login_ended_missed: boolean | null;
 };
 
 async function lease(): Promise<LeasedRow[]> {
@@ -74,6 +77,7 @@ async function lease(): Promise<LeasedRow[]> {
                  else (select count(*)::int from post_variants p
                         where p.workspace_id = l.workspace_id and p.connection_id = l.connection_id and p.status = 'paused') end as paused_count,
             (select count(*)::int from publish_attempts x where x.post_variant_id = v.id) as attempt_count,
+            case when l.kind = 'missed' and v.id is not null then ${LOGIN_ENDED_MISSED_SQL} else null end as login_ended_missed,
             (select x.error_message from publish_attempts x where x.post_variant_id = v.id
               order by x.attempt_number desc limit 1) as error_message
        from leased l
@@ -105,6 +109,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     graceMinutes: Math.round(missedGraceSeconds() / 60),
     hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
     pausedCount: row.paused_count ?? undefined,
+    loginEnded: row.login_ended_missed === true,
   };
 }
 

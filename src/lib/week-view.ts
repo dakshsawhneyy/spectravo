@@ -133,6 +133,8 @@ export type WeekRowInput = {
   attemptStatus: string | null;
   attemptError: string | null;
   attemptCount: number;
+  /** S-165 F1: this Missed post was paused for its login first (see missed-cause.ts). Absent/false = the old cause (the worker). */
+  missedLoginEnded?: boolean;
 };
 
 export type WeekRow = {
@@ -207,6 +209,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     graceMinutes: opts.graceMinutes,
     now: opts.now,
     platform: input.platform ?? undefined,
+    missedLoginEnded: input.missedLoginEnded === true,
   });
   const at = formatInZone(input.at, opts.timeZone);
   let when: string;
@@ -251,7 +254,9 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
       break;
     case "missed":
       when = `Was due ${at}`;
-      detail = `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. Nothing was posted.`;
+      detail = input.missedLoginEnded
+        ? `Your ${name} login had ended and was not reconnected within ${opts.graceMinutes} minutes of that time, so it was not posted late. Nothing was posted.`
+        : `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. Nothing was posted.`;
       break;
     case "paused":
       when = `${input.at.getTime() <= opts.now.getTime() ? "Was due" : "Due"} ${at}`;

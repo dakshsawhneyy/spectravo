@@ -79,3 +79,11 @@ export const unexpectedErrorMessage = (platform: string | null, humanOnly: boole
 /** publish.ts: the post was claimed, then its login was found ended. Stored on the attempt that was refused before sending. Nothing was sent. */
 export const loginEndedPausedMessage = (platform: string) =>
   `Your ${platformName(platform)} login ended before this was sent. Nothing was posted. The post is paused, not lost: reconnect ${platformName(platform)} to resume it.`;
+
+/**
+ * S-165 F1: a post that was paused because its login ended and then became Missed (the reconnect came too late, or it waited more than 7
+ * days). The TRUE cause is the login, never "the worker was probably not running". Stored on the attempt row (error_code login_ended_missed)
+ * and used word for word by the post page, /week and the alert.
+ */
+export const loginEndedMissedMessage = (platform: string, graceMinutes: number) =>
+  `Your ${platformName(platform)} login had ended and was not reconnected within ${graceMinutes} minutes of this post's time, so it was NOT posted late. Nothing was posted.`;

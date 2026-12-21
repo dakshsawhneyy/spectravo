@@ -38,6 +38,8 @@ export type VariantView = {
   now?: Date;
   /** M5: the platform this tab is for, so the sentences name it. Missing = Bluesky, as before M5. */
   platform?: string;
+  /** S-165 F1: a Missed post that was PAUSED for its login first (the login ended and was not reconnected in time). The Missed words then name the login, not the worker. */
+  missedLoginEnded?: boolean;
 };
 
 export type Shown = {
@@ -88,6 +90,19 @@ export function describeVariant(v: VariantView): Shown {
   }
   if (v.status === "missed") {
     const due = v.scheduledAt ? ` It was due ${describeWhen(v.scheduledAt, v.scheduledTimezone ?? null)},` : " It was due earlier,";
+    if (v.missedLoginEnded) {
+      // S-165 F1: the post was PAUSED because its login ended, then became Missed. The cause is the login, not the worker. Same words on /week and in the alert.
+      const name = platformName(platform);
+      return {
+        state: "missed",
+        label: "Missed",
+        detail:
+          `${due} but your ${name} login had ended and was not reconnected within ${v.graceMinutes ?? 15} minutes of that time, so it was NOT posted late. ` +
+          `Nothing was posted. Reconnect ${name}, then post it now or pick a new time.`,
+        link: null,
+        inFlight: false,
+      };
+    }
     return {
       state: "missed",
       label: "Missed",
