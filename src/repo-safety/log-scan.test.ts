@@ -56,6 +56,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "src/lib/two-factor.ts": { count: 1, why: "a fixed phrase when the saved authenticator key cannot be decrypted (no value in it)" },
   "src/worker/index.ts": { count: 6, why: "fixed phrases, job names, err.message; the start failure prints the error object (driver errors carry no credentials: checked below)" },
   "src/worker/jobs/hello.ts": { count: 1, why: "a job id" },
+  "src/worker/jobs/health.ts": { count: 4, why: "M5a A3: the platform name and connection/variant ids, a day count, err.message of a database client, a numeric summary; no token, no account name (the health job reads no credential at all)" },
   "src/worker/jobs/publish.ts": { count: 3, why: "variant ids, attempt number, the outcome word, err.message (provider errors are fixed sentences, tested in the integration half)" },
   "src/worker/jobs/resolve-unknown.ts": { count: 2, why: "attempt id, err.message, a numeric summary" },
   "src/worker/jobs/send-alerts.ts": { count: 3, why: "the alert kind and channel, the try count, result.error (a fixed phrase: dispatchAlerts keeps only fixed words)" },

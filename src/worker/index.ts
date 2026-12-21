@@ -14,6 +14,7 @@ import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
 import { sweepExpiredStates } from "@/lib/oauth/state-store";
 import { handleHello } from "@/worker/jobs/hello";
+import { HEALTH_EVERY_MS, runHealth } from "@/worker/jobs/health";
 import { handlePublish } from "@/worker/jobs/publish";
 import { resolveUnknownAttempts } from "@/worker/jobs/resolve-unknown";
 import { ALERT_EVERY_MS, dispatchAlerts } from "@/worker/jobs/send-alerts";
@@ -92,10 +93,13 @@ async function main() {
   const alerter = every("sending alerts", ALERT_EVERY_MS, () => dispatchAlerts());
   // M5: pending connects that nobody finished (the person closed the tab) are forgotten after their ten minutes.
   const oauthSweeper = every("forgetting expired connects", OAUTH_SWEEP_EVERY_MS, () => sweepExpiredStates(getPool()));
+  // M5a A3: a login that has reached its end date pauses its posts (not lost), and a post paused for over 7 days becomes Missed.
+  const health = every("checking login health", HEALTH_EVERY_MS, () => runHealth());
   resolver.start();
   sweeper.start();
   alerter.start();
   oauthSweeper.start();
+  health.start();
 
   async function heartbeat() {
     try {
@@ -120,6 +124,7 @@ async function main() {
     sweeper.stop();
     alerter.stop();
     oauthSweeper.stop();
+    health.stop();
     // Drain = how long we wait for the job in progress. Order of the clocks:
     // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
     // Docker's stop_grace_period (30 s, docker-compose.yml).
@@ -129,7 +134,7 @@ async function main() {
     // The sweeper publishes through the same code, so its in-flight round gets the same drain.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     await Promise.race([
-      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle()]),
+      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle(), health.idle()]),
       sleep(22_000),
     ]);
     await Promise.race([getPool().end(), sleep(2_000)]);

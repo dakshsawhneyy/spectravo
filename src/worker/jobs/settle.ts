@@ -30,6 +30,21 @@ export async function settleSucceeded(
   return "applied";
 }
 
+/**
+ * M5a A3: the login of this variant's account has ended (design 5c, "Claim races the health job" and "Platform says the token is dead").
+ * Nothing was sent (the caller has proven that), so the variant is HELD, not failed: `publishing -> paused`, the user's time kept, no retry
+ * time, no "failed" alert (the account-level `connection_expired` alert, written once by the expiry, says what to do). A compare-and-set
+ * on `publishing`, like every other settle: a second writer that arrives late changes nothing. Only providers with `pausesOnExpiry` get here.
+ */
+export async function settlePaused(client: Tx, v: { workspaceId: string; variantId: string }): Promise<Settled> {
+  const r = await client.query(
+    `update post_variants set status = 'paused', retry_at = null, updated_at = now()
+      where id = $1 and workspace_id = $2 and status = 'publishing'`,
+    [v.variantId, v.workspaceId],
+  );
+  return r.rowCount === 1 ? "applied" : "ignored";
+}
+
 export async function settleFailed(
   client: Tx,
   v: { workspaceId: string; variantId: string; attemptNumber: number; retryable: boolean },
