@@ -64,10 +64,18 @@ describe("the week rows, rendered", () => {
     expect(missed).toContain("not posted late");
     const paused = html("paused");
     expect(paused).toContain(">Paused</span>");
-    expect(paused).toContain("login for X no longer works");
-    expect(paused).toContain("Nothing was posted and nothing was lost");
+    expect(paused).toContain("Paused: your X login ended.");
+    expect(paused).toContain("nothing was lost");
     expect(linkOf(paused, "Reconnect X")).toBe("/connect/x");
     for (const s of ["coming", "failed", "missed"] as const) expect(html(s)).not.toContain("week-reconnect");
+  });
+  it("a paused row whose time and grace have passed says so: 'Paused, would now be missed' (A3, test 46)", () => {
+    const old = buildWeek([input({ variantId: "z", postId: "p-old", platform: "linkedin", status: "paused", at: new Date("2026-12-16T10:00:00Z"), scheduledAt: new Date("2026-12-16T10:00:00Z") })], OPTS);
+    const out = renderToStaticMarkup(h(WeekSectionView, { section: "paused", rows: old.paused, tense: "current", graceMinutes: 15 }));
+    expect(out).toContain(">Paused, would now be missed</span>");
+    expect(out).toContain("Paused: your LinkedIn login ended.");
+    expect(out).toContain("it becomes Missed");
+    expect(out).toContain("never posted late");
   });
   it("the row state is a data attribute (so the colours come from CSS), and the status chip is text, not colour alone", () => {
     expect(html("failed")).toContain('data-state="failed"');
