@@ -483,6 +483,8 @@ describe.skipIf(!url)("A3: a login that ends pauses its posts, a reconnect gives
     });
 
     it("paused aging by the real clock (no `at`): 6 days 23 h stays paused, 7 days 1 h becomes Missed; the health job does it", async () => {
+      // (the realistic state: the login ended and is not reconnected, so the posts are paused on an EXPIRED login; the rescue ignores those)
+      await p.pool.query("update connections set status = 'expired', status_reason = 'token_expired' where id = $1", [connId]);
       const young = await post("paused", -(6 * DAY + 23 * 3_600_000));
       const old = await post("paused", -(7 * DAY + 3_600_000));
       const r = await runHealth();
