@@ -277,12 +277,14 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
         urgent: false,
       };
     case "check_needed":
+      // M5a A5 (design 5d, 6b): sent when an `unknown` post of a platform nobody can look up has waited its minutes (LinkedIn: 5). Built HERE, at send
+      // time, from the rows (no secret and no text are stored in the alert). A label that is a display name gets no "@".
       return {
-        title: `Please check ${c.platformName}: it did not confirm your post`,
+        title: `${c.platformName} did not confirm your post; please check`,
         body: [
-          `${quoted} (to @${c.accountLabel})`,
-          `${c.platformName} did not confirm this post, so it may or may not be live. Look at your profile there, then tell Spectravo what you found.`,
-          `Open it: ${c.statusUrl}`,
+          `${quoted} (to ${atLabel(c)})`,
+          `${c.platformName} did not confirm this post, so it may or may not be live. ${lookByHandWords(c.platformName)}`,
+          `Then tell Spectravo what you found. Do not post it again until you have looked: ${c.statusUrl}`,
         ].join("\n"),
         link: c.statusUrl,
         urgent: true,

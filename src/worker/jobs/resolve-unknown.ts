@@ -19,7 +19,7 @@
 import { enqueueAlerts } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { RESOLVED_ABSENT_CODE } from "@/lib/retry-policy";
-import { isHumanOnly } from "@/lib/human-only";
+import { humanCheckAfterMsOf, isHumanOnly } from "@/lib/human-only";
 import { interruptedMessage, noRecordMessage } from "@/lib/platform-name";
 import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
@@ -46,6 +46,8 @@ type Row = {
   platform_key: string | null;
   /** How old the attempt is, in ms, by the DATABASE's clock (see the query). */
   age_ms: number;
+  /** M5a A5: how long the attempt has been `unknown` (since it finished; since it started when it never finished), by the database clock. The human-check gate reads THIS. */
+  unknown_age_ms: number;
   platform: string;
   external_account_id: string;
   account_label: string;
@@ -89,6 +91,7 @@ export async function resolveUnknownAttempts(
             -- STALE_STARTED_MS above uses), never by this worker's own clock: a worker with a fast
             -- clock must not shorten the grace period.
             floor(extract(epoch from (now() - a.started_at)) * 1000)::bigint as age_ms,
+            floor(extract(epoch from (now() - coalesce(a.finished_at, a.started_at))) * 1000)::bigint as unknown_age_ms,
             c.platform, c.external_account_id, c.account_label
        from publish_attempts a
        join post_variants v on v.workspace_id = a.workspace_id and v.id = a.post_variant_id
@@ -124,6 +127,12 @@ export async function resolveUnknownAttempts(
       if (await finish(r, { kind: "failed" })) summary.failed += 1;
     } else {
       summary.stillUnknown += 1;
+      // M5a A5 (design 5d, 6b): a platform nobody can look up (LinkedIn) never settles by itself, so after its waiting time (5 minutes) the person
+      // is asked to look. ONE alert per stuck attempt (the key holds the attempt number, so the 30-second rounds cannot make a second one); a post
+      // that is lost again after a "Send again" is a new attempt and gets its own. Bluesky is looked up every round and is not asked.
+      if (isHumanOnly(r.platform, providerFor) && Number(r.unknown_age_ms) + extraAgeMs >= humanCheckAfterMsOf(r.platform, providerFor)) {
+        await enqueueAlerts(pool, { workspaceId: r.workspace_id, variantId: r.post_variant_id, kind: "check_needed", discriminator: r.attempt_number });
+      }
       // Still no answer after an hour: stop waiting silently. (The dedupe key contains the
       // attempt number, so this makes ONE alert however many rounds pass.)
       if (age >= UNKNOWN_ESCALATE_AFTER_MS) {

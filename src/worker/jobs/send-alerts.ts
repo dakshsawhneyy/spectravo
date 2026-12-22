@@ -124,6 +124,13 @@ export async function dispatchAlerts(
   const rows = await lease();
   const pool = getPool();
   for (const row of rows) {
+    // M5a A5: "please check" is only worth sending while the post is still waiting for the person (`publishing`). If they already looked (It is live /
+    // Send again / Let me edit) before the alert went out, it would be noise that contradicts the page. Nothing is sent; the row is closed (`sent`
+    // with a plain reason, so the post page does not claim an undelivered alert).
+    if (row.kind === "check_needed" && row.status !== "publishing") {
+      await pool.query("update alerts set status = 'sent', last_error = 'not needed any more: the post was settled first' where id = $1", [row.id]);
+      continue;
+    }
     let result: SendResult;
     try {
       result = await send(row.channel, buildAlertMessage(contextFor(row, config)), config);
