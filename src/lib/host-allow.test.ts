@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
-import { configuredHost, hostRefusedText, isAllowedHost, loopbackPorts, parseHostHeader, proxyHops } from "./host-allow";
+import { configuredHost, hostRefusedText, isAllowedHost, looksLikeUpstreamName, loopbackPorts, parseHostHeader, proxyHops } from "./host-allow";
 import { trustedProxyHops } from "./login-limit";
 import { proxy } from "../proxy";
 
@@ -59,10 +59,43 @@ describe("S-184 Host allow-list: the accepted forms", () => {
 
   it("form 3: behind your own proxy (TRUSTED_PROXY_HOPS >= 1) the LAST X-Forwarded-Host entry counts when it is the configured host, even if Host is the proxy's upstream name", () => {
     const env = { APP_BASE_URL: "https://spectravo.example.test", TRUSTED_PROXY_HOPS: "1" };
-    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test" })).toBe(true);
-    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test:443" })).toBe(true);
-    expect(ok("web:3000", env, { "x-forwarded-host": "evil.example, spectravo.example.test" })).toBe(true); // the proxy appended its own entry last
-    expect(ok(undefined, env, { "x-forwarded-host": "spectravo.example.test" })).toBe(true);
+    const via = { "x-forwarded-for": "203.0.113.7" }; // a proxy always writes its own entry (Next.js adds one when a request has none)
+    expect(ok("web:3000", env, { ...via, "x-forwarded-host": "spectravo.example.test" })).toBe(true);
+    expect(ok("web:3000", env, { ...via, "x-forwarded-host": "spectravo.example.test:443" })).toBe(true);
+    expect(ok("web:3000", env, { ...via, "x-forwarded-host": "evil.example, spectravo.example.test" })).toBe(true); // the proxy appended its own entry last
+    expect(ok("127.0.0.1:3000", env, { ...via, "x-forwarded-host": "spectravo.example.test" })).toBe(true); // nginx's `proxy_pass http://127.0.0.1:3000`
+  });
+
+  // S-185 F6: with hops >= 1, X-Forwarded-Host was believed on ANY request, also one that never went through the proxy (a rebinding page can add the
+  // header). Now the request must look like the proxy's: a Host that is the proxy's own upstream name, and as many X-Forwarded-For entries as hops.
+  it("form 3 is believed only for a request that looks as if it came through the trusted hop (S-185 F6)", () => {
+    const env = { APP_BASE_URL: "https://spectravo.example.test", TRUSTED_PROXY_HOPS: "1" };
+    const xfh = { "x-forwarded-host": "spectravo.example.test", "x-forwarded-for": "203.0.113.7" };
+    // the Skeptic's repro: the page's own name in Host (it cannot change that) + the header it CAN add
+    for (const host of ["evil.example", "evil.example:3000", "rebind.evil.example:3000", "127.0.0.1.evil.example:3000", "1.2.3.4.nip.io:3000", "spectravo.internal:3000", "web.default.svc:3000", "2130706433:3000", "localhost.:3000"]) {
+      expect(ok(host, env, xfh), host).toBe(false);
+    }
+    expect(ok("evil.example", env, { ...xfh, "x-forwarded-host": "evil.example, spectravo.example.test" })).toBe(false);
+    // the proxy's own upstream names are fine: a word, an IPv4 address, loopback, an IPv6 literal, in any case
+    for (const host of ["web:3000", "Web:3000", "spectravo-web:3000", "web", "localhost:3000", "127.0.0.1:3000", "172.18.0.2:3000", "[::1]:3000", "[fd00::2]:3000"]) {
+      expect(ok(host, env, xfh), host).toBe(true);
+    }
+    // no Host at all is not a proxy talking (HTTP/1.1 requires one)
+    expect(ok(undefined, env, xfh)).toBe(false);
+    // X-Forwarded-For: at least as many entries as hops (the rule login-limit.ts uses), none = not through the proxy
+    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
+    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test", "x-forwarded-for": "" })).toBe(false);
+    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test", "x-forwarded-for": " , " })).toBe(false);
+    const two = { ...env, TRUSTED_PROXY_HOPS: "2" };
+    expect(ok("web:3000", two, xfh)).toBe(false); // one entry, two hops promised
+    expect(ok("web:3000", two, { ...xfh, "x-forwarded-for": "198.51.100.1, 203.0.113.7" })).toBe(true);
+    // the Host rule itself did not change: the configured name as Host needs no header at all
+    expect(ok("spectravo.example.test", env)).toBe(true);
+    expect(looksLikeUpstreamName("web")).toBe(true);
+    expect(looksLikeUpstreamName("a.b")).toBe(false);
+    expect(looksLikeUpstreamName("999.1.1.1")).toBe(true); // shape only: Host parsing and the other rules decide the rest
+    expect(looksLikeUpstreamName("1.2.3")).toBe(false);
+    expect(looksLikeUpstreamName("-web")).toBe(false);
   });
 });
 
@@ -95,22 +128,28 @@ describe("S-184 Host allow-list: what is refused", () => {
   });
 
   it("X-Forwarded-Host is ignored without TRUSTED_PROXY_HOPS: the attacker's page can set it (it is not a forbidden header), only Host is out of its reach", () => {
-    expect(ok("evil.example:3000", env, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
-    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "0" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
-    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "banana" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
-    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "9" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false); // out of range counts as 0
+    const via = { "x-forwarded-for": "203.0.113.7", "x-forwarded-host": "spectravo.example.test" };
+    // both the page's own Host AND an upstream-looking Host: without hops the header alone never counts (each row isolates the hops rule)
+    for (const host of ["evil.example:3000", "web:3000"]) {
+      expect(ok(host, env, via), host).toBe(false);
+      expect(ok(host, { ...env, TRUSTED_PROXY_HOPS: "0" }, via), host).toBe(false);
+      expect(ok(host, { ...env, TRUSTED_PROXY_HOPS: "banana" }, via), host).toBe(false);
+      expect(ok(host, { ...env, TRUSTED_PROXY_HOPS: "9" }, via), host).toBe(false); // out of range counts as 0
+    }
+    expect(ok("web:3000", { ...env, TRUSTED_PROXY_HOPS: "1" }, via)).toBe(true); // the control: the same request with one hop is believed
   });
 
   it("with TRUSTED_PROXY_HOPS the header still has to be the CONFIGURED host: not localhost, not another name, not the first (client-written) entry", () => {
     const withProxy = { ...env, TRUSTED_PROXY_HOPS: "1" };
-    expect(ok("web:3000", withProxy, { "x-forwarded-host": "evil.example" })).toBe(false);
-    expect(ok("web:3000", withProxy, { "x-forwarded-host": "localhost:3000" })).toBe(false);
-    expect(ok("web:3000", withProxy, { "x-forwarded-host": "spectravo.example.test, evil.example" })).toBe(false);
-    expect(ok("web:3000", withProxy, { "x-forwarded-host": "spectravo.example.test.evil.example" })).toBe(false);
-    expect(ok("web:3000", withProxy, { "x-forwarded-host": "" })).toBe(false);
-    expect(ok("web:3000", withProxy, {})).toBe(false);
+    const via = { "x-forwarded-for": "203.0.113.7" };
+    expect(ok("web:3000", withProxy, { ...via, "x-forwarded-host": "evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { ...via, "x-forwarded-host": "localhost:3000" })).toBe(false);
+    expect(ok("web:3000", withProxy, { ...via, "x-forwarded-host": "spectravo.example.test, evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { ...via, "x-forwarded-host": "spectravo.example.test.evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { ...via, "x-forwarded-host": "" })).toBe(false);
+    expect(ok("web:3000", withProxy, { ...via })).toBe(false);
     // and without APP_BASE_URL there is nothing for it to match
-    expect(ok("web:3000", { TRUSTED_PROXY_HOPS: "1" }, { "x-forwarded-host": "localhost:3000" })).toBe(false);
+    expect(ok("web:3000", { TRUSTED_PROXY_HOPS: "1" }, { ...via, "x-forwarded-host": "localhost:3000" })).toBe(false);
   });
 
   it("an unset or broken APP_BASE_URL adds nothing (and never widens the list); the loopback forms keep the owner able to get in", () => {
@@ -220,13 +259,26 @@ describe("S-184 Host allow-list: through src/proxy.ts", () => {
       ["localhost:3000", "http://localhost:3000/", {}],
       ["[::1]:3000", "http://[::1]:3000/", {}],
       ["spectravo.example.test", "https://spectravo.example.test/", { "x-forwarded-proto": "https" }],
-      ["web:3000", "http://web:3000/", { "x-forwarded-host": "spectravo.example.test", "x-forwarded-proto": "https" }],
+      ["web:3000", "http://web:3000/", { "x-forwarded-host": "spectravo.example.test", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.7" }],
     ];
     for (const [host, url, extra] of cases) {
       const res = call("GET", host, extra, url);
       expect(res.status, host).not.toBe(400);
       expect(res.headers.get("x-middleware-next"), host).toBe("1");
     }
+  });
+
+  it("S-185 F6 through the proxy: with TRUSTED_PROXY_HOPS=1 a request whose Host is the attacker's own name is refused even with X-Forwarded-Host and X-Forwarded-For set; the proxy's own request passes", async () => {
+    process.env.APP_BASE_URL = "https://spectravo.example.test";
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    const fwd = { "x-forwarded-host": "spectravo.example.test", "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
+    for (const evil of ["evil.example", "evil.example:3000", "rebind.evil.example:3000"]) {
+      const res = call("GET", evil, fwd, `http://${evil}/`);
+      expect(res.status, evil).toBe(400);
+      expect(res.headers.get("x-spectravo-refused")).toBe("host_not_allowed");
+      expect(await res.text()).not.toContain("evil.example");
+    }
+    expect(call("GET", "web:3000", fwd, "http://web:3000/").status).not.toBe(400);
   });
 
   it("an own-origin POST on a legitimate Host still passes (the Host rule did not change the CSRF rule)", () => {

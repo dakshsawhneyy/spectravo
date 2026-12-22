@@ -85,6 +85,17 @@ function matchesConfigured(h: ParsedHost, cfg: NonNullable<ReturnType<typeof con
   return h.name === cfg.name && (h.port ?? (cfg.scheme === "https:" ? "443" : "80")) === cfg.port;
 }
 
+/**
+ * A Host that names a MACHINE the proxy talks to, not a public site: one word that starts with a letter (`web`, `spectravo-web`, `localhost`), an IPv4
+ * address (`172.18.0.2`, `127.0.0.1`) or an IPv6 literal. A page on the internet cannot have such a Host: its own name is a dotted domain it registered,
+ * and a browser writes that name into Host, which the page cannot change. A numeric word without dots (`2130706433`) is not an upstream name.
+ */
+export function looksLikeUpstreamName(name: string): boolean {
+  return /^[a-z][a-z0-9-]*$/.test(name) || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(name) || /^\[[0-9a-f:]+\]$/.test(name);
+}
+
+const forwardedForCount = (headers: HeaderBag): number => (headers.get("x-forwarded-for") ?? "").split(",").filter((s) => s.trim() !== "").length;
+
 export function isAllowedHost(headers: HeaderBag, env: Env): boolean {
   const cfg = configuredHost(env.APP_BASE_URL);
   const host = parseHostHeader(headers.get("host"));
@@ -92,8 +103,12 @@ export function isAllowedHost(headers: HeaderBag, env: Env): boolean {
     if (cfg && matchesConfigured(host, cfg)) return true; // form 1
     if (host.port !== null && LOOPBACK_NAMES.has(host.name) && loopbackPorts(env).includes(host.port)) return true; // form 2
   }
-  // form 3: only when the operator said a proxy of theirs is in front, and only for the configured host
-  if (cfg && proxyHops(env) >= 1) {
+  // form 3: only when the operator said a proxy of theirs is in front, only for the configured host, and (S-185 F6) only for a request that LOOKS as if it
+  // came through that proxy: the same test as for X-Forwarded-For (login-limit.ts: at least as many entries as hops), and a Host that is the proxy's own
+  // upstream name for us. The app cannot see who opened the connection, so this is not proof; it is what a rebinding page cannot fake (it cannot choose
+  // its Host). The port must still be reachable only through the proxy (docs/security.md).
+  const hops = proxyHops(env);
+  if (cfg && hops >= 1 && host && looksLikeUpstreamName(host.name) && forwardedForCount(headers) >= hops) {
     const entries = (headers.get("x-forwarded-host") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const last = parseHostHeader(entries.at(-1));
     if (last && matchesConfigured(last, cfg)) return true;
