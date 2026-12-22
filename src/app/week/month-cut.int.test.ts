@@ -132,13 +132,17 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     // the Skeptic's days: 1, 2 and 3 Jan
     expect([1, 2, 3].map((n) => countOf(month, `2027-01-0${n}`))).toEqual([1, 2, 3].map((n) => perDay.get(`2027-01-0${n}`)));
     expect(month).not.toContain("left out"); // nothing is cut in the month: nothing to apologise for
-    // opening ANY day gives the number the cell had (every day of the grid)
+    // opening ANY day gives the number the cell had (every day of the grid), and the three chips the cell draws are the first three of the opened day
+    const idsIn = (h: string) => [...h.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]);
     for (const d of days) {
       const panel = panelOf(await render({ view: "month", month: "2027-01", day: d }));
       const truth = perDay.get(d) ?? 0;
       expect(chipCount(panel), `opened ${d}`).toBe(truth);
       expect(panel).toContain(truth === 0 ? "No posts" : `>${truth} posts<`);
+      expect(idsIn(cellOf(month, d)), `cell chips of ${d} are the first of the opened day`).toEqual(idsIn(panel).slice(0, 3));
       if (truth > 0) expect(panel, d).not.toContain("Nothing on this day.");
+      if (truth > 4) expect(new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0], `phone dots of ${d} end in a plus`).toContain("<b>+</b>");
+      if (truth > 0 && truth <= 4) expect(new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0], `phone dots of ${d}: one per post, no plus`).not.toContain("<b>+</b>");
     }
   }, 120_000);
 
@@ -225,14 +229,39 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(strip(/data-testid="week-live-empty"[\s\S]*?<\/p>/.exec(list)?.[0] ?? "")).not.toContain("Nothing has gone out yet");
   }, 120_000);
 
-  it("'From other days' (carried failures) reads only the newest 10 but says how many there are; the lines at the top still count all of them", async () => {
+  it("'From other days' (carried failures) reads only the NEWEST 10 but says how many there are; the lines at the top still count all of them", async () => {
     const { ws } = await newWs("lane");
     await bulk(ws, { n: 12, from: "2026-11-10 04:00", stepMinutes: 60, status: "failed", platforms: ["bluesky"], label: "CARRIED", attempt: true });
+    const byTime = (await p.pool.query("select post_id from post_variants where workspace_id = $1 order by scheduled_at", [ws])).rows.map((r) => r.post_id as string);
     const month = await render({ view: "month" });
+    const lane = /data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)![0];
     expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(month)![0])).toContain("showing the newest 10 of 12");
-    expect(chipCount(/data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)![0])).toBe(10);
-    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)![0])).not.toContain("Nothing is hidden");
+    expect(chipCount(lane)).toBe(10);
+    for (const post of byTime.slice(2)) expect(lane, "a newer one is listed").toContain(`/posts/${post}`);
+    for (const post of byTime.slice(0, 2)) expect(lane, "the two oldest are the ones left out").not.toContain(`/posts/${post}`);
+    expect(strip(lane)).not.toContain("Nothing is hidden");
     expect(needsLine(month)).toBe("12 posts failed. Nothing was posted for them.");
+  }, 120_000);
+
+  it("exactly 300 lines in a week is not a cut (no note, 'Nothing on this day' stays for the truly empty days); 301 is, and says 'of 301'", async () => {
+    const { ws } = await newWs("exact300");
+    await bulk(ws, { n: 150, from: "2026-12-18 03:00", stepMinutes: 1, label: "exact" }); // 300 lines on Fri 18 Dec
+    const exact = await render({});
+    expect(exact).not.toContain('data-testid="week-truncated"');
+    expect(strip(new RegExp(`<section class="cal-day" id="day-2026-12-15"[\\s\\S]*?</section>`).exec(exact)![0])).toContain("Nothing on this day.");
+    expect(strip(await render({ view: "list" }))).not.toContain("Showing the first");
+    await bulk(ws, { n: 1, from: "2026-12-19 03:00", stepMinutes: 1, platforms: ["bluesky"], label: "one more" }); // the 301st
+    expect(strip(await render({}))).toContain("Showing the first 300 of 301 lines");
+  }, 120_000);
+
+  it("more than 300 lines that need you in ONE week: the lines at the top count what was read and say so", async () => {
+    const { ws } = await newWs("weekAttn");
+    await bulk(ws, { n: 155, from: "2026-12-14 04:00", stepMinutes: 1, status: "failed", label: "WEEKATTN", attempt: true }); // 310 failed lines on Mon 14 Dec
+    for (const q of [{}, { view: "list" }]) {
+      const text = strip(await render(q));
+      expect(text, JSON.stringify(q)).toContain("Showing the first 300 of 310 lines.");
+      expect(text, JSON.stringify(q)).toContain("More than 300 lines need you, so the lines at the top count only the ones that were read.");
+    }
   }, 120_000);
 
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
