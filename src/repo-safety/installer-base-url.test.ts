@@ -126,4 +126,125 @@ describe.skipIf(shell === null)("76 / D11 the three starting states of APP_BASE_
     const r = run('ensure_app_base_url 3000 ""', 'APP_BASE_URL="http://localhost:3000"\r\n' + OTHER);
     expect(value(r.env, "APP_BASE_URL")).toBe("http://127.0.0.1:3000");
   });
+
+  // S-169 F2: a first run at the default port writes APP_BASE_URL=http://127.0.0.1:3000 and does NOT save SPECTRAVO_PORT (3000 is the default),
+  // so on the next run the "old port" is empty. A port change must still move the address the installer itself wrote.
+  it("5 (F2). a default-port install followed by a port change: the address the installer wrote follows the new port, with one 'Changed' line", () => {
+    for (const [oldPort, port] of [["", "3035"], ["", "3001"], ["3000", "3035"]] as const) {
+      const envText = `APP_BASE_URL=http://127.0.0.1:3000\n${oldPort ? `SPECTRAVO_PORT=${oldPort}\n` : ""}ENCRYPTION_KEY=fake-key-for-the-test-only\n`;
+      const r = run(`ensure_app_base_url ${port} "${oldPort}"`, envText);
+      expect(r.status, r.stderr).toBe(0);
+      expect(value(r.env, "APP_BASE_URL"), `3000 -> ${port} (old port "${oldPort}")`).toBe(`http://127.0.0.1:${port}`);
+      const said = r.stdout.split("\n").filter((l) => l.includes("APP_BASE_URL"));
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(`Changed APP_BASE_URL from http://127.0.0.1:3000 to http://127.0.0.1:${port}`);
+      expect(said[0]).not.toContain("keeping it");
+    }
+  });
+  it("5b (F2). the chain 3000 -> 3035 -> 3000 -> 3035: every step ends on the address of the port in use (the real function, run four times on one .env)", () => {
+    const script = [
+      'ensure_app_base_url 3000 ""', "cp .env a.env",
+      'ensure_app_base_url 3035 ""', "cp .env b.env", // the run that moves 3000 -> 3035: SPECTRAVO_PORT was never saved at 3000, so the old port is empty (F2)
+      'ensure_app_base_url 3000 "3035"', "cp .env c.env",
+      'ensure_app_base_url 3035 "3000"', "cp .env d.env",
+    ].join("\n");
+    const dir = path.join(work, `case-${n + 1}`);
+    const r = run(script, "APP_BASE_URL=\n" + OTHER.replace("SPECTRAVO_PORT=3000\n", ""));
+    expect(r.status, r.stderr).toBe(0);
+    const read = (f: string) => value(readFileSync(path.join(dir, f), "utf8"), "APP_BASE_URL");
+    expect([read("a.env"), read("b.env"), read("c.env"), read("d.env")]).toEqual(["http://127.0.0.1:3000", "http://127.0.0.1:3035", "http://127.0.0.1:3000", "http://127.0.0.1:3035"]);
+  });
+  it("5c (F2). a value a PERSON wrote is still never rewritten by a port change (another host, another port, a path, http://localhost:<other>)", () => {
+    for (const custom of ["http://127.0.0.1:8080", "http://localhost:8080", "http://127.0.0.1:3000/app", "http://127.0.0.1:30000", "http://127.0.0.1:3000.evil.example", "https://spectravo.example.com", "http://192.168.1.5:3000"]) {
+      for (const oldPort of ["", "3000"]) {
+        const envText = `APP_BASE_URL=${custom}\n${OTHER}`;
+        const r = run(`ensure_app_base_url 3035 "${oldPort}"`, envText);
+        expect(r.env, `${custom} (old port "${oldPort}")`).toBe(envText);
+        expect(r.stdout).toContain("keeping it");
+      }
+    }
+  });
+  it("5d (F2). the old localhost form follows a port change too, whether or not the old port was saved", () => {
+    for (const [cur, oldPort] of [["http://localhost:3000", ""], ["http://localhost:3000/", ""], ["http://localhost:3031", "3031"]] as const) {
+      const r = run(`ensure_app_base_url 3035 "${oldPort}"`, `APP_BASE_URL=${cur}\n${OTHER}`);
+      expect(value(r.env, "APP_BASE_URL"), cur).toBe("http://127.0.0.1:3035");
+    }
+  });
+});
+
+// The WHOLE install.sh (not only the function), run end to end with `docker` and `curl` replaced by two tiny shims, in one folder, several times.
+// This is the Skeptic's probe S5 (S-169): a first plain run, then a port change, then back. Shims: docker answers the version questions and
+// does nothing else; curl says "healthy" to the health check and "connection refused" (exit 7) to the port check.
+describe.skipIf(shell === null)("76 / D11 (end to end): the real install.sh run again and again in one folder", { timeout: 120_000 }, () => {
+  const shimDir = path.join(work, "shims");
+  mkdirSync(shimDir, { recursive: true });
+  const shimDocker = [
+    "#!/bin/sh",
+    'case "$*" in',
+    '  "version --format {{.Server.Version}}") echo 27.3.1 ;;',
+    '  "compose version --short") echo 2.29.7 ;;',
+    '  *"volume inspect"*|*" inspect "*) exit 1 ;;',
+    "  *) : ;;",
+    "esac",
+    "exit 0",
+    "",
+  ].join("\n");
+  const shimCurl = ["#!/bin/sh", 'case "$*" in', "  *-fsS*) printf '{\"ok\":true,\"db\":\"up\"}'; exit 0 ;;", "  *) exit 7 ;;", "esac", ""].join("\n");
+  writeFileSync(path.join(shimDir, "docker"), shimDocker, { mode: 0o755 });
+  writeFileSync(path.join(shimDir, "curl"), shimCurl, { mode: 0o755 });
+
+  const newFolder = (envText?: string) => {
+    const dir = path.join(work, `inst-${++n}`);
+    mkdirSync(dir);
+    for (const f of ["install.sh", "docker-compose.yml", ".env.example", "Dockerfile"]) writeFileSync(path.join(dir, f), readRepoFile(f));
+    if (envText !== undefined) writeFileSync(path.join(dir, ".env"), envText);
+    return dir;
+  };
+  const install = (dir: string, extra: Record<string, string> = {}) => {
+    const env: Record<string, string | undefined> = { ...process.env, SPECTRAVO_WAIT_SECONDS: "5", ...extra };
+    for (const k of Object.keys(env)) if (/^path$/i.test(k)) delete env[k];
+    env.PATH = `${shimDir}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`;
+    for (const k of ["SPECTRAVO_PORT", "COMPOSE_PROJECT_NAME"]) if (!(k in extra)) delete env[k];
+    const r = spawnSync(shell!, ["install.sh"], { cwd: dir, env, encoding: "utf8", input: "" });
+    const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+    const envText = readFileSync(path.join(dir, ".env"), "utf8");
+    return { status: r.status, out, envText, base: value(envText, "APP_BASE_URL"), open: /^\s*Open Spectravo at (\S+)\s*$/m.exec(out)?.[1] };
+  };
+
+  it("S5 (F2): 3000 -> 3035 -> 3000: APP_BASE_URL and the 'Open Spectravo at' line follow the port every time", () => {
+    const dir = newFolder();
+    const first = install(dir);
+    expect(first.status, first.out).toBe(0);
+    expect(first.base).toBe("http://127.0.0.1:3000");
+    expect(first.open).toBe("http://127.0.0.1:3000");
+    expect(value(first.envText, "SPECTRAVO_PORT") ?? "").not.toBe("3035");
+
+    const moved = install(dir, { SPECTRAVO_PORT: "3035" });
+    expect(moved.status, moved.out).toBe(0);
+    expect(value(moved.envText, "SPECTRAVO_PORT")).toBe("3035");
+    expect(moved.base).toBe("http://127.0.0.1:3035");
+    expect(moved.open).toBe("http://127.0.0.1:3035");
+    expect(moved.out).toContain("Changed APP_BASE_URL from http://127.0.0.1:3000 to http://127.0.0.1:3035");
+    expect(moved.out).not.toContain("APP_BASE_URL is already set in .env: keeping it");
+
+    const back = install(dir, { SPECTRAVO_PORT: "3000" });
+    expect(back.status, back.out).toBe(0);
+    expect(back.base).toBe("http://127.0.0.1:3000");
+    expect(back.open).toBe("http://127.0.0.1:3000");
+    // and a plain run after that changes nothing and says nothing about APP_BASE_URL
+    const again = install(dir);
+    expect(again.base).toBe("http://127.0.0.1:3000");
+    expect(again.out.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(0);
+  });
+
+  it("S5b: a value a person wrote survives the same port changes, and the last line then shows THEIR address", () => {
+    const dir = newFolder();
+    expect(install(dir).status).toBe(0);
+    const text = readFileSync(path.join(dir, ".env"), "utf8").replace(/^APP_BASE_URL=.*$/m, "APP_BASE_URL=https://spectravo.example.com");
+    writeFileSync(path.join(dir, ".env"), text);
+    const moved = install(dir, { SPECTRAVO_PORT: "3035" });
+    expect(moved.base).toBe("https://spectravo.example.com");
+    expect(moved.out).toContain("APP_BASE_URL is already set in .env: keeping it.");
+    expect(moved.open).toBe("https://spectravo.example.com");
+  });
 });

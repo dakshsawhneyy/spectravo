@@ -141,7 +141,8 @@ get_env_var() {
 #   http://localhost:<PORT or OLD_PORT>,
 #   http://127.0.0.1:3000/ , http://127.0.0.1:<OLD_PORT>   -> rewritten to http://127.0.0.1:PORT, with one line saying so
 #   anything else (a value you chose)                -> kept, untouched
-# OLD_PORT is SPECTRAVO_PORT as .env had it before this run (may be empty).
+# OLD_PORT is SPECTRAVO_PORT as .env had it before this run (empty = the default, 3000: a run at the default port does not save it, so
+# `SPECTRAVO_PORT=3035 sh install.sh` after a first plain run must still move http://127.0.0.1:3000 to :3035).
 ensure_app_base_url() {
   eab_port="$1"
   eab_old="${2:-}"
@@ -151,14 +152,12 @@ ensure_app_base_url() {
     return 0
   fi
   eab_ours=0
+  # A first run at the default port never saves SPECTRAVO_PORT (3000 is the default), so an empty OLD_PORT means the old port was 3000 (S-169 F2).
+  eab_prev="${eab_old:-3000}"
   case "$eab_cur" in
     http://localhost:3000 | http://localhost:3000/ | http://127.0.0.1:3000/ | "http://localhost:$eab_port") eab_ours=1 ;;
+    "http://localhost:$eab_prev" | "http://127.0.0.1:$eab_prev") eab_ours=1 ;;
   esac
-  if [ -n "$eab_old" ]; then
-    case "$eab_cur" in
-      "http://localhost:$eab_old" | "http://127.0.0.1:$eab_old") eab_ours=1 ;;
-    esac
-  fi
   if [ -z "$eab_cur" ]; then
     set_env_var APP_BASE_URL "$eab_want"
     say "Set APP_BASE_URL=$eab_want in .env (the address the Connect pages and the alert links use)."
