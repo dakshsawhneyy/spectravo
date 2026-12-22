@@ -1,6 +1,7 @@
 import { buddies } from "~/lib/assets";
 import { Logo } from "./logo";
-import { REPO_URL, repoFile, FIRST_POST_URL } from "~/lib/site";
+import { REPO_URL, repoFile, FIRST_POST_URL, withBase } from "~/lib/site";
+import { TOOL_PAGES } from "~/lib/tools/pages";
 
 /** `home` is the front page's URL (with the base path); leave it out on the front page, where "#how" is enough. */
 export function Footer({ home = "" }: { home?: string }) {
@@ -12,6 +13,14 @@ export function Footer({ home = "" }: { home?: string }) {
           <p className="mt-4 text-[14px] leading-relaxed text-muted">
             An open-source social scheduler you run yourself. Bluesky works today; X and LinkedIn are in progress. Built in public by Daksh Sawhney.
           </p>
+          <nav aria-label="Free tools" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+            <span className="font-mono text-[12px] uppercase tracking-wider text-faint">Free tools</span>
+            {TOOL_PAGES.map((t) => (
+              <a key={t.slug} className="py-1 text-muted hover:text-fg" href={withBase(t.path)}>
+                {t.linkText}
+              </a>
+            ))}
+          </nav>
         </div>
         <div className="grid grid-cols-2 gap-x-14 gap-y-2 text-[14px]">
           <p className="mb-1 font-mono text-[12px] uppercase tracking-wider text-faint">Product</p>
