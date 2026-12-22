@@ -211,10 +211,9 @@ function emailSpans(text: string): [number, number][] {
   return out;
 }
 
-/** The stretch with no space in it that holds the gap at `at` (a link, name, tag or address never has a space inside), or null when the gap touches a space. */
-function wordAround(text: string, at: number): { start: number; word: string } | null {
+/** The stretch with no space in it around the gap at `at` (a link, name, tag or address never has a space inside). Only that stretch is searched, so a long card costs no more than its longest word. */
+function wordAround(text: string, at: number): { start: number; word: string } {
   const space = (c: string) => /\s/u.test(c);
-  if (space(text[at - 1]) || space(text[at])) return null;
   let a = at;
   while (a > 0 && !space(text[a - 1])) a--;
   let b = at;
@@ -247,13 +246,11 @@ export function cutRefusal(text: string, at: number): string | null {
     if (inside(at, start, start + m[2].length)) return "That is inside a name (@...). Put the cursor before or after it.";
   }
   const w = wordAround(text, at);
-  if (w) {
-    for (const s of findSpans(w.word)) {
-      if (!inside(at, w.start + s.start, w.start + s.end)) continue;
-      return s.kind === "link" ? "That is inside a link. Put the cursor before or after it." : s.kind === "tag" ? "That is inside a #tag. Put the cursor before or after it." : "That is inside a name (@...). Put the cursor before or after it.";
-    }
-    for (const [a, b] of emailSpans(w.word)) if (inside(at, w.start + a, w.start + b)) return "That is inside an email address. Put the cursor before or after it.";
+  for (const s of findSpans(w.word)) {
+    if (!inside(at, w.start + s.start, w.start + s.end)) continue;
+    return s.kind === "link" ? "That is inside a link. Put the cursor before or after it." : s.kind === "tag" ? "That is inside a #tag. Put the cursor before or after it." : "That is inside a name (@...). Put the cursor before or after it.";
   }
+  for (const [a, b] of emailSpans(w.word)) if (inside(at, w.start + a, w.start + b)) return "That is inside an email address. Put the cursor before or after it.";
   return null;
 }
 
