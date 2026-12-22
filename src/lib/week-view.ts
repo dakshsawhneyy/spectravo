@@ -163,6 +163,8 @@ export type WeekRow = {
   reconnectLink: { href: string; text: string } | null;
   /** A scheduled post past the grace window: it will not be posted, so it is listed under "Late", not "Coming up" (S-156 finding 1). */
   late: boolean;
+  /** M5a A5: only a person can settle this post (its platform did not confirm it and nobody can look it up): the top of the page asks for it, and the post page has the screen. */
+  needsCheck: boolean;
   at: Date;
 };
 
@@ -283,6 +285,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     openHref: `/posts/${input.postId}`,
     platformLink: href ? { href, text: `See it on ${name}` } : null,
     late: shown.late === true,
+    needsCheck: shown.humanCheck === true,
     reconnectLink: shown.state === "paused" && input.platform && isPlatformId(input.platform) ? reconnectLinkFor(input.platform, name) : null,
     at: input.at,
   };
@@ -382,6 +385,17 @@ export function needsYouLine(failed: number, missed: number, paused = 0, late = 
   if (late > 0) parts.push(`${plural(late, "post", "posts")} ${late === 1 ? "is" : "are"} late and will not be posted`);
   const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
   return `${said}. Nothing was posted for ${total === 1 ? "it" : "them"}.`;
+}
+
+/**
+ * M5a A5: the line at the top for posts that nobody could confirm. Not part of needsYouLine on purpose: that one ends "Nothing was posted for it", which is NOT
+ * true here (the post may be live). null for 0.
+ */
+export function unsureLine(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? "1 post was not confirmed by its platform. It may or may not be live. Open it and tell Spectravo what you found."
+    : `${n} posts were not confirmed by their platform. They may or may not be live. Open each one and tell Spectravo what you found.`;
 }
 
 /** "3 more posts are scheduled after this week." null for 0. */

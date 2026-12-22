@@ -10,7 +10,7 @@ import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isValidTimeZone } from "@/lib/schedule-time";
 import { loadWeek, WEEK_ROW_LIMIT } from "@/lib/week-load";
-import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, countPosts, laterLine, needsYouLine, visibleSections, weekHref, weekRange } from "@/lib/week-view";
+import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, countPosts, laterLine, needsYouLine, unsureLine, visibleSections, weekHref, weekRange } from "@/lib/week-view";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +34,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const total = WEEK_SECTIONS.reduce((n, s) => n + sections[s].length, 0);
   const needs = needsYouLine(countPosts(sections.failed), countPosts(sections.missed), countPosts(sections.paused), countPosts(sections.late));
   const later = laterLine(data.later);
+  const unsure = unsureLine(countPosts(sections.coming.filter((r) => r.needsCheck)));
 
   return (
     <SvShell active="week" user={whoIs(user.email, (u.rows[0]?.display_name as string | null) ?? null)}>
@@ -74,6 +75,14 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
                 <a href="#week-late">See late</a>
               </>
             ) : null}
+          </span>
+        </p>
+      ) : null}
+
+      {unsure ? (
+        <p className="alert bad" role="status" data-testid="needs-check" style={{ marginTop: 18, marginBottom: 0 }}>
+          <span>
+            <strong>{unsure}</strong> <a href="#week-coming">See them</a>
           </span>
         </p>
       ) : null}

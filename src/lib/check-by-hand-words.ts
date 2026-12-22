@@ -2,7 +2,6 @@
 // as a parameter, so X (B1) reuses the screen with its own name and its own minutes without a single word of this file changing.
 // Plain words for a person who is not technical: no "API", "token", "status code", "CAS". Nothing here says "confirmed by LinkedIn": what a person
 // tells Spectravo is "confirmed by you".
-import { lookByHandWords } from "@/lib/platform-name";
 
 export type CheckWords = {
   heading: string;
@@ -32,8 +31,8 @@ export function checkByHandWords(name: string, input: { afterMinutes: number; mi
     heading: `${name} did not confirm this post`,
     lines: [
       `${name} did not give Spectravo a clear answer, so this post may or may not be live.`,
-      `${why}${lookByHandWords(name)}`,
-      "Then tell Spectravo what you found.",
+      `${why}Please open ${name}, go to your profile and look at Posts.`,
+      "Then tell Spectravo what you found. Spectravo will not send it again by itself.",
     ],
     linkLabel: "Link to the post (optional)",
     linkHint: `Paste the address of the post from ${name}. Spectravo keeps it only if it really is a link to a post on ${name}; otherwise the post is still marked live, without the link.`,

@@ -47,8 +47,8 @@ describe("the screen", () => {
     expect(m).toContain('data-gate="open"');
     expect(m).toContain("LinkedIn did not confirm this post");
     expect(m).toContain("may or may not be live");
-    expect(m).toContain("Spectravo cannot look up your LinkedIn posts");
-    expect(m).toContain("open LinkedIn, go to your profile and look at Posts");
+    expect(m).toContain("LinkedIn does not let Spectravo read your posts.");
+    expect(m).toContain("Please open LinkedIn, go to your profile and look at Posts.");
     expect(m).toContain("Link to the post (optional)");
     expect(m).toMatch(/<input[^>]*name="link"[^>]*maxLength="2048"|<input[^>]*maxLength="2048"[^>]*name="link"/);
     expect(m).toContain(">It is live<");
