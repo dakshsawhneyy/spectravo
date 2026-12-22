@@ -1,6 +1,7 @@
 // What the wizard says around the steps, and the two small checks it runs. Pure: no React, no database, no network, so the browser can run
 // "Check what I pasted" on the text the person typed without anything leaving the page.
 import type { WizardDef, WizardStep } from "./types";
+import { endDateText } from "@/lib/connections-countdown";
 
 /** "Connect X: 11 steps, about 15 minutes. You only do this once." The minutes are an ESTIMATE until a timed walk replaces them (design 8a). */
 export function wizardHeader(def: WizardDef, name: string): string {
@@ -23,15 +24,23 @@ export type PasteLine = { field: "clientId" | "clientSecret" | "both"; ok: boole
 export type PasteResult = { ok: boolean; lines: PasteLine[] };
 
 /** The button's own label says what it does; this sentence sits next to it. */
-export const CHECK_PASTED_NOTE = "This only looks at what you typed. It does not ask X: X cannot check keys until you log in.";
+export const checkPastedNote = (name: string) =>
+  name === "X"
+    ? "This only looks at what you typed. It does not ask X: X cannot check keys until you log in."
+    : `This only looks at what you typed. It does not ask ${name}: your keys are only tried when you press Connect.`;
+/** The X sentence, kept under its old name. */
+export const CHECK_PASTED_NOTE = checkPastedNote("X");
 
 /** "an X key", "a LinkedIn key": X is said "ex". */
 export const an = (name: string) => (/^[aeiou]/i.test(name) || name === "X" ? "An" : "A");
 
-const SHORT = 10; // "very short" (design 8c). A real key is far longer; the exact shape of X's keys is UNKNOWN, so nothing else about the shape is checked.
+/** Where on the platform's site the key is copied from (named in the "empty" line). */
+const keysPage = (name: string) => (name === "LinkedIn" ? "the Auth tab of your LinkedIn app" : `${name}'s Keys and tokens page`);
+
+const SHORT = 10; // "very short" (design 8c). A real key is far longer; the exact shape of X's and LinkedIn's keys is UNKNOWN, so nothing else about the shape is checked.
 
 function one(name: string, label: string, raw: unknown, field: PasteLine["field"]): PasteLine {
-  if (typeof raw !== "string" || raw.trim() === "") return { field, ok: false, text: `${label} is empty. Paste it from X's Keys and tokens page.` };
+  if (typeof raw !== "string" || raw.trim() === "") return { field, ok: false, text: `${label} is empty. Paste it from ${keysPage(name)}.` };
   const v = raw.trim();
   if (v.length > 512) return { field, ok: false, text: `${label} is far too long to be a key. Did you paste a whole page?` };
   if (/\s/.test(v)) return { field, ok: false, text: `${label} has a space or a line break in it. Copy only the key.` };
@@ -91,6 +100,49 @@ export function xChecklist(i: XCheckInput): CheckItem[] {
 }
 
 export const CHECKLIST_LAST_LINE = "None of this proves a post will work. The first real post is the final test: schedule one for 5 minutes from now and watch for the live ping.";
+
+// ---- LinkedIn's checklist (design 8c, LinkedIn line) -------------------------------------------------------------------------------------
+
+/** What the LinkedIn connect saved (src/lib/oauth/callback.ts): the words LinkedIn said it granted (or null), the member's name, the end date. */
+export type LinkedInCheckInput = {
+  connected: boolean;
+  /** connections.status; anything but "active" = the saved login stopped working. Left out = active. */
+  status?: string | null;
+  scopes: string | null;
+  accountLabel: string | null;
+  hardExpiresAt: Date | null;
+  timeZone: string;
+};
+
+/**
+ * One line per thing that was (or was not) proven. Every line is a fact Spectravo HOLDS (a saved answer), never a guess:
+ *  - permission to post: only from the scope words LinkedIn gave. If the answer had no scope words (a0-facts: response bodies were not
+ *    recorded, so the field is UNKNOWN) the line is "unknown", never a pass;
+ *  - the end date is shown as LinkedIn's answer said it, without a promise that it is 60 days (a0-facts: "~60 days ... from docs, not by this run").
+ */
+export function linkedinChecklist(i: LinkedInCheckInput): CheckItem[] {
+  if (!i.connected) return [{ key: "connected", state: "unknown", text: "Not connected yet, so nothing has been checked.", fixStep: 7 }];
+  if (i.status !== undefined && i.status !== null && i.status !== "active") {
+    return [{ key: "token", state: "bad", text: "The saved login stopped working, so nothing about it can be trusted. Press Reconnect LinkedIn.", fixStep: 7 }];
+  }
+  const out: CheckItem[] = [{ key: "token", state: "ok", text: "LinkedIn gave Spectravo a login.", fixStep: null }];
+  if (i.scopes === null) out.push({ key: "write", state: "unknown", text: "LinkedIn did not say which permissions it gave, so permission to post is not proven. The first real post is the test.", fixStep: 4 });
+  else if (has(i.scopes.replace(/,/g, " "), "w_member_social")) out.push({ key: "write", state: "ok", text: "Permission to post: LinkedIn says the login may post as you.", fixStep: null });
+  else out.push({ key: "write", state: "bad", text: "LinkedIn connected, but without permission to post. Add the Share on LinkedIn product, then connect again.", fixStep: 4 });
+  out.push(
+    !i.accountLabel
+      ? { key: "account", state: "unknown", text: "Your name was not read from LinkedIn.", fixStep: null }
+      : i.accountLabel === "LinkedIn member"
+        ? { key: "account", state: "unknown", text: "LinkedIn did not give your name, so the account is shown as \"LinkedIn member\". Posting is not affected by this.", fixStep: null }
+        : { key: "account", state: "ok", text: `Account read: ${i.accountLabel}.`, fixStep: null },
+  );
+  out.push(
+    i.hardExpiresAt
+      ? { key: "expiry", state: "ok", text: `LinkedIn said this login ends on ${endDateText(i.hardExpiresAt, i.timeZone)}. Spectravo shows a countdown on the Settings page and warns you 7 days before. Reconnecting is one button.`, fixStep: null }
+      : { key: "expiry", state: "unknown", text: "LinkedIn did not say when this login ends, so Spectravo cannot count down to it.", fixStep: null },
+  );
+  return out;
+}
 
 /** Shown on /connect/x while this version of Spectravo cannot connect to X yet (no provider): the steps include buying credits, which would be money spent for nothing (S-151 F10). */
 export const notReadyNote = (name: string) =>
