@@ -387,3 +387,47 @@ describe("small promises", () => {
     expect(run([{ type: "source", text: "" }, { type: "split" }], s).splitFor).toBeNull();
   });
 });
+
+// ---------- S-193 L1: "Split at cursor" refuses the same places Bluesky's own link/tag finder and an email address protect ----------
+// The spans below were found by the Skeptic's probe (Bluesky's own RichText detector, X's library, emails) in the texts that follow.
+// Every position strictly inside one of them must be refused; the positions on its two edges must be allowed (nothing is over-refused).
+describe("Split at cursor never cuts inside what the other platform or an email would keep whole", () => {
+  const QUOTE_LINK = 'https://example.com/a"b';
+  const CASES: { text: string; spans: string[] }[] = [
+    { text: "mail me@example.com or @bob-smith. done", spans: ["me@example.com"] },
+    { text: "\u0645\u0631\u062D\u0628\u0627 https://example.com/\u0645\u0631\u062D\u0628\u0627 \u05E9\u05DC\u05D5\u05DD done", spans: ["https://example.com/\u0645\u0631\u062D\u0628\u0627"] },
+    { text: "Links: https://example.com/\u8DEF\u5F84/\u6587\u4EF6 and " + QUOTE_LINK + " and https://example.com/<x> ok", spans: ["https://example.com/\u8DEF\u5F84/\u6587\u4EF6", QUOTE_LINK, "https://example.com/<x>"] },
+    { text: "See http://localhost:3000/x and #tag-with-dash done", spans: ["http://localhost:3000/x", "#tag-with-dash"] },
+  ];
+  for (const { text, spans } of CASES) {
+    for (const span of spans) {
+      it(`${JSON.stringify(span)}: refused at every position inside it, allowed just before and just after`, () => {
+        const a = text.indexOf(span);
+        expect(a).toBeGreaterThan(0);
+        const b = a + span.length;
+        for (let at = a + 1; at < b; at++) {
+          if (/[\uDC00-\uDFFF]/.test(text[at])) continue; // between the halves of one character: refused for that reason
+          expect(cutRefusal(text, at), `cut at ${at} (${JSON.stringify(text.slice(Math.max(0, at - 6), at) + "|" + text.slice(at, at + 6))})`).not.toBeNull();
+        }
+        expect(cutRefusal(text, a), "just before").toBeNull();
+        expect(cutRefusal(text, b), "just after").toBeNull();
+      });
+    }
+  }
+  it("says what it is: an email address is named as one, a link as a link", () => {
+    expect(cutRefusal("mail me@example.com or", 8)).toMatch(/inside an email address/);
+    expect(cutRefusal("see http://localhost:3000/x now", 12)).toMatch(/inside a link/);
+    expect(cutRefusal("a #tag-with-dash b", 8)).toMatch(/inside a #tag/);
+  });
+  it("a plain word, an @ that is not an address, and a cut between two words are still allowed", () => {
+    expect(cutRefusal("write once, then check how each platform cuts it", 11)).toBeNull();
+    expect(cutRefusal("meet me @ noon at the usual place", 12)).toBeNull();
+    expect(cutRefusal("price is 5@3 for you ok", 10)).toBeNull();
+  });
+  it("a very long unbroken run does not freeze the page (no search over the whole card for every gap)", () => {
+    const text = `start ${"a".repeat(20_000)} end`;
+    const t0 = Date.now();
+    for (let at = 3000; at < 3040; at++) cutRefusal(text, at);
+    expect(Date.now() - t0).toBeLessThan(1500);
+  });
+});

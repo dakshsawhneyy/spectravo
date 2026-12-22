@@ -8,6 +8,7 @@
 // A "card" keeps the spacing that sat between it and the next one (`gap`), so merging two cards, or cutting one in two, never changes the words
 // or the line breaks: the cards joined back give the text as it was.
 import { PLATFORM_RULES, prepareText, type PlatformId, type Problem } from "@/platforms/rules";
+import { findSpans } from "@/platforms/rules/bluesky-facets";
 import { graphemes } from "@/platforms/rules/common";
 import { counterState, type CounterLevel } from "@/platforms/rules/counter";
 import { FIT_MAX_CHARS, FIT_MAX_WORK, splitThread, tidy, workWeight } from "@/platforms/rules/fit";
@@ -181,7 +182,52 @@ export function copyAllText(state: Pick<ThreadState, "cards" | "numbered">): str
 const MENTION = /(^|[^\p{L}\p{N}_@])(@[\p{L}\p{N}_][\p{L}\p{N}_.-]*)/gu;
 const inside = (at: number, a: number, b: number) => a < at && at < b;
 
-/** Why a post cannot be cut at `at` (a position in its text), or null if it can. A cut is never made inside a link, a name, a #tag or one character. */
+/**
+ * Email addresses (letters, digits and . _ % + - before the @, a dotted domain after it), as the app's splitter protects them. Walks out from
+ * each "@" so the cost grows with the length of the text, not its square. (The app keeps its own copy private in fit.ts; if it is ever exported,
+ * use that one: see the S-198 report.)
+ */
+function emailSpans(text: string): [number, number][] {
+  const local = (c: string) => /^[A-Za-z0-9._%+-]$/.test(c);
+  const label = (c: string) => /^[A-Za-z0-9-]$/.test(c);
+  const out: [number, number][] = [];
+  for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
+    let start = at;
+    while (start > 0 && local(text[start - 1])) start--;
+    if (start === at) continue;
+    let end = at + 1;
+    let labels = 0;
+    for (;;) {
+      let e = end;
+      while (e < text.length && label(text[e])) e++;
+      if (e === end) break;
+      labels++;
+      end = e;
+      if (text[end] === "." && end + 1 < text.length && label(text[end + 1])) end++;
+      else break;
+    }
+    if (labels >= 2) out.push([start, end]);
+  }
+  return out;
+}
+
+/** The stretch with no space in it that holds the gap at `at` (a link, name, tag or address never has a space inside), or null when the gap touches a space. */
+function wordAround(text: string, at: number): { start: number; word: string } | null {
+  const space = (c: string) => /\s/u.test(c);
+  if (space(text[at - 1]) || space(text[at])) return null;
+  let a = at;
+  while (a > 0 && !space(text[a - 1])) a--;
+  let b = at;
+  while (b < text.length && !space(text[b])) b++;
+  return { start: a, word: text.slice(a, b) };
+}
+
+/**
+ * Why a post cannot be cut at `at` (a position in its text), or null if it can. A cut is never made inside a link, a name, a #tag, an email
+ * address or one character. Links, names and tags are looked for the way X's library finds them AND the way Bluesky finds them (the app's
+ * bluesky-facets), whichever platform is picked: the two disagree (non-ASCII paths, quotes, localhost, #tag-with-dash), and a cut that is fine
+ * for one would break a link on the other. S-193 L1.
+ */
 export function cutRefusal(text: string, at: number): string | null {
   if (!Number.isInteger(at) || at <= 0 || at >= text.length || text.slice(0, at).trim() === "" || text.slice(at).trim() === "") {
     return "Put the cursor where the new post should start, with words on both sides.";
@@ -199,6 +245,14 @@ export function cutRefusal(text: string, at: number): string | null {
   for (const m of text.matchAll(MENTION)) {
     const start = (m.index ?? 0) + m[1].length;
     if (inside(at, start, start + m[2].length)) return "That is inside a name (@...). Put the cursor before or after it.";
+  }
+  const w = wordAround(text, at);
+  if (w) {
+    for (const s of findSpans(w.word)) {
+      if (!inside(at, w.start + s.start, w.start + s.end)) continue;
+      return s.kind === "link" ? "That is inside a link. Put the cursor before or after it." : s.kind === "tag" ? "That is inside a #tag. Put the cursor before or after it." : "That is inside a name (@...). Put the cursor before or after it.";
+    }
+    for (const [a, b] of emailSpans(w.word)) if (inside(at, w.start + a, w.start + b)) return "That is inside an email address. Put the cursor before or after it.";
   }
   return null;
 }
