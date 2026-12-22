@@ -42,13 +42,44 @@ describe("the LinkedIn steps (design 8b, 8f)", () => {
     expect(LINKEDIN_STEPS.filter((s) => s.connect).map((s) => s.n)).toEqual([7]);
     expect(LINKEDIN_STEPS.filter((s) => s.checklist).map((s) => s.n)).toEqual([8]);
   });
-  it("the scopes the steps tell the person to look for are EXACTLY the ones the provider asks for, in the same words, and nothing like email or Page posting", () => {
+  it("the scopes Spectravo ASKS for are exactly the provider's three, and the steps never tell the person to ask LinkedIn for anything else", () => {
     const asked = linkedinProvider.oauth!.scopes;
     expect(asked).toEqual(["openid", "profile", "w_member_social"]);
-    const step5 = JSON.stringify(LINKEDIN_STEPS[4]);
-    expect(step5).toContain(asked.join(", "));
     expect(allText).not.toMatch(/w_organization_social|r_liteprofile|r_emailaddress|w_member_social_feed/);
-    expect(allText).not.toMatch(/\bemail\b/i);
+    // the word "email" appears only in step 5's sentence about the list, and there it is said NOT to be asked for
+    const withEmail = LINKEDIN_STEPS.filter((s) => /\bemail\b/i.test(JSON.stringify(s))).map((s) => s.n);
+    expect(withEmail).toEqual([5]);
+  });
+  it("F1 (S-169): step 5 says the list must INCLUDE openid, profile and w_member_social; email may also be there and is fine; it never says 'exactly three' and never tells anyone to remove the sign-in product", () => {
+    const step5 = LINKEDIN_STEPS[4];
+    const sentence = step5.clicks.find((c) => /list of OAuth 2\.0 scopes/.test(c));
+    expect(sentence, "the scope-list sentence of step 5").toBeDefined();
+    // must include the three Spectravo asks for, in the provider's words
+    expect(sentence).toContain(`must include ${linkedinProvider.oauth!.scopes.slice(0, 2).join(", ")} and ${linkedinProvider.oauth!.scopes[2]}`);
+    // email: said to be allowed, to come with the sign-in product, and not asked for by Spectravo
+    expect(sentence).toMatch(/may also (show|list) email/);
+    expect(sentence).toMatch(/sign-in product/);
+    expect(sentence).toMatch(/Spectravo never asks for it/);
+    // it is what LinkedIn's documentation says (the Auth tab was never recorded in a0-facts), so it is labelled as that
+    expect(sentence).toMatch(/LinkedIn's documentation says/);
+    // the products NOT to add stay named
+    expect(sentence).toMatch(/Do not add Advertising API, Community Management or any Marketing product/);
+    // the old, wrong claims are gone from the whole step, clicks and ifYouSee alike
+    const text5 = JSON.stringify([step5.goal, ...step5.clicks, ...step5.ifYouSee]);
+    expect(text5).not.toMatch(/exactly three|exactly 3|only three|Add nothing else|nothing else/i);
+    expect(text5).not.toMatch(/remove the product that added/i);
+    expect(text5).not.toMatch(/did not ask for/i);
+    // and the only thing step 5 may tell someone to remove is a product step 4 says not to request
+    for (const line of step5.ifYouSee) {
+      if (/remove/i.test(line)) expect(line).toMatch(/Advertising API|Community Management|Marketing/);
+    }
+    // no other step talks about the list
+    for (const s of LINKEDIN_STEPS) if (s.n !== 5) expect(JSON.stringify(s)).not.toMatch(/list of OAuth 2\.0 scopes/);
+  });
+  it("F1: a missing scope on the list sends the person back to step 4 (openid or profile: the sign-in product; w_member_social: Share on LinkedIn)", () => {
+    const lines = LINKEDIN_STEPS[4].ifYouSee.join("\n");
+    expect(lines).toMatch(/openid or profile[^\n]*Sign In with LinkedIn using OpenID Connect/);
+    expect(lines).toMatch(/w_member_social[^\n]*Share on LinkedIn/);
   });
   it("both products are named (4), the Advertising API is told NOT to be requested (4), the redirect must be identical even with a trailing slash (5)", () => {
     const text = (n: number) => JSON.stringify(LINKEDIN_STEPS[n - 1]);

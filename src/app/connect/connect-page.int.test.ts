@@ -113,12 +113,13 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
       expect(html).toContain(">Copy<");
       expect(html).toContain("Check what I pasted");
     });
-    it("the Company Page is the first thing, and the three scopes are exactly openid, profile, w_member_social", async () => {
+    it("the Company Page is the first thing, and step 5 on the page says the scope list must include openid, profile and w_member_social (and never 'exactly three')", async () => {
       await person();
       const html = await render();
       expect(html.indexOf("Make a LinkedIn Company Page")).toBeGreaterThan(-1);
       expect(html.indexOf("Make a LinkedIn Company Page")).toBeLessThan(html.indexOf("Create the app"));
-      expect(html).toContain("openid, profile, w_member_social");
+      expect(html).toContain("must include openid, profile and w_member_social");
+      expect(html).not.toMatch(/exactly three|remove the product that added/i);
       const { linkedinProvider } = await import("@/providers/linkedin");
       expect(linkedinProvider.oauth!.scopes).toEqual(["openid", "profile", "w_member_social"]);
     });

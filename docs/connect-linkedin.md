@@ -32,7 +32,10 @@ address, paste the Client ID and Client Secret, press Connect, read the checklis
 (title, goal, clicks, "if you see" lines, a screenshot slot). Every button name is **from LinkedIn's documentation and reports, not yet walked**:
 each step says so on screen until a person has clicked through it and the step's `lastWalked` date is filled in.
 
-- The permissions asked are exactly `openid profile w_member_social`. Nothing else (no email, no posting as a Page).
+- Spectravo **asks LinkedIn for** exactly `openid profile w_member_social`. Nothing else (no email, no posting as a Page). That is a different thing
+  from the scope list on LinkedIn's Auth tab: step 5 only says that list **must include** those three. It may also show `email` (LinkedIn's
+  documentation says it comes with the sign-in product); that is fine, because Spectravo never asks for it. Never remove the sign-in product to
+  get rid of it: without it LinkedIn refuses the connect. What the Auth tab really lists has **not** been recorded in a live check (UNKNOWN).
 - **Check what I pasted** only looks at what you typed (empty, spaces, quotes, very short, the same text in both boxes). It never contacts LinkedIn
   and never repeats your secret. Your keys are only tried when you press Connect.
 - Screenshot slots (`public/wizard/li-01-company-page.png` ... `li-06-client-id-secret.png`) show a grey box with a description until a file exists.

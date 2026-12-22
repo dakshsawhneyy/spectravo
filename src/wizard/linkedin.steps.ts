@@ -8,7 +8,12 @@
 //    address LinkedIn accepted (F19: "not recorded by the script"), so step 5 says plainly that this is not confirmed, and tells the person
 //    what to do if LinkedIn refuses the address. The 60-day login is "about 60 days" and "from LinkedIn's documentation".
 //  * "Reported" things stay "people report" (a Company Page is needed; products cannot be added before the app is verified).
-//  * The scopes are exactly `openid profile w_member_social` (design 4b). No email, no Page posting, no Advertising API.
+//  * Spectravo ASKS for exactly `openid profile w_member_social` (design 4b; a test compares them with the provider). No email, no Page posting,
+//    no Advertising API. That is about what Spectravo asks for, NOT about what LinkedIn's Auth tab lists (S-169 F1): a0-facts records nothing about
+//    that list, so step 5 only says what the list MUST INCLUDE. Its one sentence about `email` is labelled as what LinkedIn's documentation says:
+//    the "Sign In with LinkedIn using OpenID Connect" page names openid, profile and email for that product
+//    (learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2). Never tell anyone to remove the sign-in
+//    product: without it LinkedIn refuses the whole connect (unauthorized scope).
 //  * Screenshot slots only: the files do not exist and no real screenshot is added here. The two slots that sit near a key or a link
 //    (li-03, li-06) are described as cropped or redrawn so no real key or generated link is ever captured (D7).
 import type { WizardDef, WizardStep } from "./types";
@@ -53,12 +58,14 @@ export const LINKEDIN_STEPS: readonly WizardStep[] = [
   { n: 5, title: "Paste the callback address into LinkedIn", goal: "LinkedIn only sends you back to an address you have registered, written exactly.", ...none, copy: "callback",
     clicks: [
       "Open the Auth tab. Under \"Authorized redirect URLs for your app\" add the address from the box below (use the Copy button; it must be identical, even a trailing slash).",
-      "Look at the list of OAuth 2.0 scopes on the same tab. It should show exactly three: openid, profile, w_member_social. Add nothing else.",
+      "Look at the list of OAuth 2.0 scopes on the same tab. It must include openid, profile and w_member_social. It may also show email: LinkedIn's documentation says email comes with the sign-in product, and Spectravo never asks for it, so it is fine. Do not add Advertising API, Community Management or any Marketing product.",
       "We have not yet confirmed whether LinkedIn accepts a 127.0.0.1 address in this box. If LinkedIn will not save the address, stop here and tell us (see the note at the bottom): do not change the address on your own.",
     ],
     ifYouSee: [
       "LinkedIn's own page about a \"redirect_uri\" that does not match when you connect: the address saved here is not the one in the box below. Spectravo never sees that page.",
-      "a scope on the list that you did not ask for: remove the product that added it (step 4).",
+      "openid or profile missing from the list: the \"Sign In with LinkedIn using OpenID Connect\" product is not added yet. Go back to step 4 and add it.",
+      "w_member_social missing from the list: the \"Share on LinkedIn\" product is not added yet. Go back to step 4 and add it.",
+      "an Advertising API, Community Management or Marketing product on the Products tab that you did not mean to request: remove that one only, never the two products from step 4.",
     ],
     image: "li-05-auth-redirect-field", imageAlt: "The Auth tab: the redirect URL box and the scope list (nothing else in the frame)" },
   { n: 6, title: "Copy the Client ID and Client Secret into Spectravo", goal: "These two keys are how LinkedIn knows the login is yours.", ...none, paste: true,
