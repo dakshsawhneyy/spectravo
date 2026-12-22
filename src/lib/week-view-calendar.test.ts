@@ -1,0 +1,455 @@
+import { describe, expect, it } from "vitest";
+import { describeVariant } from "@/lib/status";
+import { weekRange, toWeekRow, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
+import {
+  DAY_EMPTY_WORDS,
+  DEFAULT_FIRST_HOUR,
+  DEFAULT_LAST_HOUR,
+  MONTH_CHIP_LIMIT,
+  buildMonthGrid,
+  buildWeekGrid,
+  calHref,
+  dayAndTime,
+  emptyWords,
+  firstLine,
+  groupByDay,
+  hasMovingChip,
+  hourSpan,
+  laterAfterMonth,
+  loginMarker,
+  monthRange,
+  parseView,
+  selectedDayOf,
+  startOfDay,
+  switchTargets,
+  toChip,
+  validYmd,
+  weekdayShort,
+  dayLong,
+} from "@/lib/week-view-calendar";
+
+// S-188: the calendar's pure part (no database, no clock, no browser): which days are on screen, where each post lands, the "+N more", the login marker.
+const HOUR = 3_600_000;
+const NOW = new Date("2026-12-17T08:00:00Z"); // Thursday; in Asia/Kolkata it is 13:30
+const KOLKATA: WeekOptions = { timeZone: "Asia/Kolkata", now: NOW, graceMinutes: 15, maxAttempts: 4 };
+
+function input(over: Partial<WeekRowInput> & { variantId: string }): WeekRowInput {
+  return {
+    postId: `post-${over.variantId}`, platform: "bluesky", status: "scheduled", body: "Shipped the calendar", at: new Date("2026-12-18T09:00:00Z"), externalUrl: null,
+    scheduledAt: new Date("2026-12-18T09:00:00Z"), scheduledTimezone: "Asia/Kolkata", retryAt: null, attemptStatus: null, attemptError: null, attemptCount: 0, ...over,
+  };
+}
+const at = (iso: string, over: Partial<WeekRowInput> & { variantId: string }) => input({ ...over, at: new Date(iso), scheduledAt: new Date(iso) });
+
+describe("which view", () => {
+  it("week is the default; month and list are only what they are called; anything else is the week", () => {
+    expect(parseView(undefined)).toBe("week");
+    expect(parseView(null)).toBe("week");
+    expect(parseView("month")).toBe("month");
+    expect(parseView("list")).toBe("list");
+    expect(parseView("week")).toBe("week");
+    expect(parseView("MONTH")).toBe("week");
+    expect(parseView(["month", "list"])).toBe("week");
+    expect(parseView("javascript:alert(1)")).toBe("week");
+  });
+  it("a date is only real if the calendar has it", () => {
+    expect(validYmd("2026-12-31")).toBe("2026-12-31");
+    expect(validYmd(" 2026-12-31 ")).toBe("2026-12-31");
+    for (const bad of ["2026-02-30", "2026-13-01", "26-12-31", "1999-12-31", "2101-01-01", "", null, undefined, 5, ["2026-12-31"]]) expect(validYmd(bad)).toBeNull();
+  });
+});
+
+describe("days in the person's own zone", () => {
+  it("the same instant is on different calendar days in different zones", () => {
+    const t = new Date("2026-12-17T20:00:00Z");
+    expect(dayAndTime(t, "UTC")).toMatchObject({ ymd: "2026-12-17", time: "20:00", hour: 20, minute: 1200 });
+    expect(dayAndTime(t, "Asia/Kolkata")).toMatchObject({ ymd: "2026-12-18", time: "01:30", hour: 1, minute: 90 });
+    expect(dayAndTime(t, "America/Los_Angeles")).toMatchObject({ ymd: "2026-12-17", time: "12:00" });
+    expect(dayAndTime(t, "Pacific/Auckland")).toMatchObject({ ymd: "2026-12-18", time: "09:00" }); // summer time, +13
+  });
+  it("midnight belongs to the NEW day, one minute before it to the old one", () => {
+    expect(dayAndTime(new Date("2026-12-17T18:30:00Z"), "Asia/Kolkata")).toMatchObject({ ymd: "2026-12-18", time: "00:00" });
+    expect(dayAndTime(new Date("2026-12-17T18:29:00Z"), "Asia/Kolkata")).toMatchObject({ ymd: "2026-12-17", time: "23:59" });
+  });
+  it("a bad zone name does not break it (it reads as UTC, like every other screen)", () => {
+    expect(dayAndTime(new Date("2026-12-17T20:00:00Z"), "Nowhere/Land")).toMatchObject({ ymd: "2026-12-17", time: "20:00" });
+  });
+  it("names of days", () => {
+    expect(weekdayShort("2026-12-21")).toBe("Mon");
+    expect(dayLong("2026-12-25")).toBe("Friday 25 December");
+  });
+});
+
+describe("the week starts on Monday, in the person's zone", () => {
+  it("Sunday evening UTC is already Monday in Kolkata: that is the NEW week; in New York it is still the old one", () => {
+    const sundayNight = new Date("2026-12-20T20:00:00Z");
+    expect(weekRange({ now: sundayNight, timeZone: "UTC" }).monday).toBe("2026-12-14");
+    expect(weekRange({ now: sundayNight, timeZone: "Asia/Kolkata" }).monday).toBe("2026-12-21");
+    expect(weekRange({ now: sundayNight, timeZone: "America/New_York" }).monday).toBe("2026-12-14");
+  });
+  it("seven columns, Monday first, Sunday last, and the first column is the Monday asked for", () => {
+    const range = weekRange({ now: NOW, timeZone: "Asia/Kolkata", param: "2026-12-23" }); // any day inside the week
+    const grid = buildWeekGrid({ rows: [], range, now: NOW, opts: KOLKATA });
+    expect(grid.columns.map((c) => c.ymd)).toEqual(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27"]);
+    expect(grid.columns.map((c) => c.weekday)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    expect(grid.columns.filter((c) => c.isToday)).toEqual([]); // this is next week
+    expect(grid.now).toBeNull();
+  });
+  it("today is marked in the column of the person's today, not UTC's", () => {
+    const now = new Date("2026-12-17T20:00:00Z"); // 18 Dec 01:30 in Kolkata, 17 Dec in UTC
+    const k = buildWeekGrid({ rows: [], range: weekRange({ now, timeZone: "Asia/Kolkata" }), now, opts: { ...KOLKATA, now } });
+    expect(k.columns.find((c) => c.isToday)?.ymd).toBe("2026-12-18");
+    expect(k.now).toMatchObject({ day: "2026-12-18", hour: 1, time: "01:30", fraction: 0.5 });
+    const u = buildWeekGrid({ rows: [], range: weekRange({ now, timeZone: "UTC" }), now, opts: { ...KOLKATA, now, timeZone: "UTC" } });
+    expect(u.columns.find((c) => c.isToday)?.ymd).toBe("2026-12-17");
+  });
+});
+
+describe("weeks and months over a clock change (DST)", () => {
+  it("the week of the spring change in New York is 167 hours, the week of the autumn change 169, an ordinary week 168; each still has seven days", () => {
+    const len = (param: string, timeZone = "America/New_York") => {
+      const r = weekRange({ now: NOW, timeZone, param });
+      return (r.end.getTime() - r.start.getTime()) / HOUR;
+    };
+    expect(len("2026-03-02")).toBe(167); // 8 Mar 2026: 02:00 -> 03:00
+    expect(len("2026-10-26")).toBe(169); // 1 Nov 2026: 02:00 -> 01:00
+    expect(len("2026-12-14")).toBe(168);
+    expect(len("2026-10-19", "Europe/London")).toBe(169); // London goes back on 25 Oct
+    expect(len("2026-10-12", "Europe/London")).toBe(168);
+    expect(len("2026-10-19", "Asia/Kolkata")).toBe(168);
+    const g = buildWeekGrid({ rows: [], range: weekRange({ now: NOW, timeZone: "America/New_York", param: "2026-03-02" }), now: NOW, opts: { ...KOLKATA, timeZone: "America/New_York" } });
+    expect(g.columns.map((c) => c.ymd)).toEqual(["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07", "2026-03-08"]);
+  });
+  it("the first instant of a day is local midnight on both sides of the change", () => {
+    expect(startOfDay("2026-03-08", "America/New_York").toISOString()).toBe("2026-03-08T05:00:00.000Z"); // EST
+    expect(startOfDay("2026-03-09", "America/New_York").toISOString()).toBe("2026-03-09T04:00:00.000Z"); // EDT
+  });
+  it("on the day the clocks jump, a post lands on the right day at the right wall-clock time (the missing 02:30 is 03:30)", () => {
+    const rows = [
+      at("2026-03-08T06:59:00Z", { variantId: "before" }), // 01:59 EST
+      at("2026-03-08T07:00:00Z", { variantId: "after" }), // 03:00 EDT: the hour 02:xx does not exist
+      at("2026-03-08T07:30:00Z", { variantId: "later" }), // 03:30 EDT
+    ];
+    const now = new Date("2026-03-04T15:00:00Z");
+    const opts = { ...KOLKATA, now, timeZone: "America/New_York" };
+    const g = buildWeekGrid({ rows, range: weekRange({ now, timeZone: "America/New_York" }), now, opts });
+    const sunday = g.columns[6];
+    expect(sunday.ymd).toBe("2026-03-08");
+    expect(sunday.chips.map((c) => [c.key, c.time, c.hour])).toEqual([["before", "01:59", 1], ["after", "03:00", 3], ["later", "03:30", 3]]);
+    expect([...sunday.byHour.keys()]).toEqual([1, 3]);
+  });
+  it("on the day the clocks go back, the two 01:30s are both on that day, in time order, and both in the 01:00 row", () => {
+    const rows = [
+      at("2026-11-01T06:30:00Z", { variantId: "second" }), // 01:30 EST (the second time it is 01:30)
+      at("2026-11-01T05:30:00Z", { variantId: "first" }), // 01:30 EDT
+    ];
+    const now = new Date("2026-10-28T15:00:00Z");
+    const g = buildWeekGrid({ rows, range: weekRange({ now, timeZone: "America/New_York" }), now, opts: { ...KOLKATA, now, timeZone: "America/New_York" } });
+    const sunday = g.columns[6];
+    expect(sunday.ymd).toBe("2026-11-01");
+    expect(sunday.chips.map((c) => [c.key, c.time])).toEqual([["first", "01:30"], ["second", "01:30"]]);
+    expect(sunday.byHour.get(1)?.map((c) => c.key)).toEqual(["first", "second"]);
+  });
+  it("a month over a clock change: first and last instants are local midnights, and the days are whole calendar days", () => {
+    const m = monthRange({ now: NOW, timeZone: "America/New_York", param: "2026-03" });
+    expect(m.days[0]).toBe("2026-02-23"); // Monday before 1 March
+    expect(m.days[m.days.length - 1]).toBe("2026-04-05");
+    expect(m.start.toISOString()).toBe("2026-02-23T05:00:00.000Z");
+    expect(m.end.toISOString()).toBe("2026-04-06T04:00:00.000Z"); // EDT by then
+    expect(m.days).toHaveLength(42);
+  });
+});
+
+describe("the month: whole weeks, Monday first", () => {
+  it("December 2026 starts on a Tuesday, so the grid starts on Monday 30 November and has five weeks", () => {
+    const m = monthRange({ now: NOW, timeZone: "UTC" });
+    expect(m).toMatchObject({ month: "2026-12", label: "December 2026", isThisMonth: true, isCurrent: true, tense: "current", prev: "2026-11", next: "2027-01", today: "2026-12-17" });
+    expect(m.days).toHaveLength(35);
+    expect(m.days[0]).toBe("2026-11-30");
+    expect(m.days[34]).toBe("2027-01-03");
+    expect(m.weeks).toHaveLength(5);
+    expect(m.weeks.every((w) => w.length === 7)).toBe(true);
+    expect(weekdayShort(m.weeks[0][0])).toBe("Mon");
+  });
+  it("a month that fits four weeks exactly (February 2027, a Monday start) and one that needs six (August 2026)", () => {
+    expect(monthRange({ now: NOW, timeZone: "UTC", param: "2027-02" }).days).toHaveLength(28);
+    const aug = monthRange({ now: NOW, timeZone: "UTC", param: "2026-08" });
+    expect(aug.days).toHaveLength(42);
+    expect(aug.days[0]).toBe("2026-07-27");
+    expect(aug.days[41]).toBe("2026-09-06");
+  });
+  it("leap February, year ends, and the neighbours", () => {
+    expect(monthRange({ now: NOW, timeZone: "UTC", param: "2028-02" }).days).toContain("2028-02-29");
+    const jan = monthRange({ now: NOW, timeZone: "UTC", param: "2027-01" });
+    expect(jan.prev).toBe("2026-12");
+    expect(jan.next).toBe("2027-02");
+    expect(monthRange({ now: NOW, timeZone: "UTC", param: "2026-12-18" }).month).toBe("2026-12"); // any date in the month works
+  });
+  it("a missing or wrong month means the month of TODAY in the person's zone", () => {
+    const lateDec = new Date("2026-12-31T20:00:00Z"); // already 1 Jan 2027 in Kolkata
+    expect(monthRange({ now: lateDec, timeZone: "UTC" }).month).toBe("2026-12");
+    expect(monthRange({ now: lateDec, timeZone: "Asia/Kolkata" }).month).toBe("2027-01");
+    for (const bad of ["", "nonsense", "2026-13", "1999-01", "2026-02-30", null, undefined]) expect(monthRange({ now: NOW, timeZone: "UTC", param: bad }).month).toBe("2026-12");
+  });
+  it("tense, and 'is today on screen' (the leading days of the next month count)", () => {
+    expect(monthRange({ now: NOW, timeZone: "UTC", param: "2026-11" }).tense).toBe("past");
+    expect(monthRange({ now: NOW, timeZone: "UTC", param: "2027-01" }).tense).toBe("future");
+    // 30 Nov 2026 is on the December grid, but December is not November
+    const nov30 = new Date("2026-11-30T12:00:00Z");
+    const dec = monthRange({ now: nov30, timeZone: "UTC", param: "2026-12" });
+    expect(dec.isCurrent).toBe(true);
+    expect(dec.isThisMonth).toBe(false);
+  });
+});
+
+describe("a chip says what the one shared function says", () => {
+  const cases: Array<[string, Partial<WeekRowInput>]> = [
+    ["scheduled", { status: "scheduled" }],
+    ["queued/late", { status: "scheduled", at: new Date("2026-12-17T07:00:00Z"), scheduledAt: new Date("2026-12-17T07:00:00Z") }],
+    ["queued", { status: "scheduled", at: new Date("2026-12-17T07:50:00Z"), scheduledAt: new Date("2026-12-17T07:50:00Z") }],
+    ["retrying", { status: "scheduled", retryAt: new Date("2026-12-18T10:00:00Z"), attemptStatus: "failed", attemptError: "Bluesky was busy.", attemptCount: 1 }],
+    ["publishing", { status: "publishing", attemptStatus: "started" }],
+    ["unknown", { status: "publishing", attemptStatus: "unknown" }],
+    ["unknown, nobody can look", { status: "publishing", platform: "linkedin", attemptStatus: "unknown", attemptError: "We could not read LinkedIn's answer." }],
+    ["live", { status: "published", externalUrl: "https://bsky.app/profile/t/post/1" }],
+    ["live, confirmed by you", { status: "published", confirmedByYou: true }],
+    ["failed", { status: "failed", attemptStatus: "failed", attemptError: "Nothing was posted.", attemptCount: 1 }],
+    ["missed", { status: "missed" }],
+    ["paused", { status: "paused" }],
+    ["paused, would be missed", { status: "paused", at: new Date("2026-12-10T09:00:00Z"), scheduledAt: new Date("2026-12-10T09:00:00Z") }],
+  ];
+  for (const [name, over] of cases) {
+    it(`${name}: the state word is the one the list row has, and the one describeVariant gives`, () => {
+      const row = input({ variantId: "v", ...over });
+      const chip = toChip(row, KOLKATA);
+      expect(chip.label).toBe(toWeekRow(row, KOLKATA).label);
+      expect(chip.state).toBe(toWeekRow(row, KOLKATA).state);
+      const direct = describeVariant({
+        status: row.status, externalUrl: row.externalUrl, attempt: row.attemptStatus ? { status: row.attemptStatus, errorMessage: row.attemptError, errorCode: row.attemptCode } : null,
+        scheduledAt: row.scheduledAt, scheduledTimezone: "Asia/Kolkata", retryAt: row.retryAt, attemptCount: row.attemptCount, attemptsAtSchedule: row.attemptsAtSchedule, maxAttempts: 4,
+        graceMinutes: 15, now: NOW, platform: row.platform ?? undefined, missedLoginEnded: false, confirmedByUser: row.confirmedByYou === true, anyLookNotSeen: false,
+      });
+      expect(chip.label).toBe(direct.label);
+      expect(chip.late).toBe(direct.late === true);
+      expect(chip.needsCheck).toBe(direct.humanCheck === true);
+    });
+  }
+  it("it never invents a state: the words are describeVariant's (including the long ones) and nothing else", () => {
+    const labels = new Set(cases.map(([, over]) => toChip(input({ variantId: "v", ...over }), KOLKATA).label));
+    expect([...labels].sort()).toEqual(["Failed", "Live", "Live, confirmed by you", "Missed", "Not sure yet", "Overdue", "Paused", "Paused, would now be missed", "Publishing", "Queued", "Retrying", "Scheduled"]);
+  });
+  it("time, day, link, first line and the sentence for a screen reader", () => {
+    const chip = toChip(input({ variantId: "v", postId: "p1", platform: "linkedin", body: "  Line one is   here\nline two is not shown", at: new Date("2026-12-18T09:00:00Z") }), KOLKATA);
+    expect(chip).toMatchObject({ time: "14:30", hour: 14, minute: 870, day: "2026-12-18", openHref: "/posts/p1", platformName: "LinkedIn", text: "Line one is here" });
+    expect(chip.sentence).toBe("LinkedIn, Friday 18 December, 14:30, Scheduled. Line one is here");
+  });
+  it("the first line: the first line with words, one space between words, cut with an ellipsis, 'No text' for nothing", () => {
+    expect(firstLine("\n\n  hello   world \nsecond")).toBe("hello world");
+    expect(firstLine("")).toBe("No text");
+    expect(firstLine("   \n \n")).toBe("No text");
+    expect(firstLine("x".repeat(200))).toHaveLength(90);
+    expect(firstLine("x".repeat(200)).endsWith("\u2026")).toBe(true);
+    expect(firstLine("x".repeat(90))).toHaveLength(90);
+    expect(firstLine("x".repeat(90)).endsWith("\u2026")).toBe(false);
+  });
+});
+
+describe("grouping posts into days", () => {
+  const chips = [
+    toChip(at("2026-12-18T18:29:00Z", { variantId: "a" }), KOLKATA), // 17 Dec... 23:59 IST, Thursday
+    toChip(at("2026-12-18T18:30:00Z", { variantId: "b" }), KOLKATA), // Friday 00:00 IST
+    toChip(at("2026-12-18T03:00:00Z", { variantId: "c", platform: "x" }), KOLKATA),
+    toChip(at("2026-12-18T03:00:00Z", { variantId: "d", platform: "bluesky" }), KOLKATA),
+  ];
+  it("by the person's day: 23:59 stays on the old day, 00:00 is the new one", () => {
+    const { byDay } = groupByDay(chips, ["2026-12-17", "2026-12-18", "2026-12-19"]);
+    expect(byDay.get("2026-12-18")!.map((c) => c.key)).toEqual(["d", "c", "a"]);
+    expect(byDay.get("2026-12-19")!.map((c) => c.key)).toEqual(["b"]);
+    expect(byDay.get("2026-12-17")).toEqual([]);
+  });
+  it("ties in time are put in the product's platform order, then by id, so the order never changes between loads", () => {
+    const { byDay } = groupByDay(chips, ["2026-12-18"]);
+    expect(byDay.get("2026-12-18")!.slice(0, 2).map((c) => c.platform)).toEqual(["bluesky", "x"]);
+  });
+  it("a post on no day of the screen is returned in `outside`, never dropped and never moved onto a day", () => {
+    const { byDay, outside } = groupByDay(chips, ["2026-12-19"]);
+    expect([...byDay.values()].flat()).toHaveLength(1);
+    expect(outside.map((c) => c.key).sort()).toEqual(["a", "c", "d"]);
+  });
+});
+
+describe("the week grid", () => {
+  const range = weekRange({ now: NOW, timeZone: "Asia/Kolkata" }); // 14 - 20 Dec
+  it("keeps 07:00 to 21:00 on screen, and grows for an earlier or a later post", () => {
+    const g = (iso: string) => buildWeekGrid({ rows: [at(iso, { variantId: "v" })], range, now: NOW, opts: KOLKATA }).hours;
+    expect(g("2026-12-18T09:00:00Z")).toEqual(Array.from({ length: 15 }, (_, i) => 7 + i)); // 14:30
+    expect(DEFAULT_FIRST_HOUR).toBe(7);
+    expect(DEFAULT_LAST_HOUR).toBe(21);
+    expect(g("2026-12-17T23:00:00Z")[0]).toBe(4); // 04:30 Friday
+    expect(g("2026-12-17T23:00:00Z")).toHaveLength(18);
+    expect(g("2026-12-18T18:00:00Z").at(-1)).toBe(23); // 23:30
+    expect(hourSpan([{ hour: 2 }, { hour: 22 }])).toEqual({ first: 2, last: 22 });
+  });
+  it("a post outside the days of the week is not on the grid and does not stretch it", () => {
+    const g = buildWeekGrid({ rows: [at("2026-12-10T02:00:00Z", { variantId: "old" })], range, now: NOW, opts: KOLKATA });
+    expect(g.outside.map((c) => c.key)).toEqual(["old"]);
+    expect(g.columns.flatMap((c) => c.chips)).toEqual([]);
+    expect(g.hours).toHaveLength(15);
+    expect(g.total).toBe(1);
+  });
+  it("the grid stretches to the hour of 'now' so the today line is always drawn (this week only)", () => {
+    const late = new Date("2026-12-17T19:00:00Z"); // 00:30 Friday in Kolkata
+    const g = buildWeekGrid({ rows: [], range: weekRange({ now: late, timeZone: "Asia/Kolkata" }), now: late, opts: { ...KOLKATA, now: late } });
+    expect(g.hours[0]).toBe(0);
+    expect(g.now).toMatchObject({ day: "2026-12-18", hour: 0 });
+    const other = buildWeekGrid({ rows: [], range: weekRange({ now: late, timeZone: "Asia/Kolkata", param: "2026-12-28" }), now: late, opts: { ...KOLKATA, now: late } });
+    expect(other.hours[0]).toBe(7);
+  });
+  it("posts in one hour are stacked in time order inside that hour of that day", () => {
+    const rows = [at("2026-12-18T08:45:00Z", { variantId: "late-in-hour" }), at("2026-12-18T08:35:00Z", { variantId: "early-in-hour" })]; // 14:15 and 14:05
+    const fri = buildWeekGrid({ rows, range, now: NOW, opts: KOLKATA }).columns[4];
+    expect(fri.byHour.get(14)!.map((c) => c.key)).toEqual(["early-in-hour", "late-in-hour"]);
+  });
+  it("shows the month word on the first column and on the first of a month", () => {
+    const g = buildWeekGrid({ rows: [], range: weekRange({ now: NOW, timeZone: "UTC", param: "2026-12-28" }), now: NOW, opts: { ...KOLKATA, timeZone: "UTC" } });
+    expect(g.columns.map((c) => c.monthWord)).toEqual(["Dec", null, null, null, "Jan", null, null]);
+  });
+});
+
+describe("the month grid: three chips and '+N more'", () => {
+  const range = monthRange({ now: NOW, timeZone: "UTC" });
+  const optsUtc = { ...KOLKATA, timeZone: "UTC" };
+  const day = (n: number) => at(`2026-12-${String(n).padStart(2, "0")}T09:00:00Z`, { variantId: `v${n}-${Math.random()}` });
+  const cell = (rows: WeekRowInput[], ymd: string) => buildMonthGrid({ rows, range, opts: optsUtc }).weeks.flat().find((c) => c.ymd === ymd)!;
+  it("0, 1, 3 posts: all shown, no 'more'", () => {
+    expect(MONTH_CHIP_LIMIT).toBe(3);
+    for (const n of [0, 1, 3]) {
+      const c = cell(Array.from({ length: n }, () => day(18)), "2026-12-18");
+      expect([c.chips.length, c.shown.length, c.more]).toEqual([n, n, 0]);
+    }
+  });
+  it("4 posts: three shown and '+1 more'; 9 posts: three shown and '+6 more'; every post is still in `chips`", () => {
+    const four = cell(Array.from({ length: 4 }, () => day(18)), "2026-12-18");
+    expect([four.shown.length, four.more, four.chips.length]).toEqual([3, 1, 4]);
+    const nine = cell(Array.from({ length: 9 }, () => day(18)), "2026-12-18");
+    expect([nine.shown.length, nine.more, nine.chips.length]).toEqual([3, 6, 9]);
+  });
+  it("the three shown are the EARLIEST of the day", () => {
+    const rows = ["10", "08", "12", "09", "07"].map((h) => at(`2026-12-18T${h}:00:00Z`, { variantId: `h${h}` }));
+    expect(cell(rows, "2026-12-18").shown.map((c) => c.time)).toEqual(["07:00", "08:00", "09:00"]);
+  });
+  it("whole weeks: the days of the neighbouring months are cells too, marked as outside the month, and their posts are there", () => {
+    const g = buildMonthGrid({ rows: [at("2026-11-30T09:00:00Z", { variantId: "nov" }), at("2027-01-02T09:00:00Z", { variantId: "jan" })], range, opts: optsUtc });
+    const cells = g.weeks.flat();
+    expect(cells).toHaveLength(35);
+    expect(cells.filter((c) => !c.inMonth).map((c) => c.ymd)).toEqual(["2026-11-30", "2027-01-01", "2027-01-02", "2027-01-03"]);
+    expect(cells.find((c) => c.ymd === "2026-11-30")!.chips.map((c) => c.key)).toEqual(["nov"]);
+    expect(cells.find((c) => c.ymd === "2027-01-02")!.chips.map((c) => c.key)).toEqual(["jan"]);
+    expect(cells.find((c) => c.ymd === "2026-12-17")!.isToday).toBe(true);
+    expect(cells.filter((c) => c.isToday)).toHaveLength(1);
+  });
+  it("a post on no day of the grid (an old failure, a far-off paused post) is in `outside`, counted in `total`", () => {
+    const g = buildMonthGrid({ rows: [at("2026-10-05T09:00:00Z", { variantId: "old", status: "failed" }), day(18)], range, opts: optsUtc });
+    expect(g.outside.map((c) => c.key)).toEqual(["old"]);
+    expect(g.total).toBe(2);
+    expect(g.weeks.flat().flatMap((c) => c.chips)).toHaveLength(1);
+  });
+  it("the day opened by ?day= must be a real date on screen", () => {
+    expect(selectedDayOf("2026-12-18", range)).toBe("2026-12-18");
+    expect(selectedDayOf("2026-11-30", range)).toBe("2026-11-30"); // a leading day of the grid
+    for (const bad of ["2026-12-32", "2026-10-01", "abc", undefined, ["2026-12-18"]]) expect(selectedDayOf(bad, range)).toBeNull();
+  });
+});
+
+describe("where the LinkedIn login ends (display only)", () => {
+  const li = (over: Partial<{ status: string; hardExpiresAt: Date | null; platform: string }> = {}) => ({ platform: "linkedin", status: "active", hardExpiresAt: new Date("2026-12-19T08:30:00Z"), ...over });
+  it("an active login with a date: the day and the time it ends, in the person's zone", () => {
+    expect(loginMarker(li(), NOW, "Asia/Kolkata")).toEqual({ platform: "linkedin", day: "2026-12-19", time: "14:00", hour: 14, ended: false, text: "LinkedIn login ends" });
+  });
+  it("the zone decides the day: 20:00 UTC on the 25th is already the 26th in Kolkata", () => {
+    const c = li({ hardExpiresAt: new Date("2026-12-25T20:00:00Z") });
+    expect(loginMarker(c, NOW, "UTC")?.day).toBe("2026-12-25");
+    expect(loginMarker(c, NOW, "Asia/Kolkata")?.day).toBe("2026-12-26");
+  });
+  it("a date that has passed says it ended", () => {
+    expect(loginMarker(li({ hardExpiresAt: new Date("2026-12-10T08:30:00Z"), status: "expired" }), NOW, "UTC")).toMatchObject({ ended: true, text: "LinkedIn login ended", day: "2026-12-10" });
+    expect(loginMarker(li({ hardExpiresAt: new Date("2026-12-10T08:30:00Z") }), NOW, "UTC")?.ended).toBe(true); // the health job has not flipped it yet: the date is the truth
+  });
+  it("no stored date = no marker (nothing is invented); another platform = none; a login someone disconnected (not active, date still ahead) = none", () => {
+    expect(loginMarker(li({ hardExpiresAt: null }), NOW, "UTC")).toBeNull();
+    expect(loginMarker(null, NOW, "UTC")).toBeNull();
+    expect(loginMarker(li({ platform: "x" }), NOW, "UTC")).toBeNull();
+    expect(loginMarker(li({ status: "revoked" }), NOW, "UTC")).toBeNull();
+    expect(loginMarker(li({ hardExpiresAt: new Date("garbage") }), NOW, "UTC")).toBeNull();
+  });
+  it("in the grids: only on the day it falls on, and only if that day is on screen; it makes room for its hour", () => {
+    const marker = loginMarker(li({ hardExpiresAt: new Date("2026-12-19T22:30:00Z") }), NOW, "UTC")!; // Sat 19 Dec 22:30 UTC
+    const range = weekRange({ now: NOW, timeZone: "UTC" });
+    const g = buildWeekGrid({ rows: [], range, now: NOW, opts: { ...KOLKATA, timeZone: "UTC" }, marker });
+    expect(g.columns.map((c) => c.marker?.day ?? null)).toEqual([null, null, null, null, null, "2026-12-19", null]);
+    expect(g.hours.at(-1)).toBe(22);
+    const next = buildWeekGrid({ rows: [], range: weekRange({ now: NOW, timeZone: "UTC", param: "2026-12-21" }), now: NOW, opts: { ...KOLKATA, timeZone: "UTC" }, marker });
+    expect(next.columns.every((c) => c.marker === null)).toBe(true);
+    const m = buildMonthGrid({ rows: [], range: monthRange({ now: NOW, timeZone: "UTC" }), opts: { ...KOLKATA, timeZone: "UTC" }, marker });
+    expect(m.weeks.flat().filter((c) => c.marker).map((c) => c.ymd)).toEqual(["2026-12-19"]);
+    const jan = buildMonthGrid({ rows: [], range: monthRange({ now: NOW, timeZone: "UTC", param: "2027-02" }), opts: { ...KOLKATA, timeZone: "UTC" }, marker });
+    expect(jan.weeks.flat().some((c) => c.marker)).toBe(false);
+  });
+  it("it adds no state to any post: posts after the date are whatever describeVariant says (scheduled stays scheduled)", () => {
+    const rows = [at("2026-12-20T09:00:00Z", { variantId: "after", platform: "linkedin" })];
+    const marker = loginMarker(li(), NOW, "UTC")!;
+    const g = buildWeekGrid({ rows, range: weekRange({ now: NOW, timeZone: "UTC" }), now: NOW, opts: { ...KOLKATA, timeZone: "UTC" }, marker });
+    expect(g.columns[6].chips.map((c) => c.label)).toEqual(["Scheduled"]);
+  });
+});
+
+describe("addresses and the switch", () => {
+  const now = { monday: "2026-12-14", month: "2026-12" };
+  it("the current week and month are the plain address; anything else carries its date; the order of parameters is fixed", () => {
+    expect(calHref({ view: "week", week: "2026-12-14" }, now)).toBe("/week");
+    expect(calHref({ view: "week", week: "2026-12-21" }, now)).toBe("/week?week=2026-12-21");
+    expect(calHref({ view: "list", week: "2026-12-14" }, now)).toBe("/week?view=list");
+    expect(calHref({ view: "list", week: "2026-12-07" }, now)).toBe("/week?view=list&week=2026-12-07");
+    expect(calHref({ view: "month", month: "2026-12" }, now)).toBe("/week?view=month");
+    expect(calHref({ view: "month", month: "2027-01" }, now)).toBe("/week?view=month&month=2027-01");
+    expect(calHref({ view: "month", month: "2026-12", day: "2026-12-18" }, now)).toBe("/week?view=month&day=2026-12-18");
+    expect(calHref({ view: "month", month: "2027-01", day: "2027-01-05" }, now)).toBe("/week?view=month&month=2027-01&day=2027-01-05");
+  });
+  it("changing the view keeps you on the same stretch of time", () => {
+    const t = switchTargets({ view: "week", monday: "2026-12-21", month: "2026-12", today: "2026-12-17" });
+    expect(t.week).toEqual({ view: "week", week: "2026-12-21" });
+    expect(t.list).toEqual({ view: "list", week: "2026-12-21" });
+    expect(t.month).toEqual({ view: "month", month: "2026-12" });
+    // a week that straddles two months belongs to the month of its Thursday
+    expect(switchTargets({ view: "week", monday: "2026-11-30", month: "2026-12", today: "2026-12-17" }).month.month).toBe("2026-12");
+    expect(switchTargets({ view: "week", monday: "2026-12-28", month: "2026-12", today: "2026-12-17" }).month.month).toBe("2026-12"); // Thursday is 31 Dec
+    // but this week's own month is the month of today
+    expect(switchTargets({ view: "week", monday: "2026-12-28", month: "2026-12", today: "2027-01-01" }).month.month).toBe("2027-01");
+  });
+  it("from the month: the week of the opened day, else this week (this month), else the week of the 1st", () => {
+    const base = { view: "month" as const, monday: "2026-12-14", month: "2026-12", today: "2026-12-17" };
+    expect(switchTargets({ ...base, selectedDay: "2026-12-25" }).week.week).toBe("2026-12-21");
+    expect(switchTargets(base).week.week).toBe("2026-12-14");
+    expect(switchTargets({ ...base, month: "2027-02" }).week.week).toBe("2027-02-01");
+    expect(switchTargets({ ...base, month: "2027-03" }).list.week).toBe("2027-03-01");
+    expect(switchTargets({ ...base, month: "2027-03", selectedDay: "2026-12-25" }).week.week).toBe("2027-03-01"); // a day of another month is ignored
+  });
+});
+
+describe("words", () => {
+  it("empty states are plain and true for the tense of the page", () => {
+    expect(emptyWords("week", "current")).toBe("Nothing is planned this week. Write a post and press Schedule: it shows up here at its time.");
+    expect(emptyWords("week", "past")).toBe("Nothing was scheduled or sent in that week.");
+    expect(emptyWords("month", "future")).toBe("Nothing is scheduled for that month yet.");
+    expect(DAY_EMPTY_WORDS).toBe("Nothing on this day.");
+  });
+  it("what is scheduled after this month", () => {
+    expect(laterAfterMonth(0)).toBeNull();
+    expect(laterAfterMonth(1)).toBe("1 more post is scheduled after this month.");
+    expect(laterAfterMonth(4)).toBe("4 more posts are scheduled after this month.");
+  });
+  it("the 'reload' line only when something is being sent or checked", () => {
+    expect(hasMovingChip([{ state: "scheduled" }, { state: "live" }, { state: "failed" }])).toBe(false);
+    for (const s of ["publishing", "unknown", "retrying"] as const) expect(hasMovingChip([{ state: "live" }, { state: s }])).toBe(true);
+  });
+});
