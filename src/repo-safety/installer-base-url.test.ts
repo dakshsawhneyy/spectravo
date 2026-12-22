@@ -170,6 +170,45 @@ describe.skipIf(shell === null)("76 / D11 the three starting states of APP_BASE_
       expect(value(r.env, "APP_BASE_URL"), cur).toBe("http://127.0.0.1:3035");
     }
   });
+
+  // S-169 L1: .env from .env.example has an empty `APP_BASE_URL=` (line 40); the old README told people to append `APP_BASE_URL=http://localhost:3000`
+  // at the END. get_env_var reads the LAST line (that is the one that takes effect), set_env_var used to replace the FIRST: every run said
+  // "Changed" and nothing changed. Reading and writing must use the same line.
+  const TWO = `APP_BASE_URL=\nENCRYPTION_KEY=fake-key-for-the-test-only\n# alerts\nAPP_BASE_URL=http://localhost:3000\n`;
+  it("6 (L1). two APP_BASE_URL lines (empty first, the old README line last): the LAST line is rewritten; the next runs change nothing and say nothing", () => {
+    const r = run('ensure_app_base_url 3000 ""; cp .env one.env; ensure_app_base_url 3000 ""; cp .env two.env; ensure_app_base_url 3000 "3000"; cmp -s .env one.env && cmp -s .env two.env && echo SAME', TWO);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("SAME");
+    expect(r.stdout.split("\n").filter((l) => l.includes("Changed APP_BASE_URL"))).toHaveLength(1);
+    expect(r.stdout.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(1);
+    // the line that takes effect (the last) is the new address; the lines around it are untouched
+    expect(r.env).toBe(`APP_BASE_URL=\nENCRYPTION_KEY=fake-key-for-the-test-only\n# alerts\nAPP_BASE_URL=http://127.0.0.1:3000\n`);
+  });
+  it("6b (L1). what set_env_var writes is what get_env_var reads back, with one, two or three copies of the name and a missing one", () => {
+    for (const text of ["A=1\n", "A=1\nB=x\nA=2\n", "A=1\nA=2\nA=3\n", "B=x\n", "", "A=1", "A=1\nAB=9\n", "AB=9\nA=1\nA_X=7\n"]) {
+      const r = run('set_env_var A new; printf "[%s]" "$(get_env_var A)"', text);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout, JSON.stringify(text)).toBe("[new]");
+      // exactly one line changed or added: every other line is kept byte for byte, in order
+      const before = text.split("\n").filter((l) => l !== "");
+      const after = r.env.split("\n").filter((l) => l !== "");
+      expect(after.filter((l) => !before.includes(l))).toEqual(["A=new"]);
+      for (const l of before.filter((x) => !x.startsWith("A="))) expect(after, `${l} must survive in ${JSON.stringify(text)}`).toContain(l);
+    }
+  });
+  it("6c (L1). a person's value on the LAST line is kept (no 'Changed', no rewrite), even when an empty line comes first", () => {
+    const envText = `APP_BASE_URL=\n${OTHER}APP_BASE_URL=https://spectravo.example.com\n`;
+    const r = run('ensure_app_base_url 3000 "3000"', envText);
+    expect(r.env).toBe(envText);
+    expect(r.stdout).not.toContain("Changed");
+  });
+  it("6d (L1). an empty LAST line after a person's first line: the effective value is empty, so it is Set once and then stable", () => {
+    const r = run('ensure_app_base_url 3000 ""; cp .env one.env; ensure_app_base_url 3000 ""; cmp -s .env one.env && echo SAME', `APP_BASE_URL=http://192.168.1.5:3000\n${OTHER}APP_BASE_URL=\n`);
+    expect(r.stdout).toContain("SAME");
+    expect(r.stdout.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(1);
+    expect(r.env.split("\n")[0]).toBe("APP_BASE_URL=http://192.168.1.5:3000");
+    expect(value(r.env.split("\n").slice(1).join("\n"), "APP_BASE_URL")).toBe("http://127.0.0.1:3000");
+  });
 });
 
 // The WHOLE install.sh (not only the function), run end to end with `docker` and `curl` replaced by two tiny shims, in one folder, several times.
@@ -208,7 +247,7 @@ describe.skipIf(shell === null)("76 / D11 (end to end): the real install.sh run 
     const r = spawnSync(shell!, ["install.sh"], { cwd: dir, env, encoding: "utf8", input: "" });
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
     const envText = readFileSync(path.join(dir, ".env"), "utf8");
-    return { status: r.status, out, envText, base: value(envText, "APP_BASE_URL"), open: /^\s*Open Spectravo at (\S+)\s*$/m.exec(out)?.[1] };
+    return { status: r.status, out, envText, base: envText.split(/\r?\n/).filter((l) => l.startsWith("APP_BASE_URL=")).at(-1)?.slice("APP_BASE_URL=".length), open: /^\s*Open Spectravo at (\S+)\s*$/m.exec(out)?.[1] };
   };
 
   it("S5 (F2): 3000 -> 3035 -> 3000: APP_BASE_URL and the 'Open Spectravo at' line follow the port every time", () => {
@@ -246,5 +285,18 @@ describe.skipIf(shell === null)("76 / D11 (end to end): the real install.sh run 
     expect(moved.base).toBe("https://spectravo.example.com");
     expect(moved.out).toContain("APP_BASE_URL is already set in .env: keeping it.");
     expect(moved.open).toBe("https://spectravo.example.com");
+  });
+
+  it("S4 (L1): .env from .env.example plus the old README line at the END: the first run changes it and says so once; runs 2 and 3 say nothing and the last line is the new address", () => {
+    const dir = newFolder(`${readRepoFile(".env.example")}\n# alerts\nAPP_BASE_URL=http://localhost:3000\n`);
+    const runs = [install(dir), install(dir), install(dir)];
+    for (const r of runs) {
+      expect(r.status, r.out).toBe(0);
+      expect(r.base).toBe("http://127.0.0.1:3000");
+      expect(r.open).toBe("http://127.0.0.1:3000");
+    }
+    expect(runs[0].out).toContain("Changed APP_BASE_URL from http://localhost:3000 to http://127.0.0.1:3000");
+    expect(runs[1].out.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(0);
+    expect(runs[2].out.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(0);
   });
 });

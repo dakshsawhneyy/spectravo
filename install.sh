@@ -110,17 +110,20 @@ pick_project() {
   esac
 }
 
-# set_env_var NAME VALUE: put NAME=VALUE in .env (replace the first NAME= line, or add one at the end).
+# set_env_var NAME VALUE: put NAME=VALUE in .env (replace the LAST NAME= line, or add one at the end).
+# LAST, because get_env_var reads the last line and Docker Compose lets the last line win: reading and writing must use the same line
+# (S-169 L1: with two APP_BASE_URL lines the first was rewritten, the last stayed, and every run said "Changed"). Lines that are not NAME= stay as they are.
 # The value goes to awk through the environment, not the command line, so it never shows up in `ps`.
 set_env_var() {
   KEY_TMP=".env.tmp.$$"
   ( umask 077
     SET_NAME="$1" SET_VALUE="$2" awk '
-      BEGIN { n = ENVIRON["SET_NAME"]; v = ENVIRON["SET_VALUE"]; done = 0 }
-      index($0, n "=") == 1 && !done { print n "=" v; done = 1; next }
+      BEGIN { n = ENVIRON["SET_NAME"]; v = ENVIRON["SET_VALUE"]; last = 0 }
+      NR == FNR { if (index($0, n "=") == 1) last = FNR; next }
+      FNR == last { print n "=" v; next }
       { print }
-      END { if (!done) print n "=" v }
-    ' .env > "$KEY_TMP" )
+      END { if (!last) print n "=" v }
+    ' .env .env > "$KEY_TMP" )
   chmod 600 "$KEY_TMP" 2>/dev/null || true
   mv "$KEY_TMP" .env
   KEY_TMP=""
