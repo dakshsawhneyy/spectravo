@@ -7,6 +7,7 @@ import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
 import { FakeLinkedIn } from "@/test-support/fake-linkedin";
 import { letMeEdit, markLive, sendAgain, editTabText } from "@/lib/check-by-hand";
 import { settleSucceeded } from "@/worker/jobs/settle";
+import { loadPostView } from "@/lib/post-view";
 import { LINKEDIN_HUMAN_CHECK_AFTER_MS } from "@/providers/linkedin-config";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -460,6 +461,19 @@ describe.skipIf(!url)("A5: the human check of an unknown LinkedIn post: never tw
       await p.publish.publishVariant(s.variantId);
       expect(li.postCount - posts).toBe(1);
       expect(li.lastPostBody()).toMatchObject({ commentary: "the new words, better" });
+    });
+
+    it("editing the words is refused when an attempt that may be live freezes the tab, even on a Failed tab that was settled by hand (the freeze rule sits inside the UPDATE)", async () => {
+      const s = await stuck("edit-frozen");
+      await age(s, GATE + 1000);
+      expect(await letMeEdit(pass(s))).toMatchObject({ ok: true });
+      const seen = await p.seenFor(s.variantId);
+      expect((await loadPostView(p.workspaceId, s.postId))!.tabs.find((t) => t.variantId === s.variantId)!.wordsEditable).toBe(true);
+      // an older attempt that may still be live turns up on the tab (X's code; the rule is the same for every platform)
+      await p.pool.query("insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_code, finished_at) values ($1, $2, 0, $3, 'failed', 'x_not_seen', now())", [p.workspaceId, s.variantId, `${s.variantId}:0`]);
+      expect((await loadPostView(p.workspaceId, s.postId))!.tabs.find((t) => t.variantId === s.variantId)!.wordsEditable).toBe(false);
+      expect(await editTabText({ workspaceId: p.workspaceId, variantId: s.variantId, seenRevision: seen.revision, seenText: s.text, newText: "other words" })).toMatchObject({ ok: false, code: "check_cannot_edit" });
+      expect((await p.variant(s.variantId)).body).toBe(s.text);
     });
 
     it("6d: another attempt of the tab that may still be live keeps the words frozen: 'Let me edit' is refused and nothing changes; 'Send again' still works and ends that freeze too (the person looked)", async () => {
