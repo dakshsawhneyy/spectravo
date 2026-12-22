@@ -18,6 +18,7 @@ export function shownOfTab(t: PostTab, graceMinutes: number, now?: Date): Shown 
     platform: t.platform ?? undefined,
     missedLoginEnded: t.missedLoginEnded,
     loginActive: t.loginActive ?? undefined,
+    confirmedByUser: t.confirmedByYou,
     now,
   });
 }

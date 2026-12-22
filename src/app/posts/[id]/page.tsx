@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { CheckByHand } from "@/components/check-by-hand";
 import { ScheduleFields } from "@/components/schedule-fields";
 import { artFor, Face } from "@/components/sv/art";
 import { CopyButton } from "@/components/sv/copy-button";
 import { Icon, PIcon } from "@/components/sv/icons";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
+import { checkByHandWords } from "@/lib/check-by-hand-words";
 import { getPool } from "@/lib/db";
 import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { noAccountWords } from "@/lib/platform-status";
@@ -18,6 +20,7 @@ import type { Shown } from "@/lib/status";
 import { reconnectLinkFor } from "@/lib/week-view";
 import { PLATFORM_RULES } from "@/platforms/rules";
 import { cancelAction, postItNowAction, rescheduleAction } from "../../actions";
+import { letMeEditAction, markLiveAction, saveEditedTextAction, sendAgainAction } from "./check-actions";
 import { copyIntoNewPostAction } from "../../compose-actions";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +45,9 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   const onCalendar = scheduleSetOf(view.tabs);
   const shownOf = (t: PostTab) => shownOfTab(t, graceMinutes);
   const states = new Map(onCalendar.map((t) => [t.variantId, shownOf(t)]));
-  const anyInFlight = [...states.values()].some((s) => s.inFlight);
+  // M5a A5: while the check-by-hand choices are still closed (the provider's waiting time), the page re-draws itself so they appear without a reload.
+  const waitingForGate = onCalendar.some((t) => t.humanCheck !== null && !t.humanCheck.open);
+  const anyInFlight = [...states.values()].some((s) => s.inFlight) || waitingForGate;
 
   // The ?m= banner travels in the URL and survives auto-refresh, so hide it once the post has moved on
   // (a green "Scheduled." above a "Missed" box would be a lie).
@@ -59,7 +64,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   const hasDraftTab = view.tabs.some((t) => t.status === "draft");
   const allDraft = view.tabs.every((t) => t.status === "draft");
   // The one platform-named sentence in the ?m= banner (the "it is being sent" one) names this post's platform.
-  const { platform: bannerPlatform, stuckUnknown: bannerStuck } = bannerTabOf(view.tabs);
+  const { platform: bannerPlatform, stuckUnknown: bannerStuck } = bannerTabOf(view.tabs, platformsFromParam(pl)[0]);
   const bannerText = (code: string) => messageFor(SCHEDULE_MESSAGES, code, bannerPlatform, bannerStuck);
 
   return (
@@ -73,7 +78,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
 
       {m && bannerText(m) && bannerStillTrue ? (
         <p role={SCHEDULE_OK_CODES.has(m) ? "status" : "alert"} className={`alert ${SCHEDULE_OK_CODES.has(m) ? "good" : "bad"}`}>
-          {SCHEDULE_OK_CODES.has(m) ? bannerText(m) : withPlatforms(bannerText(m) ?? "", platformsFromParam(pl))}
+          {SCHEDULE_OK_CODES.has(m) ? bannerText(m) : m === "already_sending" || m.startsWith("check_") ? bannerText(m) : withPlatforms(bannerText(m) ?? "", platformsFromParam(pl))}
         </p>
       ) : null}
 
@@ -187,6 +192,16 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
           ) : null}
         </div>
       ) : null}
+      {onCalendar && t.humanCheck ? (
+        <CheckByHand
+          variantId={t.variantId}
+          attemptId={t.humanCheck.attemptId}
+          words={checkByHandWords(name, { afterMinutes: t.humanCheck.afterMs / 60_000, minutesLeft: t.humanCheck.minutesLeft, platform: t.platform ?? undefined })}
+          open={t.humanCheck.open}
+          canEdit={t.humanCheck.canEdit}
+          actions={{ live: markLiveAction, again: sendAgainAction, edit: letMeEditAction }}
+        />
+      ) : null}
       {onCalendar && t.status === "draft" ? <div className="tc-status"><b>Draft</b><p>Not scheduled yet. Open it in the composer to schedule it.</p></div> : null}
       {!onCalendar ? (
         <div className="tc-status">
@@ -198,7 +213,7 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
         </div>
       ) : null}
 
-      {t.frozen && onCalendar ? (
+      {t.frozen && onCalendar && !t.humanCheck ? (
         <p className="frozen-note" data-testid="frozen-note">
           This text can no longer be changed here: an attempt to send it may already be live. To say it again, copy it into a new post.
         </p>
@@ -219,6 +234,19 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
           </form>
         ) : null}
       </div>
+
+      {onCalendar && t.wordsEditable ? (
+        <form action={saveEditedTextAction} className="tc-form cbh-edit-words" data-testid="edit-words">
+          <h4>Change the words</h4>
+          <input type="hidden" name="variantId" value={t.variantId} />
+          <input type="hidden" name="seenRevision" value={revision} />
+          <input type="hidden" name="seenText" value={t.body} />
+          <label className="sr-only" htmlFor={`words-${t.variantId}`}>The words of this post for {name}</label>
+          <textarea id={`words-${t.variantId}`} name="newText" defaultValue={t.body} rows={6} required />
+          <p className="cbh-note">Nothing is sent when you save. Then press &quot;Post it now&quot; or &quot;Schedule it again&quot; below.</p>
+          <div className="tc-acts"><button type="submit" className="btn btn-primary btn-xs" data-testid="edit-words-save">Save the new words</button></div>
+        </form>
+      ) : null}
 
       {canPostNow ? (
         <form action={postItNowAction} className="tc-form">

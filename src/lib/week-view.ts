@@ -7,7 +7,7 @@
 // The state words (Scheduled, Live, Failed, Missed ...) come from describeVariant (src/lib/status.ts), the one place that names a state, so a
 // state is called the same on this screen, on the Posts list and on the post page.
 import { isHumanOnly } from "@/lib/human-only";
-import { platformName } from "@/lib/platform-name";
+import { openToCheckLine, platformName } from "@/lib/platform-name";
 import { formatInZone, resolveLocalTime } from "@/lib/schedule-time";
 import { describeVariant, type ShownState } from "@/lib/status";
 import { PLATFORM_IDS, isPlatformId, type PlatformId } from "@/platforms/rules";
@@ -135,6 +135,8 @@ export type WeekRowInput = {
   attemptCount: number;
   /** S-165 F1: this Missed post was paused for its login first (see missed-cause.ts). Absent/false = the old cause (the worker). */
   missedLoginEnded?: boolean;
+  /** M5a A5: the post was marked live by the person ("It is live"): its saved id starts with `manual:`. The row says "confirmed by you". */
+  confirmedByYou?: boolean;
 };
 
 export type WeekRow = {
@@ -210,6 +212,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     now: opts.now,
     platform: input.platform ?? undefined,
     missedLoginEnded: input.missedLoginEnded === true,
+    confirmedByUser: input.confirmedByYou === true,
   });
   const at = formatInZone(input.at, opts.timeZone);
   let when: string;
@@ -235,7 +238,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
       if (isHumanOnly(shownPlatform)) {
         // S-159 F1: a platform nobody can look up. Nothing is "sending now" and nobody is "checking": show the stored sentence (open the platform, look at Posts).
         when = `Not confirmed by ${name}`;
-        detail = shown.detail;
+        detail = `${shown.detail} ${openToCheckLine}`; // M5a A5: the post page has the screen where a person tells Spectravo what they found
         break;
       }
       // The shared sentence says "This page updates by itself", which is true on the post page but NOT here: /week has no refresh.

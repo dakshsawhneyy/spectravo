@@ -115,3 +115,21 @@
 
 /* .ring is also a Tailwind utility (a 1px box-shadow ring): the progress ring must not inherit it */
 .sv .ring { box-shadow: none; }
+
+/* M5a A5: the check-by-hand screen of a post that no platform could confirm (src/components/check-by-hand.tsx). Same colours as an in-flight card. */
+.sv .check-by-hand { display: grid; gap: 12px; padding: 16px; border-radius: 18px; background: var(--st-sending-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-sending) 32%, transparent); }
+.sv .check-by-hand h4 { font-family: var(--font-head); font-size: 17px; font-weight: 650; letter-spacing: -.02em; color: var(--st-sending-ink); }
+.sv .check-by-hand p { font-size: 14px; text-wrap: pretty; }
+.sv .cbh-form, .sv .cbh-confirm { display: grid; gap: 10px; }
+.sv .cbh-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.sv .cbh-field input { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font-size: 14.5px; width: 100%; color: var(--fg); font-weight: 400; }
+.sv .cbh-field input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.sv .cbh-field small { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.sv .cbh-not-there { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sv .cbh-again summary { list-style: none; display: inline-flex; cursor: pointer; }
+.sv .cbh-again summary::-webkit-details-marker { display: none; }
+.sv .cbh-again[open] summary { margin-bottom: 10px; }
+.sv .cbh-note { font-size: 13.5px; color: var(--muted); }
+/* the "type your own words" form of a Failed tab a person settled by hand */
+.sv .cbh-edit-words textarea { width: 100%; min-height: 140px; padding: 12px 14px; border: 0; border-radius: 18px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-size: 15px; line-height: 1.5; color: var(--fg); resize: vertical; }
+.sv .cbh-edit-words textarea:focus { outline: none; box-shadow: 0 0 0 2px var(--accent); }

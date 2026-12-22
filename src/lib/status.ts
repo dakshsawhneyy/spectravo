@@ -15,7 +15,7 @@
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import { isHumanOnly } from "@/lib/human-only";
-import { liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
+import { liveConfirmedByYouDetail, liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 import { scrub } from "@/lib/alerts";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
@@ -42,6 +42,8 @@ export type VariantView = {
   missedLoginEnded?: boolean;
   /** S-168 G2: the login of this tab's account works RIGHT NOW (connections.status = 'active'). Only used for the Missed-because-the-login-ended sentence, to say "Reconnect" only while that is still true. Missing = not known: the old words. */
   loginActive?: boolean;
+  /** M5a A5: the post was marked live BY THE PERSON ("It is live", saved id `manual:...`): the words say "confirmed by you". */
+  confirmedByUser?: boolean;
 };
 
 export type Shown = {
@@ -55,6 +57,8 @@ export type Shown = {
   late?: boolean;
   /** True only for a paused post whose time + the grace has passed: reconnecting would make it Missed, not send it (M5a A3). */
   pastGrace?: boolean;
+  /** M5a A5: this is a post that only a person can settle (Not sure yet, on a platform nobody can look up): the post page shows the check-by-hand screen, /week points to it. */
+  humanCheck?: boolean;
 };
 
 const SOON_MS = 2 * 60_000;
@@ -69,6 +73,10 @@ export function describeVariant(v: VariantView): Shown {
   const now = v.now ?? new Date();
   const platform = v.platform ?? "bluesky";
   if (v.status === "published") {
+    // M5a A5: a post that the person settled by hand says so, in its label and its sentence; the platform never "confirmed" it.
+    if (v.confirmedByUser) {
+      return { state: "live", label: "Live, confirmed by you", detail: liveConfirmedByYouDetail(platform), link: v.externalUrl, inFlight: false };
+    }
     return {
       state: "live",
       label: "Live",
@@ -151,7 +159,7 @@ export function describeVariant(v: VariantView): Shown {
       // Show the sentence the provider stored (our own words, never the platform's), and stop refreshing: there is nothing to wait for.
       // S-161 F2: through scrub() like the failed and retrying texts above: error text on screen never carries a login-token shape.
       const stored = v.attempt.errorMessage?.trim();
-      return { state: "unknown", label: "Not sure yet", detail: stored ? scrub(stored) : notSureHumanDetail(platform), link: null, inFlight: false };
+      return { state: "unknown", label: "Not sure yet", detail: stored ? scrub(stored) : notSureHumanDetail(platform), link: null, inFlight: false, humanCheck: true };
     }
     return {
       state: "unknown",

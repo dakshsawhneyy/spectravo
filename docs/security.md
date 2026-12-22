@@ -135,6 +135,10 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 | `actions.ts#cancelAction` | Server Action | cancels a scheduled post | yes | covered: proxy + Next Origin check |
 | `actions.ts#rescheduleAction` | Server Action | schedules / reschedules | yes | covered: proxy + Next Origin check |
 | `actions.ts#postItNowAction` | Server Action | post now | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#markLiveAction` | Server Action | "It is live": settles ONE post whose answer was lost as published, "confirmed by you"; the optional link is kept only if it is a post link of that platform (exact https host, no credentials, a post path) | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#sendAgainAction` | Server Action | "It is not there: send it again": after the platform's waiting time (checked on the server) and an explicit confirm, settles that attempt and queues ONE new try | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#letMeEditAction` | Server Action | "It is not there: let me edit": settles that attempt, the post becomes Failed (nothing is sent) | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#saveEditedTextAction` | Server Action | changes the words of a Failed tab that a person settled by hand (still checked against the freeze rule inside the UPDATE) | yes | covered: proxy + Next Origin check |
 | `compose-actions.ts#saveDraftAction` | Server Action | autosave a draft | yes | covered: proxy + Next Origin check |
 | `compose-actions.ts#moveDraftAction` | Server Action | schedule / post now from the composer | yes | covered: proxy + Next Origin check |
 | `compose-actions.ts#switchSameAction` | Server Action | replaces tab texts | yes | covered: proxy + Next Origin check |

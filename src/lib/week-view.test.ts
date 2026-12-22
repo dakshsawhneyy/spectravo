@@ -336,7 +336,7 @@ describe("S-159 F1: /week 'Not sure yet' for a human-only platform", () => {
   it("shows the stored 'open LinkedIn, look at Posts' sentence and says it is not confirmed, instead of 'Sending now' and 'Spectravo is checking'", () => {
     const r = toWeekRow(row({ variantId: "v1", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: stored }), OPTS);
     expect(r).toMatchObject({ state: "unknown", label: "Not sure yet", when: "Not confirmed by LinkedIn", platformName: "LinkedIn" });
-    expect(r.detail).toBe(stored);
+    expect(r.detail).toBe(`${stored} Open the post and tell Spectravo what you found.`); // M5a A5: one line added so /week leads to the post page where the person settles it
     expect(r.detail).toContain("look at Posts");
     expect(`${r.when} ${r.detail}`).not.toMatch(FALSE_FOR_LINKEDIN);
     expect(r.zone).toBeNull();

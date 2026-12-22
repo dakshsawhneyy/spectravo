@@ -6,9 +6,13 @@
 // part S3a needs so a pending tab breaks nothing and a mixed post says what it did NOT send.
 import { getPool } from "@/lib/db";
 import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
-import { FROZEN_SQL } from "@/lib/move-to-scheduled";
+import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
+import { humanCheckAfterMsOf, isStuckUnknown } from "@/lib/human-only";
+import { FROZEN_SQL, frozenSqlExcept } from "@/lib/move-to-scheduled";
 import { noAccountWords } from "@/lib/platform-status";
 import { PLATFORM_IDS, PLATFORM_RULES, isPlatformId, type PlatformId } from "@/platforms/rules";
+import { getProvider } from "@/providers";
+import type { Provider } from "@/providers/types";
 
 export type PostTab = {
   variantId: string;
@@ -38,24 +42,51 @@ export type PostTab = {
    * the same predicate INSIDE moveToScheduled's compare-and-set; this is only the words on the screen.
    */
   frozen: boolean;
+  /** M5a A5: the post was settled by the person ("It is live"): its saved id starts with `manual:`. The page says "confirmed by you", never "confirmed by <platform>". */
+  confirmedByYou: boolean;
+  /** The error code of the newest attempt (e.g. `confirmed_absent_by_user` after "It is not there"). */
+  lastAttemptCode: string | null;
+  /** M5a A5: set only for a tab whose newest attempt is `unknown` on a platform nobody can look up: the check-by-hand screen is for it. */
+  humanCheck: HumanCheck | null;
+  /** M5a A5: a Failed tab that a person settled with "It is not there" and whose words may be changed (nothing freezes it). */
+  wordsEditable: boolean;
+};
+
+export type HumanCheck = {
+  /** The attempt the screen is drawn from; every action carries it and the server refuses another one. */
+  attemptId: string;
+  /** The provider's waiting time before the two "not there" choices open (LinkedIn: 5 min). */
+  afterMs: number;
+  /** The attempt has been unknown for this long, by the DATABASE clock at the moment of the read. */
+  ageMs: number;
+  /** ageMs >= afterMs: the choices are offered (the server checks it again itself). */
+  open: boolean;
+  /** Whole minutes to wait, rounded up (0 when open). */
+  minutesLeft: number;
+  /** No other attempt of this tab may still be live, so "Let me edit" is allowed (design 6d). */
+  canEdit: boolean;
 };
 
 export type PostView = { postId: string; main: string; revision: number; tabs: PostTab[] };
 
-export async function loadPostView(workspaceId: string, postId: string): Promise<PostView | null> {
+export async function loadPostView(workspaceId: string, postId: string, providerFor: (platform: string) => Provider | null = getProvider): Promise<PostView | null> {
   const post = await getPool().query("select id, body, revision from posts where workspace_id = $1 and id = $2", [workspaceId, postId]);
   if (post.rowCount === 0) return null;
   const r = await getPool().query(
-    `select v.id as variant_id, v.status, v.body, v.included, v.linked, v.external_url, v.scheduled_at, v.scheduled_timezone, v.retry_at,
+    `select v.id as variant_id, v.status, v.body, v.included, v.linked, v.external_url, v.external_post_id, v.scheduled_at, v.scheduled_timezone, v.retry_at,
             v.connection_id is not null as connected,
             (v.status in ('publishing', 'published') or ${FROZEN_SQL}) as frozen,
             coalesce(c.platform, v.pending_platform) as platform, c.account_label, c.status as conn_status,
-            a.status as attempt_status, a.error_message, a.attempt_number,
+            a.id as attempt_id, a.status as attempt_status, a.error_message, a.attempt_number, a.error_code as attempt_code,
+            -- how long the newest attempt has been unknown: by the DATABASE clock, the same expression the resolver and the server-side gate use
+            floor(extract(epoch from (now() - coalesce(a.finished_at, a.started_at))) * 1000)::bigint as attempt_age_ms,
+            -- once THIS attempt is settled by a person's look, would another attempt still freeze the words? (design 6d)
+            (a.id is not null and not ${frozenSqlExcept("a.id")}) as no_other_freeze,
             ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
        from post_variants v
        left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
        left join lateral (
-         select status, error_message, attempt_number from publish_attempts
+         select id, status, error_message, attempt_number, error_code, started_at, finished_at from publish_attempts
           where post_variant_id = v.id order by attempt_number desc limit 1
        ) a on true
       where v.workspace_id = $1 and v.post_id = $2
@@ -64,26 +95,39 @@ export async function loadPostView(workspaceId: string, postId: string): Promise
   );
   const order = (p: PlatformId | null) => (p ? PLATFORM_IDS.indexOf(p) : 99);
   const tabs: PostTab[] = r.rows
-    .map((x) => ({
-      variantId: x.variant_id as string,
-      platform: isPlatformId(x.platform) ? x.platform : null,
-      status: x.status as string,
-      body: x.body as string,
-      connected: x.connected as boolean,
-      included: x.included as boolean,
-      linked: x.linked as boolean,
-      accountLabel: (x.account_label as string | null) ?? null,
-      externalUrl: (x.external_url as string | null) ?? null,
-      scheduledAt: x.scheduled_at ? new Date(x.scheduled_at) : null,
-      scheduledTimezone: (x.scheduled_timezone as string | null) ?? null,
-      retryAt: x.retry_at ? new Date(x.retry_at) : null,
-      attemptStatus: (x.attempt_status as string | null) ?? null,
-      attemptError: (x.error_message as string | null) ?? null,
-      attemptNumber: (x.attempt_number as number | null) ?? null,
-      missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
-      loginActive: x.conn_status === null || x.conn_status === undefined ? null : x.conn_status === "active",
-      frozen: x.frozen as boolean,
-    }))
+    .map((x) => {
+      const platform = isPlatformId(x.platform) ? x.platform : null;
+      // M5a A5: the check-by-hand screen is for ONE state: the newest attempt is `unknown`, the tab is `publishing`, and nobody can look the post up.
+      const stuck = x.status === "publishing" && x.attempt_status === "unknown" && platform !== null && isStuckUnknown(platform, "unknown", providerFor);
+      const afterMs = stuck ? humanCheckAfterMsOf(platform, providerFor) : 0;
+      const ageMs = Number(x.attempt_age_ms ?? 0);
+      return {
+        variantId: x.variant_id as string,
+        platform,
+        status: x.status as string,
+        body: x.body as string,
+        connected: x.connected as boolean,
+        included: x.included as boolean,
+        linked: x.linked as boolean,
+        accountLabel: (x.account_label as string | null) ?? null,
+        externalUrl: (x.external_url as string | null) ?? null,
+        scheduledAt: x.scheduled_at ? new Date(x.scheduled_at) : null,
+        scheduledTimezone: (x.scheduled_timezone as string | null) ?? null,
+        retryAt: x.retry_at ? new Date(x.retry_at) : null,
+        attemptStatus: (x.attempt_status as string | null) ?? null,
+        attemptError: (x.error_message as string | null) ?? null,
+        attemptNumber: (x.attempt_number as number | null) ?? null,
+        missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
+        loginActive: x.conn_status === null || x.conn_status === undefined ? null : x.conn_status === "active",
+        frozen: x.frozen as boolean,
+        confirmedByYou: x.status === "published" && typeof x.external_post_id === "string" && x.external_post_id.startsWith("manual:"),
+        lastAttemptCode: (x.attempt_code as string | null) ?? null,
+        humanCheck: stuck
+          ? { attemptId: x.attempt_id as string, afterMs, ageMs, open: ageMs >= afterMs, minutesLeft: ageMs >= afterMs ? 0 : Math.ceil((afterMs - ageMs) / 60_000), canEdit: x.no_other_freeze === true }
+          : null,
+        wordsEditable: x.status === "failed" && x.attempt_code === ABSENT_BY_USER_CODE && x.frozen !== true,
+      };
+    })
     .sort((a, b) => order(a.platform) - order(b.platform));
   return { postId, main: post.rows[0].body as string, revision: post.rows[0].revision as number, tabs };
 }
