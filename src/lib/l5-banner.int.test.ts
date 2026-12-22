@@ -1,6 +1,7 @@
 // S-174 L5: the REAL post page (rendered from real rows) after "Send again": the green banner is there while the new try is on its way, and gone once the
 // new try has settled (answer lost again, or it went out). Postgres + FakeLinkedIn. Skipped when TEST_DATABASE_URL is not set (CI sets it).
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 let signedIn: { userId: string; workspaceId: string; email: string } | null = null;
@@ -15,6 +16,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {} }),
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
+}));
+// S-178 M1: the shared page frame may hold ASYNC server components (A4's expiry banner reads the database); the synchronous renderer used below cannot wait for
+// them ("A component suspended while responding to synchronous input"). The frame is not what these tests read, so it is replaced the way A4's and main's page tests do.
+vi.mock("@/components/sv/sv-shell", () => ({
+  SvShell: ({ children }: { children: ReactNode }) => createElement("div", { "data-testid": "shell" }, children),
+  whoIs: (email: string) => ({ name: email, initials: "T" }),
 }));
 
 import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
