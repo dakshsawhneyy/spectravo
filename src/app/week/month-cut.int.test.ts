@@ -294,6 +294,37 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(fewLane).toContain("Nothing is hidden.");
   }, 120_000);
 
+  it("T1 (S-200, kills mutant X2): LinkedIn posts that are 'not sure yet' (being sent, never confirmed) and are NOT among the chips drawn for their day still bring the month's 'not confirmed by their platform' line", async () => {
+    const { ws, user } = await newWs("unsure");
+    const li = (await p.pool.query(
+      `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version, status)
+       values ($1, $2, 'linkedin', 's214-linkedin', 's214 linkedin', 'FIXTURE-NOT-A-TOKEN', 1, 'active') returning id`,
+      [ws, user],
+    )).rows[0].id as string;
+    await bulk(ws, { n: 6, from: "2026-12-16 03:00", stepMinutes: 10, status: "published", platforms: ["bluesky"], label: "morning" }); // six live posts on Wed 16 Dec, 08:40-09:30 Kolkata
+    const unsureIds: string[] = [];
+    for (const [i, at] of ["2026-12-16T10:00:00Z", "2026-12-16T10:05:00Z"].entries()) {
+      const post = await p.pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, $4) returning id", [ws, user, randomUUID(), `NOT SURE ${i}`]);
+      const v = await p.pool.query(
+        `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, scheduled_timezone) values ($1, $2, $3, $4, 'publishing', $5, 'Asia/Kolkata') returning id`,
+        [ws, post.rows[0].id, li, `NOT SURE ${i}`, new Date(at)],
+      );
+      await p.pool.query(
+        "insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_message) values ($1, $2, 1, $3, 'unknown', $4)",
+        [ws, v.rows[0].id, `${v.rows[0].id}:1`, "We could not read LinkedIn's answer, so Spectravo cannot tell if this went out. Open LinkedIn and look at Posts."],
+      );
+      unsureIds.push(post.rows[0].id as string);
+    }
+    const month = await render({ view: "month" });
+    expect(countOf(month, "2026-12-16")).toBe(8);
+    for (const id of unsureIds) expect(cellOf(month, "2026-12-16"), "the not-sure posts are not drawn on their day").not.toContain(id);
+    expect(needsLine(month)).toBe(""); // nothing failed: the only line is the unsure one
+    const unsure = strip(/data-testid="needs-check"[\s\S]*?<\/p>/.exec(month)?.[0] ?? "");
+    expect(unsure).toContain("2 posts were not confirmed by their platform. They may or may not be live. Open each one and tell Spectravo what you found.");
+    // and the opened day does list them, with their 'not sure' state
+    expect(panelOf(await render({ view: "month", day: "2026-12-16" }))).toContain(unsureIds[1]);
+  }, 120_000);
+
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");
     await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata
