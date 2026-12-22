@@ -135,6 +135,8 @@ export type WeekRowInput = {
   /** S-174 F1: the error code of the newest attempt. `confirmed_absent_by_user` = a person looked and did not see the post (it can still show up later). Missing = not known. */
   attemptCode?: string | null;
   attemptCount: number;
+  /** S-174 L1: `post_variants.attempts_at_schedule` (attempts that do not count against the retry budget of the current schedule). Missing = 0. */
+  attemptsAtSchedule?: number;
   /** S-165 F1: this Missed post was paused for its login first (see missed-cause.ts). Absent/false = the old cause (the worker). */
   missedLoginEnded?: boolean;
   /** M5a A5: the post was marked live by the person ("It is live"): its saved id starts with `manual:`. The row says "confirmed by you". */
@@ -213,6 +215,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     scheduledTimezone: opts.timeZone,
     retryAt: input.retryAt,
     attemptCount: input.attemptCount,
+    attemptsAtSchedule: input.attemptsAtSchedule,
     maxAttempts: opts.maxAttempts,
     graceMinutes: opts.graceMinutes,
     now: opts.now,

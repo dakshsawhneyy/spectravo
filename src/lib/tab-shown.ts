@@ -13,6 +13,7 @@ export function shownOfTab(t: PostTab, graceMinutes: number, now?: Date): Shown 
     scheduledTimezone: t.scheduledTimezone,
     retryAt: t.retryAt,
     attemptCount: t.attemptNumber ?? 0,
+    attemptsAtSchedule: t.attemptsAtSchedule,
     maxAttempts: MAX_ATTEMPTS,
     graceMinutes,
     platform: t.platform ?? undefined,

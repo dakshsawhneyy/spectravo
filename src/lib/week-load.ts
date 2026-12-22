@@ -37,7 +37,7 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
                    when v.status = 'scheduled' then coalesce(v.retry_at, v.scheduled_at)
                    else coalesce(v.scheduled_at, v.updated_at) end as at,
               coalesce(c.platform, v.pending_platform) as platform,
-              a.status as attempt_status, a.error_message, a.error_code as attempt_code, a.n as attempt_count,
+              a.status as attempt_status, a.error_message, a.error_code as attempt_code, a.n as attempt_count, v.attempts_at_schedule,
               ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
          from post_variants v
          left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
@@ -71,6 +71,7 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
     attemptError: (x.error_message as string | null) ?? null,
     attemptCode: (x.attempt_code as string | null) ?? null,
     attemptCount: Number(x.attempt_count ?? 0),
+    attemptsAtSchedule: Number(x.attempts_at_schedule ?? 0),
     missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
     confirmedByYou: x.status === "published" && typeof x.external_post_id === "string" && x.external_post_id.startsWith("manual:"),
   }));

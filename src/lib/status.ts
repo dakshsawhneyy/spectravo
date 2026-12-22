@@ -33,6 +33,8 @@ export type VariantView = {
   retryAt?: Date | null;
   /** Attempts made so far, and how many the retry policy allows in total. */
   attemptCount?: number;
+  /** S-174 L1: `post_variants.attempts_at_schedule`: attempts that do not count against the budget of the current schedule. Missing = 0 (the old words). */
+  attemptsAtSchedule?: number;
   maxAttempts?: number;
   /** How late a post may still go out, in minutes (the "missed" window). */
   graceMinutes?: number;
@@ -185,12 +187,19 @@ export function describeVariant(v: VariantView): Shown {
     if (v.retryAt) {
       const made = v.attemptCount ?? 1;
       const max = v.maxAttempts ?? 4;
+      // S-174 L1: the budget counts from `attempts_at_schedule` (a re-schedule, a "Send again" and G1's refusal that was not counted all move it up),
+      // so the NEXT attempt is number `made + 1` but only try `made + 1 - base` of the budget. With base 0 (the normal case) the two are the same
+      // number and the words are exactly what they were: "(attempt 2 of 4)".
+      const base = Math.max(0, v.attemptsAtSchedule ?? 0);
+      const next = made + 1;
+      const counted = Math.min(next - base, max);
+      const nextWords = base === 0 ? `attempt ${Math.min(next, max)} of ${max}` : `attempt ${next}, which is try ${counted} of the ${max} Spectravo allows`;
       return {
         state: "retrying",
         label: "Retrying",
         detail:
           `Attempt ${made} did not go out${v.attempt?.errorMessage ? `: ${scrub(v.attempt.errorMessage)}` : "."} ` +
-          `Spectravo will try again at ${formatInZone(v.retryAt, v.scheduledTimezone ?? null)} (attempt ${Math.min(made + 1, max)} of ${max}).`,
+          `Spectravo will try again at ${formatInZone(v.retryAt, v.scheduledTimezone ?? null)} (${nextWords}).`,
         link: null,
         inFlight: v.retryAt.getTime() - now.getTime() < SOON_MS,
       };

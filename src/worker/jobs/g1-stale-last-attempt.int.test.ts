@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto";
 import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
 import { FakeLinkedIn } from "@/test-support/fake-linkedin";
 import { resumePaused } from "@/lib/connection-resume";
-import { describeVariant } from "@/lib/status";
+import { shownOfTab } from "@/lib/tab-shown";
+import { loadPostView } from "@/lib/post-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
@@ -103,10 +104,17 @@ describe.skipIf(!url)("S-168 G1: the stale-401 retry is not spent from the budge
     expect(a[a.length - 1].error_message).toContain("Spectravo will try again with the new login");
     expect((await p.alertRows(id)).map((x) => x.kind)).not.toContain("failed");
     expect(li.postsWithText("g1 last attempt")).toHaveLength(0);
-    // the words on the page are now about a retry that exists
-    const shown = describeVariant({ status: v.status, externalUrl: null, attempt: { status: "failed", errorMessage: a[a.length - 1].error_message }, retryAt: v.retry_at, scheduledAt: v.scheduled_at, scheduledTimezone: "UTC", attemptCount: MAX_ATTEMPTS, maxAttempts: MAX_ATTEMPTS, platform: "linkedin" });
+    // the words on the page are now about a retry that exists. Read through the REAL loader and the page's own reading, the way the post page does (L1:
+    // the sentence must count the way the budget counts: the 5th attempt is the 5th, never "attempt 4 of 4")
+    const postId = (await p.pool.query("select post_id from post_variants where id = $1", [id])).rows[0].post_id as string;
+    const tab = (await loadPostView(p.workspaceId, postId))!.tabs.find((t) => t.variantId === id)!;
+    expect(tab).toMatchObject({ attemptNumber: MAX_ATTEMPTS, attemptsAtSchedule: 1 });
+    const shown = shownOfTab(tab, 15);
     expect(shown.state).toBe("retrying");
     expect(shown.detail).toContain("Spectravo will try again at");
+    expect(shown.detail).toContain("Attempt 4 did not go out");
+    expect(shown.detail).toContain("(attempt 5, which is try 4 of the 4 Spectravo allows)");
+    expect(shown.detail).not.toContain("attempt 4 of 4");
 
     // and it really does: the retry goes out with the NEW login, once
     await p.setRetryDue(id, -1000);
