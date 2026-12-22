@@ -140,7 +140,12 @@ describe.skipIf(!url)("S-184 idle timeout (real Postgres, controllable clock)", 
   it("the absolute limit holds even if a row's idle deadline was written far in the future (the check does not trust expires_at alone)", async () => {
     await signIn(at(0));
     await pool.query("update sessions set expires_at = $2 where token_hash = $1", [sha(token()), at(400)]);
+    expect(await auth.getCurrentUser(at(31))).toBeNull(); // first look is after day 30: refused by created_at + 30 d, whatever expires_at says
+    expect((await row())!.expires_at).toEqual(at(400)); // and a refused look moves nothing
+    await signIn(at(0));
+    await pool.query("update sessions set expires_at = $2 where token_hash = $1", [sha(token()), at(400)]);
     expect(await auth.getCurrentUser(at(29))).not.toBeNull();
+    expect((await row())!.expires_at).toEqual(at(30)); // a use pulls a too-far deadline back to the absolute end
     expect(await auth.getCurrentUser(at(30))).toBeNull();
   });
 
