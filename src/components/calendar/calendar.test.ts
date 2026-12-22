@@ -365,6 +365,16 @@ describe("the calendar writes nothing", () => {
     expect(source("src/lib/week-view-calendar.ts")).toContain('from "@/lib/week-view"'); // toWeekRow -> describeVariant
     expect(source("src/lib/week-view-calendar.ts")).not.toMatch(/from "@\/lib\/status"/); // never imports or re-implements it directly
   });
+  it("S-214 N4: the green 'now' line is under the chips (z-index 0, chips are positioned and come after it), so it never strikes through a chip's text", () => {
+    const css = source("src/app/sv/sv-calendar.css");
+    const now = /\.sv \.cal-now \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(now).toMatch(/position: absolute/);
+    expect(now).toMatch(/z-index: 0;/);
+    const chip = /\.sv \.cal-chip \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(chip).toMatch(/position: relative/);
+    expect(chip).not.toMatch(/z-index/);
+    // the line is the first child of its hour (pinned above, `data-hour="13"><span class="cal-now"`), so every chip of that hour comes after it and is drawn on top
+  });
   it("every animation and transition of the calendar's CSS is switched off for prefers-reduced-motion", () => {
     const css = source("src/app/sv/sv-calendar.css");
     const calm = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
