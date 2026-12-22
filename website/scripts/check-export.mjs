@@ -2,12 +2,15 @@
 // Crawls website/out for broken internal links and assets and checks the free tool pages. Exits 1 on any problem.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import fs from "node:fs";
 import { checkExport } from "./lib/export-check.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = process.argv[2] ?? path.join(here, "..", "out");
 const basePath = (process.env.SITE_BASE_PATH ?? "").trim().replace(/^\/+|\/+$/g, "");
-const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, "") });
+// the outside addresses the tools may cite (src/lib/tools/verified-sources.json; re-checked by hand with `npm run check:sources`)
+const allowedExternal = JSON.parse(fs.readFileSync(path.join(here, "..", "src", "lib", "tools", "verified-sources.json"), "utf8")).sources.map((s) => s.url);
+const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""), allowedExternal });
 for (const n of notes) console.log(n);
 console.log(`tool-page code checked in ${stats.toolChunks.length} file(s): ${stats.toolChunks.join(", ")}`);
 if (errors.length) {

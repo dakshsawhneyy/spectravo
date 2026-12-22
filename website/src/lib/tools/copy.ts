@@ -5,8 +5,8 @@
 // something, the text says that, and says what this tool assumes instead.
 import type { PlatformId } from "@/platforms/rules";
 
-/** When the platforms' own pages were last read for these rules (the app's rules files say the same date). Update it only when they are re-read. */
-export const RULES_READ_ON = "5 Dec 2026";
+/** When the platforms' own pages were last read for these rules (the app's rules files still carry their own, older date). Update it only when they are re-read. */
+export const RULES_READ_ON = "22 Dec 2026";
 
 export type PlatformCopy = {
   name: string;
@@ -45,7 +45,7 @@ export const PLATFORM_COPY: Record<PlatformId, PlatformCopy> = {
       "Links are counted in full, letter by letter. The Bluesky app itself shortens how a long link looks while you type (we read its code on 5 Dec 2026), so for the same text it can show a smaller number than this page does. Full length is the safe number.",
     ],
     estimate: "Counted with your browser's built-in text rules. A very new emoji that your browser does not know yet may be counted as several characters.",
-    source: { label: "Bluesky: post record definition", url: "https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json" },
+    source: { label: "Bluesky: post record definition", url: "https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/post.json" },
   },
   threads: {
     name: "Threads",

@@ -3,10 +3,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 // @ts-expect-error plain .mjs without types
 import { checkExport } from "./lib/export-check.mjs";
 
 const ORIGIN = "https://example.github.io";
+const GOOD_SOURCE = "https://docs.example.org/limits";
+const ALLOWED = [GOOD_SOURCE];
 const CSP = "connect-src &#x27;self&#x27;; img-src &#x27;self&#x27; data:; form-action &#x27;none&#x27;; base-uri &#x27;self&#x27;; object-src &#x27;none&#x27;";
 const toolPage = (slug: string, over: Record<string, string> = {}) => `<!DOCTYPE html><html lang="en"><head>
 <meta name="viewport" content="width=device-width"/>
@@ -43,7 +46,7 @@ afterEach(() => {
 const run = (over?: Parameters<typeof site>[0], basePath = "/spectravo") => {
   const dir = site(over);
   dirs.push(dir);
-  return checkExport(dir, { basePath, origin: ORIGIN }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
+  return checkExport(dir, { basePath, origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
 };
 
 describe("check:export on a small good site", () => {
@@ -92,7 +95,51 @@ describe("each planted fault is reported", () => {
     fs.writeFileSync(path.join(dir, "index.html"), `<html><body><h1 id="top">Home</h1><a href="/tools/one/">one</a></body></html>`);
     fs.writeFileSync(path.join(dir, "tools/one/index.html"), fs.readFileSync(path.join(dir, "tools/one/index.html"), "utf8").replace(/\/spectravo\//g, "/"));
     fs.writeFileSync(path.join(dir, "_next/static/chunks/a.css"), `body{background:url(../media/f.woff2)}`);
-    const r = checkExport(dir, { basePath: "", origin: ORIGIN }) as { errors: string[] };
+    const r = checkExport(dir, { basePath: "", origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[] };
     expect(r.errors).toEqual([]);
+  });
+});
+
+describe("source links in a tool page's own text (S-193 F2)", () => {
+  const inMain = (url: string) => ({ tool: { extra: `<a href="${url}" target="_blank" rel="noopener noreferrer">source</a>` } });
+  it("a link on the verified list passes", () => {
+    expect(run(inMain(GOOD_SOURCE)).errors).toEqual([]);
+  });
+  it("a link that is not on the list is reported (a dead or invented address)", () => {
+    expect(run(inMain("https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/post.json")).errors.join("\n")).toMatch(/not on the verified list/);
+  });
+  it("a listed address with a changed path or query is not the listed address", () => {
+    expect(run(inMain(`${GOOD_SOURCE}/other`)).errors.join("\n")).toMatch(/not on the verified list/);
+    expect(run(inMain(`${GOOD_SOURCE}?v=2`)).errors.join("\n")).toMatch(/not on the verified list/);
+  });
+  it("a #fragment on a listed address is fine", () => {
+    expect(run(inMain(`${GOOD_SOURCE}#section`)).errors).toEqual([]);
+  });
+  it("the site's own header/footer links (outside <main>) are not the tools' copy and are left alone", () => {
+    const dir = site();
+    dirs.push(dir);
+    const f = path.join(dir, "tools/one/index.html");
+    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("<a href=\"#main\">skip</a>", `<a href="#main">skip</a><footer><a href="https://github.com/example/repo">repo</a></footer>`));
+    expect((checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[] }).errors).toEqual([]);
+  });
+  it("checkExport refuses to run without a list (no list, no check)", () => {
+    const dir = site();
+    dirs.push(dir);
+    expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN })).toThrow(/allowedExternal/);
+  });
+  it("the real command (scripts/check-export.mjs) reads the real list: a good site with an unlisted source link exits 1, a listed one exits 0", () => {
+    const real = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "lib", "tools", "verified-sources.json"), "utf8")).sources[0].url as string;
+    const run1 = (url: string) => {
+      const dir = site(inMain(url));
+      dirs.push(dir);
+      try {
+        execFileSync(process.execPath, [path.join(__dirname, "check-export.mjs"), dir], { env: { ...process.env, SITE_BASE_PATH: "/spectravo", SITE_ORIGIN: ORIGIN }, stdio: "pipe" });
+        return 0;
+      } catch (e) {
+        return (e as { status: number }).status;
+      }
+    };
+    expect(run1(real)).toBe(0);
+    expect(run1("https://example.invalid/not-listed")).toBe(1);
   });
 });
