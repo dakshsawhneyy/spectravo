@@ -224,7 +224,9 @@ export type CalChip = {
  * word, the first line), then what only a screen reader needs (the platform and the day). `when` is the time as drawn ("14:30", or "Mon 21 Dec, 14:30" in a lane).
  */
 export function chipName(c: { when: string; label: string; text: string; platformName: string; day: string }): string {
-  return `${c.when} ${c.label} ${c.text}. ${c.platformName}, ${dayLong(c.day)}`;
+  // the first line may already end its own sentence ("... its time."): then no second full stop (S-214 N4)
+  const stop = /[.!?\u2026]$/.test(c.text) ? "" : ".";
+  return `${c.when} ${c.label} ${c.text}${stop} ${c.platformName}, ${dayLong(c.day)}`;
 }
 
 /** The first line of a post (first non-empty line, one space between words), cut at `max`. */

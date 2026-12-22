@@ -255,6 +255,14 @@ describe("a chip says what the one shared function says", () => {
     expect(chip).toMatchObject({ time: "14:30", hour: 14, minute: 870, day: "2026-12-18", openHref: "/posts/p1", platformName: "LinkedIn", text: "Line one is here" });
     expect(chip.sentence).toBe("14:30 Scheduled Line one is here. LinkedIn, Friday 18 December");
   });
+  it("S-214 N4: a first line that already ends in a full stop (or ! ? or an ellipsis) does not get a second one in the screen-reader sentence, and the drawn words are still inside it", () => {
+    for (const [body, said] of [["Live now: the new week view.", "Live now: the new week view."], ["Is it live?", "Is it live?"], ["Done!", "Done!"], ["x".repeat(200), `${"x".repeat(89)}\u2026`]] as const) {
+      const chip = toChip(input({ variantId: "v", postId: "p1", platform: "linkedin", body, at: new Date("2026-12-18T09:00:00Z") }), KOLKATA);
+      expect(chip.sentence, body).toBe(`14:30 Scheduled ${said} LinkedIn, Friday 18 December`);
+      expect(chip.sentence, body).not.toContain("..");
+    }
+    expect(toChip(input({ variantId: "v", postId: "p1", platform: "linkedin", body: "No stop here", at: new Date("2026-12-18T09:00:00Z") }), KOLKATA).sentence).toBe("14:30 Scheduled No stop here. LinkedIn, Friday 18 December");
+  });
   it("the first line: the first line with words, one space between words, cut with an ellipsis, 'No text' for nothing", () => {
     expect(firstLine("\n\n  hello   world \nsecond")).toBe("hello world");
     expect(firstLine("")).toBe("No text");
