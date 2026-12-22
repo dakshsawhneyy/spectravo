@@ -4,6 +4,7 @@ import { Icon, IconSprite } from "@/components/sv/icons";
 import { ExportFooterLinks } from "@/components/sv/export-links";
 import { BrowserZone } from "@/components/sv/browser-zone";
 import { ThemeToggle } from "@/components/sv/theme-toggle";
+import { ExpiryBanner } from "@/components/wizard/expiry-banner";
 import "@/app/sv/sv.css";
 import "@/app/sv/sv-pages.css";
 import "@/app/sv/sv-week.css";
@@ -52,6 +53,7 @@ export function SvShell({
             </button>
           </form>
         </header>
+        <ExpiryBanner />
         <main id="top">{children}</main>
         <footer>
           <p>

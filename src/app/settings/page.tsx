@@ -6,7 +6,10 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { configuredChannels } from "@/lib/alerts";
 import { getCurrentUser } from "@/lib/auth";
 import { getPool } from "@/lib/db";
+import { isOAuthPlatform } from "@/lib/platform-apps";
+import { CONNECTABLE_NOW } from "@/lib/platform-status";
 import { isValidTimeZone } from "@/lib/schedule-time";
+import { getProvider } from "@/providers";
 import { SETTINGS_NOTICES, accountRows, alertWords, currentZoneName, timeZoneChoices, type ConnectionRow } from "@/lib/settings-view";
 
 export const dynamic = "force-dynamic";
@@ -29,14 +32,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     "select platform, account_label, status, status_reason, hard_expires_at from connections where workspace_id = $1 order by platform, created_at",
     [user.workspaceId],
   );
+  // How many posts wait paused for each platform's login (M5a A3 pauses them when a login ends). One login per platform, so a count per platform is a count per login.
+  const pausedRows = await pool.query(
+    "select c.platform, count(*)::int as n from post_variants v join connections c on c.id = v.connection_id and c.workspace_id = v.workspace_id where v.workspace_id = $1 and v.status = 'paused' group by c.platform",
+    [user.workspaceId],
+  );
+  const pausedBy = new Map<string, number>(pausedRows.rows.map((x) => [x.platform as string, Number(x.n)]));
   const connections: ConnectionRow[] = c.rows.map((x) => ({
     platform: x.platform as string,
     accountLabel: x.account_label as string,
     status: x.status as string,
     statusReason: (x.status_reason as string | null) ?? null,
     hardExpiresAt: x.hard_expires_at ? new Date(x.hard_expires_at) : null,
+    pausedPosts: pausedBy.get(x.platform as string) ?? 0,
   }));
-  const accounts = accountRows(connections, timeZone);
+  // A platform with a connect wizard that works in this version can be connected from here (the composer's own switch is a separate thing).
+  const accounts = accountRows(connections, timeZone, { canConnect: (p) => CONNECTABLE_NOW[p] || (isOAuthPlatform(p) && Boolean(getProvider(p)?.oauth)) });
   const alerts = alertWords(configuredChannels(), { discord: Boolean(process.env.DISCORD_WEBHOOK_URL?.trim()), ntfy: Boolean(process.env.NTFY_TOPIC?.trim()) });
   const zones = timeZoneChoices(timeZone);
 
@@ -100,7 +111,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <span className="ptile"><PIcon id={a.platform} /></span>
               <div className="acc-main">
                 <span className="acc-name">{a.name}</span>
-                <span className="acc-line"><strong>{a.headline}.</strong>{a.line ? ` ${a.line}` : ""}</span>
+                <span className="acc-line" data-testid="account-line"><strong>{a.headline}.</strong>{a.line ? ` ${a.line}` : ""}</span>
                 {a.link ? <span><Link className="link-btn" href={a.link.href}>{a.link.text}</Link></span> : null}
               </div>
             </li>
