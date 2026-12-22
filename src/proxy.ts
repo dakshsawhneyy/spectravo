@@ -1,4 +1,5 @@
-// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Two jobs:
+// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Three jobs:
+//   0. Refuse a request whose Host header is not one the app is meant to be reached at (DNS rebinding; src/lib/host-allow.ts), plain 400.
 //   1. Refuse a request that could be cross-site request forgery (rules and reasons: src/lib/csrf.ts).
 //      Pages and assets are only READ (GET), so they pass untouched; the check bites on POST/PUT/PATCH/DELETE, which is every Server
 //      Action call and every route handler that changes something.
@@ -6,6 +7,7 @@
 //      Strict-Transport-Security when the request came in over https (src/lib/security-headers.ts).
 import { NextResponse, type NextRequest } from "next/server";
 import { checkRequestOrigin } from "@/lib/csrf";
+import { hostRefusedText, isAllowedHost } from "@/lib/host-allow";
 import { HSTS, buildCsp, isHttpsRequest, newNonce } from "@/lib/security-headers";
 
 export function proxy(request: NextRequest) {
@@ -17,6 +19,11 @@ export function proxy(request: NextRequest) {
     if (https) res.headers.set("Strict-Transport-Security", HSTS);
     return res;
   };
+
+  // Before everything else, for every method (a rebinding page READS the app with plain GETs): is this a Host we answer to? (src/lib/host-allow.ts)
+  if (!isAllowedHost(request.headers, process.env)) {
+    return setHeaders(new NextResponse(hostRefusedText(process.env), { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Spectravo-Refused": "host_not_allowed" } }));
+  }
 
   const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL, requestProtocol: request.nextUrl.protocol });
   if (!verdict.ok) {

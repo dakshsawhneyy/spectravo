@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { HSTS, buildCsp, isHttpsRequest, newNonce } from "./security-headers";
 import { proxy } from "../proxy";
@@ -79,6 +79,16 @@ describe("S-136 isHttpsRequest and HSTS", () => {
 });
 
 describe("S-136 the proxy sets them (real NextRequest objects)", () => {
+  // S-184: the proxy refuses a Host it does not know; these requests are for app.example.test:3000, so that is the configured address here.
+  const savedBase = process.env.APP_BASE_URL;
+  beforeAll(() => {
+    process.env.APP_BASE_URL = "http://app.example.test:3000";
+  });
+  afterAll(() => {
+    if (savedBase === undefined) delete process.env.APP_BASE_URL;
+    else process.env.APP_BASE_URL = savedBase;
+  });
+
   const req = (method: string, headers: Record<string, string> = {}) => new NextRequest("http://app.example.test:3000/", { method, headers: { host: "app.example.test:3000", ...headers } });
 
   it("a page answer carries a CSP with a nonce, and the same policy goes to Next in the request headers (so Next stamps the scripts)", () => {

@@ -1,0 +1,226 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { configuredHost, hostRefusedText, isAllowedHost, loopbackPorts, parseHostHeader, proxyHops } from "./host-allow";
+import { trustedProxyHops } from "./login-limit";
+import { proxy } from "../proxy";
+
+// S-184 item 2: the Host allow-list (DNS rebinding). Every accepted form of the list in src/lib/host-allow.ts and docs/security.md has a
+// test here, and so has every way that was thought of to get round it.
+const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
+const ok = (host: string | undefined, env: Record<string, string | undefined> = {}, extra: Record<string, string> = {}) => isAllowedHost(h({ ...(host === undefined ? {} : { host }), ...extra }), env);
+
+describe("S-184 Host allow-list: the accepted forms", () => {
+  it("form 2, no configuration at all: localhost, 127.0.0.1 and [::1] on port 3000 (an SSH tunnel to 3000, docker compose on your machine)", () => {
+    for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "LOCALHOST:3000", "Localhost:3000"]) expect(ok(host), host).toBe(true);
+  });
+
+  it("form 2: the port the server really listens on (PORT, which Next.js sets itself), SPECTRAVO_PORT (compose) and the port of APP_BASE_URL; nothing else", () => {
+    expect(ok("localhost:3456", { PORT: "3456" })).toBe(true);
+    expect(ok("127.0.0.1:3456", { PORT: "3456" })).toBe(true);
+    expect(ok("localhost:3001", { SPECTRAVO_PORT: "3001" })).toBe(true);
+    expect(ok("localhost:8080", { APP_BASE_URL: "https://app.example.test" })).toBe(false);
+    expect(ok("localhost:8080", { APP_BASE_URL: "http://localhost:8080" })).toBe(true);
+    expect(ok("localhost:443", { APP_BASE_URL: "https://app.example.test" })).toBe(true); // the configured URL's own port, on the machine itself (a local proxy)
+    // PORT replaces the 3000 default, it does not add to it; an unrelated port stays refused
+    expect(ok("localhost:3000", { PORT: "3456" })).toBe(false);
+    expect(ok("localhost:3457", { PORT: "3456" })).toBe(false);
+  });
+
+  it("form 2 needs an explicit port: bare `localhost` is port 80, which is only ours when APP_BASE_URL says so", () => {
+    expect(ok("localhost")).toBe(false);
+    expect(ok("127.0.0.1")).toBe(false);
+    expect(ok("localhost", { APP_BASE_URL: "http://localhost" })).toBe(true); // form 1
+  });
+
+  it("form 1: the host of APP_BASE_URL, with its port (name and port both)", () => {
+    const env = { APP_BASE_URL: "https://spectravo.example.test" };
+    expect(ok("spectravo.example.test", env)).toBe(true);
+    expect(ok("SPECTRAVO.Example.TEST", env)).toBe(true);
+    expect(ok("spectravo.example.test:443", env)).toBe(true); // the default port written out
+    expect(ok("spectravo.example.test:80", env)).toBe(false);
+    expect(ok("spectravo.example.test:8443", env)).toBe(false);
+    const withPort = { APP_BASE_URL: "http://spectravo.example.test:8080" };
+    expect(ok("spectravo.example.test:8080", withPort)).toBe(true);
+    expect(ok("spectravo.example.test", withPort)).toBe(false);
+    expect(ok("spectravo.example.test:80", withPort)).toBe(false);
+    expect(ok("app.example.test", { APP_BASE_URL: "http://app.example.test" })).toBe(true);
+    expect(ok("app.example.test:80", { APP_BASE_URL: "http://app.example.test" })).toBe(true);
+    expect(ok("[::1]:3000", { APP_BASE_URL: "http://[::1]:3000" })).toBe(true);
+  });
+
+  it("form 3: behind your own proxy (TRUSTED_PROXY_HOPS >= 1) the LAST X-Forwarded-Host entry counts when it is the configured host, even if Host is the proxy's upstream name", () => {
+    const env = { APP_BASE_URL: "https://spectravo.example.test", TRUSTED_PROXY_HOPS: "1" };
+    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test" })).toBe(true);
+    expect(ok("web:3000", env, { "x-forwarded-host": "spectravo.example.test:443" })).toBe(true);
+    expect(ok("web:3000", env, { "x-forwarded-host": "evil.example, spectravo.example.test" })).toBe(true); // the proxy appended its own entry last
+    expect(ok(undefined, env, { "x-forwarded-host": "spectravo.example.test" })).toBe(true);
+  });
+});
+
+describe("S-184 Host allow-list: what is refused", () => {
+  const env = { APP_BASE_URL: "https://spectravo.example.test", PORT: "3000" };
+
+  it("another name (the rebinding attacker's own), however it is written", () => {
+    for (const host of ["evil.example", "evil.example:3000", "rebind.example.test:3000", "127.0.0.1.evil.example:3000", "localhost.evil.example:3000", "spectravo.example.test.evil.example", "evilspectravo.example.test", "xspectravo.example.test"]) {
+      expect(ok(host, env), host).toBe(false);
+    }
+  });
+
+  it("a name that only starts or ends like ours, or hides ours inside user info / a path", () => {
+    for (const host of ["spectravo.example.test@evil.example", "evil.example@spectravo.example.test", "localhost:3000@evil.example", "evil.example#@localhost:3000", "evil.example/localhost:3000", "localhost:3000/", "localhost:3000 evil.example", "localhost:3000\tevil.example"]) {
+      expect(ok(host, env), host).toBe(false);
+    }
+  });
+
+  it("other loopback-looking addresses and other ports", () => {
+    for (const host of ["127.0.0.2:3000", "127.1:3000", "0.0.0.0:3000", "2130706433:3000", "0x7f.0.0.1:3000", "[::ffff:127.0.0.1]:3000", "[::]:3000", "localhost:3001", "localhost:80", "localhost:0", "localhost:65536", "localhost:03000", "localhost:+3000", "localhost:3000:3000"]) {
+      expect(ok(host, env), host).toBe(false);
+    }
+  });
+
+  it("a trailing dot, an empty port, a list of hosts, non-ASCII names, an empty or missing Host", () => {
+    for (const host of ["localhost.:3000", "spectravo.example.test.", "localhost:", "localhost:3000, evil.example", "evil.example, localhost:3000", "lоcalhost:3000" /* Cyrillic o */, "localhоst:3000", "", " ", ":3000", "[::1:3000", "::1:3000"]) {
+      expect(ok(host, env), JSON.stringify(host)).toBe(false);
+    }
+    expect(ok(undefined, env)).toBe(false);
+  });
+
+  it("X-Forwarded-Host is ignored without TRUSTED_PROXY_HOPS: the attacker's page can set it (it is not a forbidden header), only Host is out of its reach", () => {
+    expect(ok("evil.example:3000", env, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
+    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "0" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
+    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "banana" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false);
+    expect(ok("evil.example:3000", { ...env, TRUSTED_PROXY_HOPS: "9" }, { "x-forwarded-host": "spectravo.example.test" })).toBe(false); // out of range counts as 0
+  });
+
+  it("with TRUSTED_PROXY_HOPS the header still has to be the CONFIGURED host: not localhost, not another name, not the first (client-written) entry", () => {
+    const withProxy = { ...env, TRUSTED_PROXY_HOPS: "1" };
+    expect(ok("web:3000", withProxy, { "x-forwarded-host": "evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { "x-forwarded-host": "localhost:3000" })).toBe(false);
+    expect(ok("web:3000", withProxy, { "x-forwarded-host": "spectravo.example.test, evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { "x-forwarded-host": "spectravo.example.test.evil.example" })).toBe(false);
+    expect(ok("web:3000", withProxy, { "x-forwarded-host": "" })).toBe(false);
+    expect(ok("web:3000", withProxy, {})).toBe(false);
+    // and without APP_BASE_URL there is nothing for it to match
+    expect(ok("web:3000", { TRUSTED_PROXY_HOPS: "1" }, { "x-forwarded-host": "localhost:3000" })).toBe(false);
+  });
+
+  it("an unset or broken APP_BASE_URL adds nothing (and never widens the list); the loopback forms keep the owner able to get in", () => {
+    for (const base of [undefined, "", "not a url", "ftp://spectravo.example.test", "javascript:alert(1)", "http://", "//spectravo.example.test"]) {
+      expect(ok("spectravo.example.test", { APP_BASE_URL: base }), String(base)).toBe(false);
+      expect(ok("localhost:3000", { APP_BASE_URL: base }), String(base)).toBe(true);
+    }
+    expect(configuredHost("https://user:pw@spectravo.example.test/path?q#f")?.name).toBe("spectravo.example.test"); // path and user info never become part of the host
+  });
+
+  it("a wildcard or a '*' in the environment is not a feature", () => {
+    expect(ok("evil.example", { APP_BASE_URL: "https://*.example.test" })).toBe(false);
+    expect(ok("evil.example:3000", { PORT: "*" })).toBe(false);
+    expect(loopbackPorts({ PORT: "*", SPECTRAVO_PORT: "abc" })).toEqual(["3000"]);
+  });
+});
+
+describe("S-184 Host allow-list: parsing and the small helpers", () => {
+  it("parseHostHeader keeps name and port, lower-cased, and returns null for everything that is not exactly that", () => {
+    expect(parseHostHeader("Example.COM:8080")).toEqual({ name: "example.com", port: "8080" });
+    expect(parseHostHeader("example.com")).toEqual({ name: "example.com", port: null });
+    expect(parseHostHeader("[::1]:3000")).toEqual({ name: "[::1]", port: "3000" });
+    for (const bad of ["a b", "a@b", "a/b", "a?b", "a#b", "a,b", "a:b", "-", ".a", "a.", "a:99999", "a:0", "a:08"]) expect(parseHostHeader(bad), bad).toBeNull();
+    expect(parseHostHeader(null)).toBeNull();
+    expect(parseHostHeader(undefined)).toBeNull();
+  });
+
+  it("proxyHops reads TRUSTED_PROXY_HOPS exactly like the login limit does (the copy must not drift)", () => {
+    for (const v of [undefined, "", "0", "1", "2", "5", "6", "-1", "1.5", "abc", " 1 "]) expect(proxyHops({ TRUSTED_PROXY_HOPS: v }), String(v)).toBe(trustedProxyHops({ TRUSTED_PROXY_HOPS: v }));
+  });
+
+  it("the refusal text names the setting and the local addresses, and holds nothing the request sent", () => {
+    const text = hostRefusedText({ PORT: "3000", SPECTRAVO_PORT: "3001" });
+    expect(text).toContain("APP_BASE_URL");
+    expect(text).toContain("http://localhost:3000");
+    expect(text).toContain("http://127.0.0.1:3001");
+    expect(text).toContain("TRUSTED_PROXY_HOPS");
+  });
+});
+
+// The same rules, through the real proxy function with real NextRequest objects: what a browser or curl would meet.
+describe("S-184 Host allow-list: through src/proxy.ts", () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    for (const k of ["APP_BASE_URL", "PORT", "SPECTRAVO_PORT", "TRUSTED_PROXY_HOPS"]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+  const call = (method: string, host: string | undefined, headers: Record<string, string> = {}, url = "http://localhost:3000/") =>
+    proxy(new NextRequest(url, { method, headers: { ...(host === undefined ? {} : { host }), ...headers } }));
+
+  it("a request for an unknown Host is answered 400 with a fixed plain-text page, for GET and POST alike, and nothing it sent is echoed", async () => {
+    process.env.APP_BASE_URL = "http://localhost:3000";
+    for (const method of ["GET", "POST", "HEAD", "PUT"]) {
+      const res = call(method, "rebind.evil.example:3000", { cookie: "spectravo_session=secret-session-value", origin: "http://rebind.evil.example:3000" });
+      expect(res.status, method).toBe(400);
+      expect(res.headers.get("x-spectravo-refused")).toBe("host_not_allowed");
+      expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+      const body = await res.text();
+      expect(body).toContain("does not answer to this address");
+      expect(body).not.toContain("rebind.evil.example");
+      expect(body).not.toContain("secret-session-value");
+    }
+  });
+
+  it("the Host rule comes before the CSRF rule: a cross-site POST to an unknown Host is a 400 (host), not a 403", () => {
+    process.env.APP_BASE_URL = "http://localhost:3000";
+    const res = call("POST", "evil.example:3000", { origin: "https://evil.example", "sec-fetch-site": "cross-site" });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("x-spectravo-refused")).toBe("host_not_allowed");
+  });
+
+  it("the legitimate forms pass on (the response is Next's 'continue' marker): 127.0.0.1, localhost, the configured domain, a proxy with X-Forwarded-Host", () => {
+    process.env.APP_BASE_URL = "https://spectravo.example.test";
+    process.env.PORT = "3000";
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    const cases: [string, string, Record<string, string>][] = [
+      ["127.0.0.1:3000", "http://127.0.0.1:3000/", {}],
+      ["localhost:3000", "http://localhost:3000/", {}],
+      ["[::1]:3000", "http://[::1]:3000/", {}],
+      ["spectravo.example.test", "https://spectravo.example.test/", { "x-forwarded-proto": "https" }],
+      ["web:3000", "http://web:3000/", { "x-forwarded-host": "spectravo.example.test", "x-forwarded-proto": "https" }],
+    ];
+    for (const [host, url, extra] of cases) {
+      const res = call("GET", host, extra, url);
+      expect(res.status, host).not.toBe(400);
+      expect(res.headers.get("x-middleware-next"), host).toBe("1");
+    }
+  });
+
+  it("an own-origin POST on a legitimate Host still passes (the Host rule did not change the CSRF rule)", () => {
+    process.env.APP_BASE_URL = "http://localhost:3000";
+    const res = call("POST", "localhost:3000", { origin: "http://localhost:3000" });
+    expect(res.status).not.toBe(400);
+    expect(res.status).not.toBe(403);
+  });
+
+  it("an owner whose APP_BASE_URL is wrong (a typo) is not locked out: localhost on the server's own port still works, and the refusal page tells what to do", async () => {
+    process.env.APP_BASE_URL = "https://spectravo.exmaple.test";
+    process.env.PORT = "3000";
+    expect(call("GET", "localhost:3000").status).not.toBe(400);
+    const refused = call("GET", "spectravo.example.test", { "x-forwarded-proto": "https" }, "https://spectravo.example.test/");
+    expect(refused.status).toBe(400);
+    const body = await refused.text();
+    expect(body).toContain("http://localhost:3000");
+    expect(body).toContain("APP_BASE_URL");
+  });
+
+  it("the matcher runs this rule on every page and route: it skips only the build's own static files (a rebinding page reads pages with GET)", async () => {
+    const { config } = await import("../proxy");
+    const re = new RegExp(`^${config.matcher[0]}$`);
+    for (const p of ["/", "/api/health", "/api/export", "/compose", "/security", "/posts/abc", "/week"]) expect(re.test(p), p).toBe(true);
+  });
+
+  it("a missing Host header is refused", () => {
+    process.env.APP_BASE_URL = "http://localhost:3000";
+    expect(call("GET", undefined).status).toBe(400);
+  });
+});
