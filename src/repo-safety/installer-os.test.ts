@@ -390,3 +390,33 @@ describe.skipIf(!shellWorks)("S-172 E: the Windows-drive note (the real note_if_
     expect(i).toBeLessThan(main.indexOf("pick_project"));
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// F. First install, first screen: web and worker use the image that `migrate` builds. Compose tried to PULL it first and printed
+//    "Error pull access denied for <name>" twice (executed: 2 lines on Compose 2.40.3, 0 with pull_policy: never; both installs healthy).
+
+/** The text of one service in docker-compose.yml (from `  name:` to the next service). */
+function serviceBlock(compose: string, name: string): string {
+  const m = new RegExp(String.raw`^  ${name}:\n([\s\S]*?)(?=^  [a-z]+:\n|^volumes:)`, "m").exec(compose);
+  return m ? m[1] : "";
+}
+
+describe("S-172 F: no scary 'pull access denied' on a first install", () => {
+  const compose = readRepoFile("docker-compose.yml");
+  it("web and worker never pull the image that migrate builds", () => {
+    for (const s of ["web", "worker"]) {
+      const block = serviceBlock(compose, s);
+      expect(block, `service ${s} found`).toContain("image: ${COMPOSE_PROJECT_NAME}:local");
+      expect(block, `${s} has pull_policy: never`).toMatch(/^ {4}pull_policy: never\b/m);
+      expect(block, `${s} must not build (migrate builds the one image)`).not.toMatch(/^ {4}build:/m);
+    }
+  });
+  it("migrate is the one that builds, and it must be allowed to (no pull_policy: never there)", () => {
+    const block = serviceBlock(compose, "migrate");
+    expect(block).toMatch(/^ {4}build: \.$/m);
+    expect(block).not.toMatch(/pull_policy/);
+  });
+  it("postgres can still be pulled (it is not built here)", () => {
+    expect(serviceBlock(compose, "postgres")).not.toMatch(/pull_policy/);
+  });
+});
