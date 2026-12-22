@@ -121,6 +121,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
     pausedCount: row.paused_count ?? undefined,
     loginEnded: row.login_ended_missed === true,
+    lookedNotSeen: row.error_code === ABSENT_BY_USER_CODE,
     loginActive: row.conn_status === "active",
   };
 }

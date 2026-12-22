@@ -10,6 +10,7 @@ import { isHumanOnly } from "@/lib/human-only";
 import { openToCheckLine, platformName } from "@/lib/platform-name";
 import { formatInZone, resolveLocalTime } from "@/lib/schedule-time";
 import { describeVariant, type ShownState } from "@/lib/status";
+import { earlierLookWords } from "@/lib/check-by-hand-words";
 import { PLATFORM_IDS, isPlatformId, type PlatformId } from "@/platforms/rules";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -266,9 +267,13 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
       break;
     case "missed":
       when = `Was due ${at}`;
-      detail = input.missedLoginEnded
-        ? `Your ${name} login had ended and was not reconnected within ${opts.graceMinutes} minutes of that time, so it was not posted late. Nothing was posted.`
-        : `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. Nothing was posted.`;
+      {
+        // S-178 N1: "Nothing was posted." only when it is proven. After a person's look (and nothing newer tried) the row says what is known instead.
+        const sure = shown.lookedNotSeen ? earlierLookWords(name) : "Nothing was posted.";
+        detail = input.missedLoginEnded
+          ? `Your ${name} login had ended and was not reconnected within ${opts.graceMinutes} minutes of that time, so it was not posted late. ${sure}`
+          : `Spectravo could not send it within ${opts.graceMinutes} minutes of that time (it was probably not running), so it was not posted late. ${sure}`;
+      }
       break;
     case "paused":
       when = `${input.at.getTime() <= opts.now.getTime() ? "Was due" : "Due"} ${at}`;
@@ -360,7 +365,10 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
     case "missed":
       return {
         title: "Missed",
-        what: `The time of the post came while Spectravo was not running, so it was NOT posted late. Nothing went out.`,
+        what: opts.notSeen
+          ? // S-178 N1: at least one row here is a post that a person looked for earlier and did not see. For that row "Nothing went out" is not proven.
+            "The time of the post came while Spectravo was not running, so it was NOT posted late. A post you looked for earlier can still show up on its platform."
+          : `The time of the post came while Spectravo was not running, so it was NOT posted late. Nothing went out.`,
         empty: `Nothing was missed. Spectravo has to be running when a post is due; if it is not running for more than ${graceMinutes} minutes, the post is marked missed instead of being sent late.`,
       };
     case "late":
@@ -372,7 +380,10 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
     case "paused":
       return {
         title: "Paused",
-        what: "Posts on hold because the login for a platform stopped working. Nothing was posted and nothing was lost. Reconnect the platform to resume them.",
+        what: opts.notSeen
+          ? // S-178 N1: same, for a paused post that a person looked for earlier.
+            "Posts on hold because the login for a platform stopped working. Nothing was lost. Reconnect the platform to resume them. A post you looked for earlier can still show up on its platform."
+          : "Posts on hold because the login for a platform stopped working. Nothing was posted and nothing was lost. Reconnect the platform to resume them.",
         empty: "Nothing is paused. If a login stops working, the posts waiting for it are held here instead of being lost.",
       };
   }
@@ -412,11 +423,13 @@ export function lookedLine(n: number): string | null {
 
 /** The lines at the top of /week, from the grouped rows (pure, so a test reads exactly what the page prints). */
 export function weekTopLines(sections: Record<WeekSection, WeekRow[]>): { needs: string | null; unsure: string | null; looked: string | null } {
-  const provenFailed = sections.failed.filter((r) => !r.notSeen);
+  // S-178 N1: a row that a person looked for (and nothing newer was tried) is not "proven not posted" in ANY of these sections, only in the Failed one it was counted before.
+  const proven = (rows: WeekRow[]) => rows.filter((r) => !r.notSeen);
+  const looked = [...sections.failed, ...sections.missed, ...sections.paused, ...sections.late].filter((r) => r.notSeen);
   return {
-    needs: needsYouLine(countPosts(provenFailed), countPosts(sections.missed), countPosts(sections.paused), countPosts(sections.late)),
+    needs: needsYouLine(countPosts(proven(sections.failed)), countPosts(proven(sections.missed)), countPosts(proven(sections.paused)), countPosts(proven(sections.late))),
     unsure: unsureLine(countPosts(sections.coming.filter((r) => r.needsCheck))),
-    looked: lookedLine(countPosts(sections.failed.filter((r) => r.notSeen))),
+    looked: lookedLine(countPosts(looked)),
   };
 }
 

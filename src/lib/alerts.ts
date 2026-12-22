@@ -10,6 +10,7 @@
 //   * Text is plain language, built here from stored plain sentences + the user's own post
 //     words, run through scrub() as a last line of defence, and given a link.
 //   * All HTTP goes through providerFetch (IPv4, 12 s limit, redirects never followed).
+import { doublePostWarning, earlierLookWords } from "@/lib/check-by-hand-words";
 import { lookByHandWords, loginEndedNextStep } from "@/lib/platform-name";
 import { ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
@@ -161,6 +162,8 @@ export type AlertContext = {
   loginEnded?: boolean;
   /** S-168 G2, `missed` + loginEnded only: the login works again NOW (read when the alert is sent), so the words do not tell the person to reconnect. */
   loginActive?: boolean;
+  /** S-178 N1, `missed` only: a person looked for this post on the platform and did not see it, and nothing newer was tried. "Nothing was posted" is NOT proven then. */
+  lookedNotSeen?: boolean;
 };
 
 export type AlertMessage = { title: string; body: string; link: string; urgent: boolean };
@@ -200,13 +203,15 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
     case "missed": {
       const when = c.scheduledAt ? `${formatInZone(c.scheduledAt, c.timeZone)} (${c.timeZone ?? "UTC"})` : "its scheduled time";
       return {
-        title: `A scheduled ${c.platformName} post was NOT posted (missed)`,
+        title: c.lookedNotSeen ? `A scheduled ${c.platformName} post was not sent (missed)` : `A scheduled ${c.platformName} post was NOT posted (missed)`,
         body: [
           `${quoted} (to ${atLabel(c)})`,
           c.loginEnded
             ? // S-165 F1: the post was paused because its login ended. The cause is the login, never "the worker".
               `It was scheduled for ${when}, but your ${c.platformName} login had ended and was not reconnected within ${c.graceMinutes} minutes of that time, so it was NOT posted late.`
             : `It was scheduled for ${when}, but Spectravo could not send it within ${c.graceMinutes} minutes of that time (the worker was probably not running), so it was NOT posted late.`,
+          // S-178 N1: a person looked for this post earlier. Say what is known, and warn BEFORE the line that sends it again.
+          ...(c.lookedNotSeen ? [earlierLookWords(c.platformName), doublePostWarning(c.platformName)] : []),
           c.loginEnded ? `${loginEndedNextStep(c.platformName, c.loginActive)}: ${c.statusUrl}` : `Post it now or pick a new time: ${c.statusUrl}`,
         ].join("\n"),
         link: c.statusUrl,

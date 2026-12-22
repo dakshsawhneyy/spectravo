@@ -65,6 +65,13 @@ export function checkByHandWords(name: string, input: { afterMinutes: number; mi
 export const confirmedAbsentMessage = (name: string) =>
   `You looked on ${name} and did not see this post. It can still show up later, and Spectravo cannot check ${name} for you.`;
 
+/**
+ * S-178 N1: the same fact for a post that is NOT in the "It is not there" state any more but whose newest attempt still is the one a person looked for
+ * (Cancelled, Missed, Paused after "Schedule it again"): nothing new was tried, so the old look is all anyone knows. Used INSTEAD of "Nothing was posted".
+ */
+export const earlierLookWords = (name: string) =>
+  `Earlier you looked on ${name} and did not see this post. It can still show up later, and Spectravo cannot check ${name} for you.`;
+
 /** The note above the words form of such a tab (the form saves words only; the person then presses "Post it now" or "Schedule it again"). */
 export const editWordsNote = (name: string) => `Nothing is sent when you save. Then press "Post it now" or "Schedule it again" below. ${doublePostWarning(name)}`;
 

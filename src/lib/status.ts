@@ -18,7 +18,7 @@ import { isHumanOnly } from "@/lib/human-only";
 import { liveConfirmedByYouDetail, liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 import { scrub } from "@/lib/alerts";
 import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
-import { confirmedAbsentMessage } from "@/lib/check-by-hand-words";
+import { confirmedAbsentMessage, doublePostWarning, earlierLookWords } from "@/lib/check-by-hand-words";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
 
@@ -63,7 +63,11 @@ export type Shown = {
   pastGrace?: boolean;
   /** M5a A5: this is a post that only a person can settle (Not sure yet, on a platform nobody can look up): the post page shows the check-by-hand screen, /week points to it. */
   humanCheck?: boolean;
-  /** S-174 F1: a Failed tab that a PERSON settled with "It is not there": the person looked and did not see the post, which can still show up later. NOT proof that nothing was posted. */
+  /**
+   * S-174 F1 / S-178 N1: a person looked on the platform and did not see this post, and nothing newer has been tried since (the newest attempt is the one they
+   * settled with "It is not there"). It can still show up later. Set for Failed, Cancelled, Missed, Paused and Late: for those states "Nothing was posted"
+   * is NOT proven, so no screen says it and the warning sits above "Post it now".
+   */
   lookedNotSeen?: boolean;
 };
 
@@ -78,6 +82,9 @@ export function describeWhen(at: Date, timeZone: string | null): string {
 export function describeVariant(v: VariantView): Shown {
   const now = v.now ?? new Date();
   const platform = v.platform ?? "bluesky";
+  // S-178 N1: ONE reading for every state that can say "Nothing was posted": the NEWEST attempt is the one a person looked for. (Before, only the failed branch read it,
+  // so after "Schedule it again" a Cancelled or Missed post claimed "Nothing was posted" again, with no warning above "Post it now".)
+  const lookedNotSeen = v.attempt?.errorCode === ABSENT_BY_USER_CODE;
   if (v.status === "published") {
     // M5a A5: a post that the person settled by hand says so, in its label and its sentence; the platform never "confirmed" it.
     if (v.confirmedByUser) {
@@ -94,7 +101,6 @@ export function describeVariant(v: VariantView): Shown {
   if (v.status === "failed") {
     // S-174 F1: a tab a PERSON settled with "It is not there". Said word for word from the attempt's code (not from the stored text), so the page, /week,
     // the alerts and the export cannot drift, and it never says "Nothing was posted": the post can still show up later, and Spectravo cannot check.
-    const lookedNotSeen = v.attempt?.errorCode === ABSENT_BY_USER_CODE;
     const base = lookedNotSeen ? confirmedAbsentMessage(platformName(platform)) : v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
@@ -106,10 +112,15 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "cancelled") {
+    if (lookedNotSeen) {
+      return { state: "cancelled", label: "Cancelled", detail: `You cancelled this post, so Spectravo will not send it. ${earlierLookWords(platformName(platform))}`, link: null, inFlight: false, lookedNotSeen: true };
+    }
     return { state: "cancelled", label: "Cancelled", detail: "You cancelled this post. Nothing was posted.", link: null, inFlight: false };
   }
   if (v.status === "missed") {
     const due = v.scheduledAt ? ` It was due ${describeWhen(v.scheduledAt, v.scheduledTimezone ?? null)},` : " It was due earlier,";
+    // S-178 N1: "Nothing was posted." only when it is proven; after a person's look (and no newer try) the true sentence is what is known.
+    const sure = lookedNotSeen ? earlierLookWords(platformName(platform)) : "Nothing was posted.";
     if (v.missedLoginEnded) {
       // S-165 F1: the post was PAUSED because its login ended, then became Missed. The cause is the login, not the worker. Same words on /week and in the alert.
       const name = platformName(platform);
@@ -118,9 +129,10 @@ export function describeVariant(v: VariantView): Shown {
         label: "Missed",
         detail:
           `${due} but your ${name} login had ended and was not reconnected within ${v.graceMinutes ?? 15} minutes of that time, so it was NOT posted late. ` +
-          `Nothing was posted. ${loginEndedNextStep(name, v.loginActive)}.`,
+          `${sure} ${loginEndedNextStep(name, v.loginActive)}.`,
         link: null,
         inFlight: false,
+        ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
       };
     }
     return {
@@ -128,9 +140,10 @@ export function describeVariant(v: VariantView): Shown {
       label: "Missed",
       detail:
         `${due} but Spectravo could not send it within ${v.graceMinutes ?? 15} minutes of that time (the worker was probably not running), so it was NOT posted late. ` +
-        "Nothing was posted. Post it now, or pick a new time.",
+        `${sure} Post it now, or pick a new time.`,
       link: null,
       inFlight: false,
+      ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
     };
   }
   if (v.status === "paused") {
@@ -140,6 +153,8 @@ export function describeVariant(v: VariantView): Shown {
     const grace = v.graceMinutes ?? 15;
     const when = v.scheduledAt ? describeWhen(v.scheduledAt, v.scheduledTimezone ?? null) : null;
     const overdueMs = v.scheduledAt ? now.getTime() - v.scheduledAt.getTime() : 0;
+    // S-178 N1: a paused post that a person looked for earlier says so instead of "Nothing was posted", and it warns that reconnecting SENDS it.
+    const sureLost = lookedNotSeen ? `Nothing was lost. ${earlierLookWords(name)} ${doublePostWarning(name)}` : "Nothing was posted and nothing was lost.";
     if (v.scheduledAt && overdueMs > grace * 60_000) {
       // Same rule the reconnect uses (connection-expiry.ts resumePaused: due earlier than now - grace -> Missed). Computed here, no job.
       return {
@@ -147,10 +162,11 @@ export function describeVariant(v: VariantView): Shown {
         label: "Paused, would now be missed",
         detail:
           `Paused: your ${name} login ended. It was due ${when}, more than ${grace} minutes ago, so when you reconnect ${name} it becomes Missed. ` +
-          "It is never posted late. Nothing was posted. After reconnecting you can post it now or pick a new time.",
+          `It is never posted late. ${lookedNotSeen ? sureLost : "Nothing was posted."} After reconnecting you can post it now or pick a new time.`,
         link: null,
         inFlight: false,
         pastGrace: true,
+        ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
       };
     }
     return {
@@ -158,9 +174,10 @@ export function describeVariant(v: VariantView): Shown {
       label: "Paused",
       detail:
         `Paused: your ${name} login ended. ${when ? `It ${overdueMs > 0 ? "was" : "is"} due ${when}. ` : ""}Reconnect ${name} to resume it. ` +
-        `If it is more than ${grace} minutes past its time by then, it becomes Missed instead: it is never posted late. Nothing was posted and nothing was lost.`,
+        `If it is more than ${grace} minutes past its time by then, it becomes Missed instead: it is never posted late. ${sureLost}`,
       link: null,
       inFlight: false,
+      ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
     };
   }
   if (v.status === "publishing" && v.attempt?.status === "unknown") {
@@ -224,6 +241,7 @@ export function describeVariant(v: VariantView): Shown {
         link: null,
         inFlight: false,
         late: true,
+        ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
       };
     }
     return {
