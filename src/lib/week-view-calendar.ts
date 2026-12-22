@@ -512,9 +512,13 @@ export function dayCountWords(matched: number, shown: number): string {
   return shown < matched ? `${base}. Showing the first ${grouped(shown)}.` : base;
 }
 
-/** The title of the lane when it holds only the newest few of its lines. */
-export function laneCountWords(shown: number, matched: number): string {
-  return shown < matched ? `showing the newest ${grouped(shown)} of ${grouped(matched)}` : String(matched);
+/**
+ * The title of the lane when it holds only the newest few of its lines. `moreUncounted`: the week knows it left some out but did not count them
+ * (S-200 N1), so it says so instead of a number it does not have.
+ */
+export function laneCountWords(shown: number, matched: number, moreUncounted = false): string {
+  if (shown < matched) return `showing the newest ${grouped(shown)} of ${grouped(matched)}`;
+  return moreUncounted ? `showing the newest ${grouped(shown)}, there are more` : String(matched);
 }
 
 /** "3 more posts are scheduled after this month." null for 0. (For the week the list's own sentence, laterLine, is used.) */

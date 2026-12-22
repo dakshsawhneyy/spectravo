@@ -83,6 +83,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           listHref={calHref(targets.list, nowKey)}
           later={laterLine(data.later)}
           truncatedLine={data.truncated ? <CutWords data={data} /> : null}
+          attentionCut={data.attentionCut}
           hasAnyPost={data.hasAnyPost}
           moving={hasMovingChip(chips)}
           marker={marker}

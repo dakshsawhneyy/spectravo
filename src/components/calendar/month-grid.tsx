@@ -99,15 +99,18 @@ export function DayPanel({ ymd, chips, matched, marker, weekHref, closeHref, emp
   );
 }
 
-/** Posts that belong to no day on screen (carried from before, or paused until later). Shown above the grid with their date, never moved onto a day. `count` is how many there really are (the lane reads only the newest few). */
-export function OutsideLane({ chips, count, unit }: { chips: readonly CalChip[]; count?: number; unit: "week" | "month" }) {
+/**
+ * Posts that belong to no day on screen (carried from before, or paused until later). Shown above the grid with their date, never moved onto a day.
+ * `count` is how many there really are (the month reads only the newest few). The week does not count them: it says `cut` when it left some out (S-200 N1).
+ */
+export function OutsideLane({ chips, count, cut: cutByLoader, unit }: { chips: readonly CalChip[]; count?: number; cut?: boolean; unit: "week" | "month" }) {
   const total = Math.max(count ?? 0, chips.length);
   if (total === 0) return null;
-  const cut = chips.length < total;
+  const cut = chips.length < total || cutByLoader === true;
   return (
     <section className="cal-outside" aria-labelledby="cal-outside-h" data-testid="cal-outside">
       <div className="stack-gap">
-        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line" data-testid="cal-outside-count">({laneCountWords(chips.length, total)})</span></h2>
+        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line" data-testid="cal-outside-count">({laneCountWords(chips.length, total, cutByLoader === true)})</span></h2>
         <p className="sec-sub">
           {cut
             ? `These are not on a day of this ${unit}, so they are listed here with their own date. Only the newest are listed here.`

@@ -477,6 +477,9 @@ describe("S-197: the words when something was not read", () => {
     expect(dayCountWords(310, 300)).toBe("310 posts. Showing the first 300.");
     expect(laneCountWords(3, 3)).toBe("3");
     expect(laneCountWords(10, 57)).toBe("showing the newest 10 of 57");
+    // S-200 N1: the week does not count the lane, but it knows when it left some out
+    expect(laneCountWords(300, 300, true)).toBe("showing the newest 300, there are more");
+    expect(laneCountWords(300, 300, false)).toBe("300");
   });
   it("a cut week's empty day does not say 'Nothing on this day'; the sentence for the cut never claims emptiness", () => {
     expect(DAY_CUT_WORDS).not.toMatch(/nothing/i);

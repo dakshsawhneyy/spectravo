@@ -191,6 +191,11 @@ describe("posts that belong to no day on screen", () => {
     expect(out).toContain("Tue 8 Dec, 09:30");
     expect(chipsIn(out)).toHaveLength(2);
     expect(renderToStaticMarkup(h(OutsideLane, { chips: [], unit: "week" }))).toBe("");
+    // S-200 N1: the week passes `cut` when it left lane rows out; the words must not claim "Nothing is hidden"
+    const cut = renderToStaticMarkup(h(OutsideLane, { chips: g.outside, cut: true, unit: "week" }));
+    expect(cut).not.toContain("Nothing is hidden");
+    expect(cut).toContain("Only the newest are listed here.");
+    expect(cut).toContain("showing the newest 2, there are more");
   });
 });
 
@@ -252,7 +257,7 @@ describe("the switch and the toolbar", () => {
 
 describe("the whole screens", () => {
   const targets = switchTargets({ view: "week", monday: "2026-12-14", month: "2026-12", today: "2026-12-17" });
-  const base = { targets, nowKey: NOW_KEY, lines: { needs: null, unsure: null, looked: null }, listHref: "/week?view=list", later: null, truncatedLine: null, hasAnyPost: true, moving: false };
+  const base = { targets, nowKey: NOW_KEY, lines: { needs: null, unsure: null, looked: null }, listHref: "/week?view=list", later: null, truncatedLine: null, attentionCut: false, hasAnyPost: true, moving: false };
   it("a week with nothing in it says so in plain words (this week, a past week, a future week) and still shows the grid", () => {
     const empty = buildWeekGrid({ rows: [], range, now: NOW, opts: OPTS });
     const out = renderToStaticMarkup(h(WeekCalendar, { ...base, range, grid: empty, marker: null }));

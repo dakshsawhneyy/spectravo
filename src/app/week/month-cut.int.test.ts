@@ -267,6 +267,33 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     }
   }, 120_000);
 
+  it("N1 (S-200): more than 300 lines that need you are carried into the WEEK's 'From other days' lane: the lane says it was cut and never 'Nothing is hidden'; 300 exactly and a few are still 'Nothing is hidden'", async () => {
+    const laneOf = (html: string) => /data-testid="cal-outside"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const { ws } = await newWs("laneCut");
+    await bulk(ws, { n: 151, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", label: "CARRIED", attempt: true }); // 302 failed lines on Fri 20 Nov: before this week, inside the 60 days that are carried
+    const week = await render({});
+    const lane = laneOf(week);
+    expect(chipCount(lane), "the lane holds only what was read").toBe(300);
+    expect(strip(lane), "a lane that was cut must not say nothing is hidden").not.toContain("Nothing is hidden");
+    expect(strip(lane)).toContain("Only the newest are listed here.");
+    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(week)![0])).toContain("showing the newest 300, there are more");
+    expect(strip(week), "the top of the week already said it").toContain("More than 300 lines need you");
+    // exactly 300 lines in the lane is NOT a cut
+    const exact = await newWs("lane300");
+    await bulk(exact.ws, { n: 150, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", label: "EXACTLANE", attempt: true });
+    const exactLane = laneOf(await render({}));
+    expect(chipCount(exactLane)).toBe(300);
+    expect(strip(exactLane)).toContain("Nothing is hidden.");
+    expect(strip(exactLane)).not.toContain("Only the newest");
+    expect(strip(exactLane)).toContain("(300)");
+    // a few carried lines: the old wording, a plain count
+    const few = await newWs("laneFew");
+    await bulk(few.ws, { n: 2, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "FEWLANE", attempt: true });
+    const fewLane = strip(laneOf(await render({})));
+    expect(fewLane).toContain("(2)");
+    expect(fewLane).toContain("Nothing is hidden.");
+  }, 120_000);
+
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");
     await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata
