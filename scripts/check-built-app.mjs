@@ -15,6 +15,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import http from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -208,6 +209,41 @@ try {
   } catch (e) {
     check("CSRF: a GET is never refused by the CSRF rule", false, e.message);
   }
+
+  // ---- S-184 item 2 (live): the Host allow-list on the real built server --------------------------------------------------
+  // Same idea as the CSRF rows above, with a hand-made Host header (fetch() would not let a script set it; node:http does, like a rebinding
+  // page's DNS answer does for a browser). The server was started without APP_BASE_URL: its own port (Next.js writes it to PORT) is the only
+  // port 127.0.0.1 / localhost are accepted on.
+  const hostReq = (host, extra = {}, method = "GET", p = "/api/health") =>
+    new Promise((resolve, reject) => {
+      const r = http.request({ host: "127.0.0.1", port, path: p, method, headers: { host, ...extra } }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => resolve({ status: res.statusCode, refused: res.headers["x-spectravo-refused"], type: res.headers["content-type"] ?? "", body }));
+      });
+      r.on("error", reject);
+      r.end();
+    });
+  const hostRow = async (label, host, extra, expectRefused, method = "GET", p = "/api/health") => {
+    try {
+      const a = await hostReq(host, extra, method, p);
+      const isRefused = a.status === 400 && a.refused === "host_not_allowed";
+      const echoed = a.body.includes("evil.example");
+      check(`Host: ${label}`, isRefused === expectRefused && (!expectRefused || (/^text\/plain/.test(a.type) && !echoed)), `HTTP ${a.status}${a.refused ? `, refused: ${a.refused}` : ""}`);
+    } catch (e) {
+      check(`Host: ${label}`, false, e.message);
+    }
+  };
+  await hostRow("127.0.0.1 on the server's own port is answered", `127.0.0.1:${port}`, {}, false);
+  await hostRow("localhost on the server's own port is answered (an SSH tunnel, docker on your machine)", `localhost:${port}`, {}, false);
+  await hostRow("a page is answered on 127.0.0.1", `127.0.0.1:${port}`, {}, false, "GET", "/");
+  await hostRow("another name (DNS rebinding) gets the plain 400 page", `evil.example:${port}`, {}, true);
+  await hostRow("the same for a page", `evil.example:${port}`, {}, true, "GET", "/");
+  await hostRow("the same for a POST with a matching Origin (the Host rule is first)", `evil.example:${port}`, { origin: `http://evil.example:${port}` }, true, "POST");
+  await hostRow("a spoofed X-Forwarded-Host is not believed without TRUSTED_PROXY_HOPS", `evil.example:${port}`, { "x-forwarded-host": `localhost:${port}` }, true);
+  await hostRow("localhost on another port is refused", `localhost:${port + 1}`, {}, true);
+  await hostRow("a trailing dot is refused", `localhost.:${port}`, {}, true);
+  await hostRow("user info in front is refused", `evil.example@localhost:${port}`, {}, true);
 
   // ---- S-136 step 4 (live): the real built app's Content-Security-Policy and HSTS, read off the wire ---------------------
   const dirsOf = (csp) =>
