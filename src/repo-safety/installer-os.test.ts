@@ -577,6 +577,16 @@ describe("S-172 G: the install docs only claim what has been run", () => {
     .filter((l) => l.startsWith("|") && !l.startsWith("|---") && !l.startsWith("| Computer"))
     .map((l) => l.split("|").map((c) => c.trim()).slice(1, 3) as [string, string]);
 
+  it("S-204 F7: the README does not say the login has no rate limiting (failed sign-ins ARE rate limited: docs/security.md 'Login rate limiting')", () => {
+    expect(readme).not.toMatch(/no rate.?limiting/i);
+    expect(doc).not.toMatch(/no rate.?limiting/i);
+    // the paragraph that explains why the app listens on 127.0.0.1 only says what the login does have
+    const why = readme.slice(readme.indexOf("The app listens on `127.0.0.1` only"));
+    expect(why.slice(0, why.indexOf("Postgres"))).toMatch(/rate limited/);
+    expect(why.slice(0, 600)).toContain("docs/security.md");
+    expect(readRepoFile("docs/security.md")).toMatch(/## Login rate limiting/); // so the pointer leads somewhere
+  });
+
   it("the README points to docs/install.md and says Windows means Ubuntu in WSL, not PowerShell or Git Bash", () => {
     expect(readme).toContain("docs/install.md");
     expect(readme).toMatch(/inside Ubuntu \(WSL2\)/);

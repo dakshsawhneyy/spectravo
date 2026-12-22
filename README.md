@@ -75,7 +75,7 @@ docker compose up --build
 Then open <http://127.0.0.1:3000>, or check `curl http://127.0.0.1:3000/api/health`. Also put `APP_BASE_URL=http://127.0.0.1:3000` on the `APP_BASE_URL=` line of `.env`: the Connect pages need it, and they will not guess it.
 You should see `{"ok":true,"db":"up"}`.
 
-The app listens on `127.0.0.1` only, because the login is basic (no rate limiting yet). Postgres is not exposed outside Docker.
+The app listens on `127.0.0.1` only, because the login is basic: failed sign-ins are rate limited (see [docs/security.md](docs/security.md)), but there is no password reset and the page is plain http, not https. Postgres is not exposed outside Docker.
 
 Check that web, worker and database really talk to each other (needs `curl`; run it from a Linux/macOS/WSL shell):
 
