@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
 import type { WizardDef } from "@/wizard/types";
-import { WIZARD_FOOTER, provenance, wizardHeader, xChecklist, CHECKLIST_LAST_LINE, type CheckItem } from "@/wizard/wizard-model";
+import { ISSUES_URL, WIZARD_FOOTER_AFTER, WIZARD_FOOTER_BEFORE, WIZARD_FOOTER_LINK, provenance, wizardHeader, xChecklist, CHECKLIST_LAST_LINE, type CheckItem } from "@/wizard/wizard-model";
 import { CopyValue } from "./copy-value";
 
 /** The wizard, generic and data-driven (design 8a): numbered steps, the open one first, each with its clicks, a screenshot slot, "if you see" lines and where its wording comes from. */
@@ -52,7 +52,7 @@ export function WizardSteps({
           </li>
         ))}
       </ol>
-      <p className="note-line">{WIZARD_FOOTER}</p>
+      <p className="note-line">{WIZARD_FOOTER_BEFORE}<a href={ISSUES_URL} rel="noreferrer">{WIZARD_FOOTER_LINK}</a>{WIZARD_FOOTER_AFTER}</p>
     </section>
   );
 }

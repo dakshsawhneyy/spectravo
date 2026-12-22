@@ -9,6 +9,7 @@
 //   * paused    -> when it was due, inside the week; on the CURRENT week every paused post, whatever its time (it is waiting for the
 //                  person to reconnect a login, so it must not vanish because its time is long past or still far away)
 // Drafts and cancelled posts are not on this screen (the Posts page has them).
+import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
 import { getPool } from "@/lib/db";
 import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
 import { isPlatformId } from "@/platforms/rules";
@@ -32,17 +33,19 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
   const carryFrom = new Date(range.start.getTime() - CARRY_OVER_DAYS * 24 * 3600_000);
   const r = await pool.query(
     `with v as (
-       select v.id as variant_id, v.post_id, v.status, v.body, v.external_url, v.scheduled_at, v.scheduled_timezone, v.retry_at,
+       select v.id as variant_id, v.post_id, v.status, v.body, v.external_url, v.external_post_id, v.scheduled_at, v.scheduled_timezone, v.retry_at,
               case when v.status = 'published' then coalesce(v.published_at, v.updated_at)
                    when v.status = 'scheduled' then coalesce(v.retry_at, v.scheduled_at)
                    else coalesce(v.scheduled_at, v.updated_at) end as at,
               coalesce(c.platform, v.pending_platform) as platform,
-              a.status as attempt_status, a.error_message, a.n as attempt_count,
+              a.status as attempt_status, a.error_message, a.error_code as attempt_code, a.n as attempt_count, v.attempts_at_schedule,
+              -- S-178 N2: has a person EVER settled an attempt of this tab with "It is not there" (not only the newest one)?
+              exists (select 1 from publish_attempts z where z.post_variant_id = v.id and z.error_code = '${ABSENT_BY_USER_CODE}') as any_look,
               ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
          from post_variants v
          left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
          left join lateral (
-           select status, error_message, attempt_number as n from publish_attempts
+           select status, error_message, error_code, attempt_number as n from publish_attempts
             where post_variant_id = v.id order by attempt_number desc limit 1
          ) a on true
         where v.workspace_id = $1 and v.status in ('scheduled', 'publishing', 'published', 'failed', 'missed', 'paused'))
@@ -69,8 +72,12 @@ export async function loadWeek(workspaceId: string, range: { start: Date; end: D
     retryAt: x.retry_at ? new Date(x.retry_at) : null,
     attemptStatus: (x.attempt_status as string | null) ?? null,
     attemptError: (x.error_message as string | null) ?? null,
+    attemptCode: (x.attempt_code as string | null) ?? null,
     attemptCount: Number(x.attempt_count ?? 0),
+    attemptsAtSchedule: Number(x.attempts_at_schedule ?? 0),
+    anyLookNotSeen: x.any_look === true,
     missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
+    confirmedByYou: x.status === "published" && typeof x.external_post_id === "string" && x.external_post_id.startsWith("manual:"),
   }));
 
   let later = 0;

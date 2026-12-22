@@ -4,6 +4,8 @@
 // label, a status and a date; the alert words name a channel, never a topic, a URL or a token.
 import { platformName } from "@/lib/platform-name";
 import { CONNECTABLE_NOW } from "@/lib/platform-status";
+import { COUNTDOWN_PLATFORMS, endDateText, endsInText, loginCountdown } from "@/lib/connections-countdown";
+import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { formatInZone, isValidTimeZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS, type PlatformId } from "@/platforms/rules";
 
@@ -101,13 +103,14 @@ export function alertWords(channels: readonly ("discord" | "ntfy")[], set: { dis
 
 // ---- connected accounts -----------------------------------------------------------------------------------------------
 
-export type ConnectionRow = { platform: string; accountLabel: string; status: string; statusReason: string | null; hardExpiresAt: Date | null };
+export type ConnectionRow = { platform: string; accountLabel: string; status: string; statusReason: string | null; hardExpiresAt: Date | null; /** `paused` posts of this login (M5a A3); absent = not counted */ pausedPosts?: number };
 
 export type AccountRow = {
   key: string;
   platform: PlatformId;
   name: string;
-  kind: "ok" | "bad" | "none" | "soon";
+  /** amber = a login with 7 days or less left (M5a A4); red is "bad" (1 day left, ended, stopped). */
+  kind: "ok" | "bad" | "none" | "soon" | "amber";
   /** "Connected as @you.bsky.social" */
   headline: string;
   line: string | null;
@@ -116,15 +119,60 @@ export type AccountRow = {
 
 const shownHandle = (platform: PlatformId, label: string) => (platform === "linkedin" ? label : `@${label.replace(/^@/, "")}`);
 
+const postsWord = (n: number) => (n === 1 ? "1 post is" : `${n} posts are`);
+
+/**
+ * The card of a platform whose login has an end date a person must act on (LinkedIn, design 5a). Same shape as every other row:
+ * "Connected as Asha Rao." then "Login ends in 41 days (Mon, 1 Feb 2027, 14:20 IST). ...". Amber from 7 days left, red from 1 day, "Reconnect" once it ended.
+ * `now` is passed in so a test fixes the clock.
+ */
+function countdownRow(p: PlatformId, c: ConnectionRow, key: string, name: string, timeZone: string, now: Date): AccountRow {
+  const reconnect = { href: `/connect/${p}`, text: `Reconnect ${name}` };
+  const cd = loginCountdown({ status: c.status, hardExpiresAt: c.hardExpiresAt, now, timeZone });
+  const who = shownHandle(p, c.accountLabel);
+  if (cd.kind === "ended") {
+    const paused = c.pausedPosts && c.pausedPosts > 0 ? ` ${postsWord(c.pausedPosts)} paused and waiting for it. A post that is more than ${Math.round(missedGraceSeconds() / 60)} minutes past its time when you reconnect becomes Missed: it is never sent late.` : "";
+    const datePassed = cd.ends !== null && cd.ends.getTime() <= now.getTime();
+    // Three honest cases: the platform refused the login (we do not know why, so no date is claimed); the end date passed; stopped some other way (revoked).
+    if (c.statusReason === "token_rejected") {
+      return { key, platform: p, name, kind: "bad", headline: `${name} stopped accepting the login for ${who}`, line: `The saved ${name} login no longer works, so nothing is sent there.${paused} Reconnect it to send again.`, link: reconnect };
+    }
+    if (datePassed && cd.ends) {
+      return { key, platform: p, name, kind: "bad", headline: `Login ended for ${who}`, line: `The ${name} login ended on ${endDateText(cd.ends, timeZone)}.${paused} Reconnect it to send again.`, link: reconnect };
+    }
+    return { key, platform: p, name, kind: "bad", headline: `Login stopped for ${who}`, line: `The saved ${name} login no longer works, so nothing is sent there.${paused} Reconnect it to send again.`, link: reconnect };
+  }
+  if (cd.kind === "no_date") {
+    return { key, platform: p, name, kind: "ok", headline: `Connected as ${who}`, line: `${name} did not say when this login ends, so there is no countdown.`, link: { href: `/connect/${p}`, text: "Manage" } };
+  }
+  const base = `${endsInText(cd, timeZone)}.`;
+  if (cd.kind === "ok") {
+    return { key, platform: p, name, kind: "ok", headline: `Connected as ${who}`, line: `${base} You can reconnect any time with one button.`, link: { href: `/connect/${p}`, text: "Manage" } };
+  }
+  return {
+    key, platform: p, name, kind: cd.kind === "amber" ? "amber" : "bad",
+    headline: `Connected as ${who}`,
+    line: `${base} Reconnect before then, or posts due after it will be paused.`,
+    link: reconnect,
+  };
+}
+
+/** What a platform can do from here, so the page can say "Connect LinkedIn" while the composer's own switch (CONNECTABLE_NOW) still says "coming soon". */
+export type AccountOptions = { now?: Date; canConnect?: (p: PlatformId) => boolean };
+
 /** One row per connected account, then one row for every platform with none (so the list always says where each platform stands). */
-export function accountRows(connections: readonly ConnectionRow[], timeZone: string): AccountRow[] {
+export function accountRows(connections: readonly ConnectionRow[], timeZone: string, opts: AccountOptions = {}): AccountRow[] {
   const rows: AccountRow[] = [];
+  const now = opts.now ?? new Date();
+  const canConnect = opts.canConnect ?? ((p: PlatformId) => CONNECTABLE_NOW[p]);
   for (const p of PLATFORM_IDS) {
     const mine = connections.filter((c) => c.platform === p);
     const name = platformName(p);
     for (const [i, c] of mine.entries()) {
       const manage = p === "bluesky" ? { href: "/#connect", text: c.status === "active" ? "Manage on the Posts page" : "Reconnect on the Posts page" } : { href: `/connect/${p}`, text: c.status === "active" ? "Manage" : `Reconnect ${name}` };
-      if (c.status === "active") {
+      if (COUNTDOWN_PLATFORMS.includes(p)) {
+        rows.push(countdownRow(p, c, `${p}-${i}`, name, timeZone, now));
+      } else if (c.status === "active") {
         rows.push({
           key: `${p}-${i}`,
           platform: p,
@@ -147,7 +195,7 @@ export function accountRows(connections: readonly ConnectionRow[], timeZone: str
       }
     }
     if (mine.length === 0) {
-      if (CONNECTABLE_NOW[p]) {
+      if (canConnect(p)) {
         rows.push({
           key: `${p}-none`,
           platform: p,

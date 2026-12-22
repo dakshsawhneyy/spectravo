@@ -7,7 +7,7 @@ import { sectionWords, type WeekRange, type WeekRow, type WeekSection } from "@/
 // without a database (src/components/sv/week-list.test.ts). No state, no client code, no drag-and-drop: a plain list of links.
 // One row = one platform of one post: the platform, a plain-words status, the time in the person's zone, then the links.
 export function WeekSectionView({ section, rows, tense, graceMinutes }: { section: WeekSection; rows: WeekRow[]; tense: WeekRange["tense"]; graceMinutes: number }) {
-  const w = sectionWords(section, tense, graceMinutes);
+  const w = sectionWords(section, tense, graceMinutes, { notSeen: rows.some((r) => r.notSeen) });
   const id = `week-${section}`;
   return (
     <section className="wk-sec" id={id} aria-labelledby={`${id}-h`} data-testid={id}>

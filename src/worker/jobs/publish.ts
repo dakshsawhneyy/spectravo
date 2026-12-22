@@ -40,7 +40,7 @@ import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import { capabilitiesOf } from "@/providers/capabilities";
 import type { Provider, PublishOutcome } from "@/providers/types";
-import { settleFailed, settlePaused, settleSucceeded } from "@/worker/jobs/settle";
+import { settleFailed, settlePaused, settleRetryNotCounted, settleSucceeded } from "@/worker/jobs/settle";
 
 type Claim = {
   variantId: string;
@@ -191,7 +191,9 @@ async function recordOnce(c: Claim, outcome: Verdict): Promise<void> {
           : null;
         if (ended?.loginChanged) {
           await client.query("update publish_attempts set error_code = $2, error_message = $3 where id = $1", [c.attemptId, LOGIN_REPLACED_CODE, loginReplacedMessage(c.platform ?? "")]);
-          await settleFailed(client, { workspaceId: c.workspaceId, variantId: c.variantId, attemptNumber: c.attemptNumber, retryable: true });
+          // S-168 G1: the sentence stored just above PROMISES "Spectravo will try again with the new login". settleFailed would make that false on the
+          // last attempt of the budget (the post would end Failed), so this refusal, which Spectravo itself caused, is not counted against the budget.
+          await settleRetryNotCounted(client, { workspaceId: c.workspaceId, variantId: c.variantId });
         } else {
           await settlePaused(client, { workspaceId: c.workspaceId, variantId: c.variantId });
         }

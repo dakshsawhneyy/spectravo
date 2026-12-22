@@ -43,6 +43,8 @@
 .sv .wk-first { margin: 0; padding-left: 22px; list-style: decimal; display: grid; gap: 8px; font-size: 15px; line-height: 1.4; }
 .sv .wk-first li::marker { font-weight: 650; color: var(--accent-text); }
 .sv .alert a { color: inherit; font-weight: 620; text-decoration: underline; text-underline-offset: 3px; }
+.sv .alert.warn { background: var(--warn-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 35%, transparent); }
+.sv .expiry-banner { margin-bottom: 14px; }
 .sv .note-line .link-btn, .sv .lede .link-btn { display: inline; min-height: 0; padding: 0; }
 
 /* ---------- /settings ---------- */
@@ -58,6 +60,7 @@
 .sv .acc-name { font-weight: 640; font-size: 15px; }
 .sv .acc-line { font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
 .sv .acc-row[data-kind="bad"] { background: var(--st-missed-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-missed) 30%, transparent); }
+.sv .acc-row[data-kind="amber"] { background: var(--warn-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 35%, transparent); }
 .sv .acc-row .link-btn { min-height: 44px; }
 .sv .dl-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .sv .dl-more { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

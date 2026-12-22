@@ -10,10 +10,21 @@
 // default). `providerFor` is injectable for the worker's tests, like everywhere else.
 import { getProvider } from "@/providers";
 import { capabilitiesOf } from "@/providers/capabilities";
+import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import type { Provider } from "@/providers/types";
 
 export function isHumanOnly(platform: string, providerFor: (platform: string) => Provider | null = getProvider): boolean {
   return capabilitiesOf(providerFor(platform)).lookupPolicy === "human-only";
+}
+
+/**
+ * S-174 L6 (Skeptic S-170, for B1/X): may a PERSON settle an `unknown` attempt of this platform by hand, and is the person asked to (the check_needed alert)?
+ * Today that is exactly "nobody can look it up" (LinkedIn). It is ONE function on purpose: the server side of the check (check-by-hand.ts) and the resolver
+ * that writes the "please check" alert both ask THIS, so X (lookupPolicy "paid-scheduled", design 6a: the check opens when its paid lookups have ended
+ * without finding the post) changes the rule here and nowhere else. The LinkedIn-shaped places that remain are listed in work/builder/s174-report.md.
+ */
+export function canCheckByHand(platform: string, providerFor: (platform: string) => Provider | null = getProvider): boolean {
+  return isHumanOnly(platform, providerFor);
 }
 
 /**
@@ -23,4 +34,13 @@ export function isHumanOnly(platform: string, providerFor: (platform: string) =>
  */
 export function isStuckUnknown(platform: string | null | undefined, newestAttemptStatus: string | null | undefined, providerFor?: (platform: string) => Provider | null): boolean {
   return newestAttemptStatus === "unknown" && !!platform && isHumanOnly(platform, providerFor);
+}
+
+/**
+ * M5a A5: how long after an attempt turned `unknown` a person may be asked to look (and the buttons "Send again" / "Let me edit" open). The
+ * provider says it (LinkedIn: 5 minutes, design 6b); one that says nothing gets the old 1-hour escalation, so the cautious default can never be
+ * SHORTER than what the provider promised. One function: the worker's alert, the post page and the server-side refusal all read it.
+ */
+export function humanCheckAfterMsOf(platform: string, providerFor: (platform: string) => Provider | null = getProvider): number {
+  return capabilitiesOf(providerFor(platform)).humanCheckAfterMs ?? UNKNOWN_ESCALATE_AFTER_MS;
 }

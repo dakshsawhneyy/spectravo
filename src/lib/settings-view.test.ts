@@ -93,7 +93,7 @@ describe("connected accounts", () => {
     expect(rows[0].link?.text).toContain("Reconnect");
   });
   it("a login with an end date says when, in the person's zone (LinkedIn names have no @)", () => {
-    const rows = accountRows([active("linkedin", "Test Person", { hardExpiresAt: new Date("2027-02-15T20:00:00Z") })], "Asia/Kolkata");
+    const rows = accountRows([active("linkedin", "Test Person", { hardExpiresAt: new Date("2027-02-15T20:00:00Z") })], "Asia/Kolkata", { now: new Date("2026-12-22T00:00:00Z") }); // the clock is fixed: the answer must not depend on today
     const li = rows.find((r) => r.platform === "linkedin")!;
     expect(li.headline).toBe("Connected as Test Person");
     expect(li.line).toContain("Tue, 16 Feb 2027");

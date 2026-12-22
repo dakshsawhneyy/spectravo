@@ -197,6 +197,17 @@ export const FROZEN_SQL = `exists (
    where a.workspace_id = v.workspace_id and a.post_variant_id = v.id
      and (a.status in ('started', 'unknown', 'succeeded') or a.error_code in (${sqlList(FROZEN_ERROR_CODES)})))`;
 
+/**
+ * M5a A5: the same rule as FROZEN_SQL, but ignoring ONE attempt (the `unknown` one a person is about to settle with "It is not there"). Used to
+ * answer "once that attempt is settled, would any OTHER attempt of this tab still freeze its text?": only then is "Let me edit" allowed
+ * (design 6d: the freeze ends exactly when a person has looked, and not before). `attemptIdSql` is a SQL expression for the attempt id
+ * (a `$n` parameter or a column such as `cur.id`); the inner alias is `fx` so it cannot shadow an outer `a`.
+ */
+export const frozenSqlExcept = (attemptIdSql: string) => `exists (
+  select 1 from publish_attempts fx
+   where fx.workspace_id = v.workspace_id and fx.post_variant_id = v.id and fx.id <> ${attemptIdSql}
+     and (fx.status in ('started', 'unknown', 'succeeded') or fx.error_code in (${sqlList(FROZEN_ERROR_CODES)})))`;
+
 export async function moveToScheduled(input: MoveInput): Promise<MoveResult> {
   const ws = input.workspaceId;
   const scope = input.scope;
