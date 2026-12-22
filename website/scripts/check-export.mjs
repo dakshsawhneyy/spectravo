@@ -11,7 +11,8 @@ const basePath = (process.env.SITE_BASE_PATH ?? "").trim().replace(/^\/+|\/+$/g,
 // the outside addresses the tools may cite (src/lib/tools/verified-sources.json; re-checked by hand with `npm run check:sources`)
 const allowedExternal = JSON.parse(fs.readFileSync(path.join(here, "..", "src", "lib", "tools", "verified-sources.json"), "utf8")).sources.map((s) => s.url);
 const forbiddenClaims = JSON.parse(fs.readFileSync(path.join(here, "..", "src", "lib", "tools", "not-true-yet.json"), "utf8")).claims.map((c) => c.phrase);
-const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""), allowedExternal, forbiddenClaims });
+const avoidWords = JSON.parse(fs.readFileSync(path.join(here, "..", "src", "lib", "tools", "plain-words.json"), "utf8")).avoid;
+const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""), allowedExternal, forbiddenClaims, avoidWords });
 for (const n of notes) console.log(n);
 console.log(`tool-page code checked in ${stats.toolChunks.length} file(s): ${stats.toolChunks.join(", ")}`);
 if (errors.length) {

@@ -11,6 +11,7 @@ const ORIGIN = "https://example.github.io";
 const GOOD_SOURCE = "https://docs.example.org/limits";
 const ALLOWED = [GOOD_SOURCE];
 const CLAIMS = ["does this for you", "one calendar"];
+const JARGON = ["CJK", "escaping", "grapheme"];
 const CSP = "connect-src &#x27;self&#x27;; img-src &#x27;self&#x27; data:; form-action &#x27;none&#x27;; base-uri &#x27;self&#x27;; object-src &#x27;none&#x27;";
 const toolPage = (slug: string, over: Record<string, string> = {}) => `<!DOCTYPE html><html lang="en"><head>
 <meta name="viewport" content="width=device-width"/>
@@ -47,7 +48,7 @@ afterEach(() => {
 const run = (over?: Parameters<typeof site>[0], basePath = "/spectravo") => {
   const dir = site(over);
   dirs.push(dir);
-  return checkExport(dir, { basePath, origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
+  return checkExport(dir, { basePath, origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS, avoidWords: JARGON }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
 };
 
 describe("check:export on a small good site", () => {
@@ -96,7 +97,7 @@ describe("each planted fault is reported", () => {
     fs.writeFileSync(path.join(dir, "index.html"), `<html><body><h1 id="top">Home</h1><a href="/tools/one/">one</a></body></html>`);
     fs.writeFileSync(path.join(dir, "tools/one/index.html"), fs.readFileSync(path.join(dir, "tools/one/index.html"), "utf8").replace(/\/spectravo\//g, "/"));
     fs.writeFileSync(path.join(dir, "_next/static/chunks/a.css"), `body{background:url(../media/f.woff2)}`);
-    const r = checkExport(dir, { basePath: "", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[] };
+    const r = checkExport(dir, { basePath: "", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS, avoidWords: JARGON }) as { errors: string[] };
     expect(r.errors).toEqual([]);
   });
 });
@@ -121,7 +122,7 @@ describe("source links in a tool page's own text (S-193 F2)", () => {
     dirs.push(dir);
     const f = path.join(dir, "tools/one/index.html");
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("<a href=\"#main\">skip</a>", `<a href="#main">skip</a><footer><a href="https://github.com/example/repo">repo</a></footer>`));
-    expect((checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[] }).errors).toEqual([]);
+    expect((checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS, avoidWords: JARGON }) as { errors: string[] }).errors).toEqual([]);
   });
   it("checkExport refuses to run without a list (no list, no check)", () => {
     const dir = site();
@@ -129,6 +130,7 @@ describe("source links in a tool page's own text (S-193 F2)", () => {
     expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN })).toThrow(/allowedExternal/);
     expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED })).toThrow(/forbiddenClaims/);
     expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: [] })).toThrow(/forbiddenClaims/);
+    expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS })).toThrow(/avoidWords/);
   });
   it("the real command (scripts/check-export.mjs) reads the real list: a good site with an unlisted source link exits 1, a listed one exits 0", () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "lib", "tools", "verified-sources.json"), "utf8")).sources[0].url as string;
@@ -160,6 +162,31 @@ describe("claims the app cannot back up yet (S-193 F3)", () => {
   });
   it("the real command reads the real list: a good site with the old line exits 1", () => {
     const dir = site(says("<h2>Spectravo does this for you, from one calendar.</h2>"));
+    dirs.push(dir);
+    let status = 0;
+    try {
+      execFileSync(process.execPath, [path.join(__dirname, "check-export.mjs"), dir], { env: { ...process.env, SITE_BASE_PATH: "/spectravo", SITE_ORIGIN: ORIGIN }, stdio: "pipe" });
+    } catch (e) {
+      status = (e as { status: number }).status;
+    }
+    expect(status).toBe(1);
+  });
+});
+
+describe("jargon on a tool page (S-193 L7)", () => {
+  const says = (text: string) => ({ tool: { extra: text } });
+  it("a listed word in the visible text is reported (any case, also as the start of a longer word)", () => {
+    expect(run(says("<p>emoji and CJK count 2</p>")).errors.join("\n")).toMatch(/shows the jargon "CJK"/);
+    expect(run(says("<p>after Escaping special characters</p>")).errors.join("\n")).toMatch(/jargon "escaping"/);
+    expect(run(says("<p>300 graphemes</p>")).errors.join("\n")).toMatch(/jargon "grapheme"/);
+  });
+  it("plain words pass, and a listed word inside the middle of another word or inside a script is not reported", () => {
+    expect(run(says("<p>Chinese, Japanese and Korean characters count 2</p>")).errors).toEqual([]);
+    expect(run(says("<p>the subcjk thing</p>")).errors).toEqual([]);
+    expect(run(says('<script>var s="CJK escaping"</script>')).errors).toEqual([]);
+  });
+  it("the real command reads the real list: a good site that shows 'CJK' exits 1", () => {
+    const dir = site(says("<p>emoji and CJK count 2</p>"));
     dirs.push(dir);
     let status = 0;
     try {

@@ -13,7 +13,7 @@ import { graphemes } from "@/platforms/rules/common";
 import { counterState, type CounterLevel } from "@/platforms/rules/counter";
 import { FIT_MAX_CHARS, FIT_MAX_WORK, splitThread, tidy, workWeight } from "@/platforms/rules/fit";
 import { extractHashtagsWithIndices, extractUrlsWithIndices } from "@/platforms/rules/twitter";
-import { statusWords } from "./counter";
+import { plainProblems, statusWords } from "./counter";
 
 /** The platforms this tool splits for. */
 export const THREAD_PLATFORMS = ["x", "bluesky"] as const satisfies readonly PlatformId[];
@@ -150,7 +150,7 @@ export function countCards(state: Pick<ThreadState, "cards" | "platform" | "numb
     const s = counterState(platform, postText(cards, i, numbered));
     // The splitter fills each post on purpose, so "close to the limit" would be a false alarm here: a post that fits is just "Fits".
     const level = s.level === "near" ? "ok" : s.level;
-    return { ...base, used: s.used, remaining: s.remaining, level, label: s.label, status: statusWords(level, s.remaining), fits: s.ok, problems: s.problems };
+    return { ...base, used: s.used, remaining: s.remaining, level, label: s.label, status: statusWords(level, s.remaining), fits: s.ok, problems: plainProblems(s.problems) };
   });
 }
 

@@ -108,9 +108,9 @@ describe("what the box does with the text", () => {
     expect(th.level).toBe("blocked");
     expect(th.status).toMatch(/^Not allowed as it is/);
   });
-  it("Bluesky also shows its second limit (bytes) and LinkedIn the length after escaping", () => {
+  it("Bluesky also shows its second limit (bytes) and LinkedIn the length once backslashes are added", () => {
     expect(rowOf("hello", "bluesky").extra.join(" ")).toMatch(/5 of 3,000 bytes/);
-    expect(rowOf("a_b", "linkedin").extra.join(" ")).toMatch(/4 after escaping/);
+    expect(rowOf("a_b", "linkedin").extra.join(" ")).toMatch(/4 once backslashes are added before special characters/);
     expect(rowOf("hello", "linkedin").extra).toEqual([]);
   });
   it("Threads shows how many different links it has seen (max 5)", () => {

@@ -44,7 +44,7 @@ Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in th
 Two small tools that run in the visitor's browser and send nothing anywhere. Logic is plain TypeScript in `src/lib/tools/`
 (`counter.ts`, `thread.ts`, with tests next to them); the components in `src/components/tools/` only draw it, so a restyle touches
 components, not logic. The counts come from the app's own pure rule modules (`../src/platforms/rules`), never a copy.
-Each page ends with its own honest Spectravo line (`src/lib/tools/spectravo.ts`: only what the composer in the code does today; the status sentence under it is built from `PLATFORMS`). Words the app cannot back up yet are listed in `src/lib/tools/not-true-yet.json`; `npm test` and `check:export` fail if a tool page says one.
+Each page ends with its own honest Spectravo line (`src/lib/tools/spectravo.ts`: only what the composer in the code does today; the status sentence under it is built from `PLATFORMS`). Words the app cannot back up yet are listed in `src/lib/tools/not-true-yet.json`, and jargon a visitor should not meet unexplained in `src/lib/tools/plain-words.json`; `npm test` and `check:export` fail if a tool page says one.
 `ToolPage` puts a Content-Security-Policy on every tool page: `connect-src 'self'`, no forms, no other-site images.
 
 ```bash

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { PLATFORM_COPY, RULES_READ_ON } from "~/lib/tools/copy";
+import { PLATFORM_COPY, RULES_READ_ON, THREAD_COUNT_NOTE } from "~/lib/tools/copy";
 import { THREAD_PLATFORMS, copyAllText, countCards, initialThread, postText, statusLine, threadReducer, threadSummary, type CardCount, type ThreadPlatform } from "~/lib/tools/thread";
 
 const TONE: Record<CardCount["level"], string> = { empty: "text-faint", ok: "text-accent-text", near: "text-warn", over: "text-fail", blocked: "text-fail", heavy: "text-fail" };
@@ -259,7 +259,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
           <a className="link" href={counterHref}>
             character counter
           </a>
-          : on X emoji and CJK characters count 2 and every link counts 23; on Bluesky 300 characters as you see them (and 3,000 bytes), links counted in full. Rules last read on {RULES_READ_ON}: {THREAD_PLATFORMS.map((p, i) => (
+          : {THREAD_COUNT_NOTE} Rules last read on {RULES_READ_ON}: {THREAD_PLATFORMS.map((p, i) => (
             <span key={p}>
               {i > 0 ? ", " : ""}
               <a className="link" href={PLATFORM_COPY[p].source.url} target="_blank" rel="noopener noreferrer">

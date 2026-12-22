@@ -26,7 +26,7 @@ export const PLATFORM_COPY: Record<PlatformId, PlatformCopy> = {
     name: "X",
     limit: "280 on X, but not every character counts as 1.",
     how: [
-      "Most letters, numbers and spaces count 1. Emoji and Chinese, Japanese or Korean characters count 2.",
+      "Most letters, numbers and spaces count 1. Emoji and Chinese, Japanese or Korean characters count 2. So do a few symbols (…, •, € and ™) and the invisible marks that switch the writing direction.",
       "Every link counts 23, however long it is (a short link counts 23 too). A web address without https://, like example.com, is counted as a link as well.",
     ],
     assumes: ["Accents typed as a separate mark are joined to their letter before counting, as X does."],
@@ -75,3 +75,10 @@ export const PLATFORM_COPY: Record<PlatformId, PlatformCopy> = {
     source: { label: "LinkedIn: share posts (developer docs)", url: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/ugc-post-api" },
   },
 };
+
+/**
+ * The counting sentence on the thread splitter page, in plain words (the counter page has the long version). Kept here, not in the component, so a test
+ * can hold it to the same rules as the rest of the copy: no jargon, numbers that are the app's numbers.
+ */
+export const THREAD_COUNT_NOTE =
+  "on X emoji and Chinese, Japanese and Korean characters count 2 and every link counts 23; on Bluesky 300 characters as you see them, plus a second limit of 3,000 bytes, which is about the space the text takes up and only matters for very long text, links counted in full.";

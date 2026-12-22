@@ -54,9 +54,10 @@ function urlsIn(html) {
 
 /**
  * @param {string} outDir  the export folder
- * @param {{ basePath?: string, origin?: string, allowedExternal: string[], forbiddenClaims: string[] }} opts  basePath "" or "/spectravo"; origin "https://host" (for absolute canonical / og URLs);
+ * @param {{ basePath?: string, origin?: string, allowedExternal: string[], forbiddenClaims: string[], avoidWords: string[] }} opts  basePath "" or "/spectravo"; origin "https://host" (for absolute canonical / og URLs);
  *   allowedExternal: the outside addresses a tool page's own text may link to (src/lib/tools/verified-sources.json). Required: no list, no check.
  *   forbiddenClaims: phrases a tool page must not say yet (src/lib/tools/not-true-yet.json); also required.
+ *   avoidWords: jargon a tool page must not show (src/lib/tools/plain-words.json); also required.
  * @returns {{ errors: string[], notes: string[], stats: { pages: number, internalLinks: number, assets: number, external: string[], toolChunks: string[] } }}
  */
 export function checkExport(outDir, opts = {}) {
@@ -64,6 +65,8 @@ export function checkExport(outDir, opts = {}) {
   const allowedExternal = new Set(opts.allowedExternal);
   if (!Array.isArray(opts.forbiddenClaims) || opts.forbiddenClaims.length === 0) throw new Error("checkExport needs opts.forbiddenClaims (the phrases a tool page must not say yet)");
   const forbiddenClaims = opts.forbiddenClaims.map((c) => c.toLowerCase());
+  if (!Array.isArray(opts.avoidWords) || opts.avoidWords.length === 0) throw new Error("checkExport needs opts.avoidWords (the jargon a tool page must not show)");
+  const avoidWords = opts.avoidWords;
   const basePath = opts.basePath ?? "";
   const origin = opts.origin ?? "https://dakshsawhneyy.github.io";
   const errors = [];
@@ -182,6 +185,11 @@ export function checkExport(outDir, opts = {}) {
     // S-193 F3: the words a visitor reads (no scripts, styles or tags) must not promise what the app cannot do today.
     const visible = decodeEntities(html.replace(/&nbsp;|&#160;/g, " ").replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ")).toLowerCase().replace(/\s+/g, " ");
     for (const phrase of forbiddenClaims) if (visible.includes(phrase)) errors.push(`${f}: says "${phrase}", which the app cannot do yet (src/lib/tools/not-true-yet.json)`);
+    // S-193 L7: jargon a visitor should not meet unexplained (whole words, any case; the words in the page's code and data are not words a visitor reads).
+    for (const w of avoidWords) {
+      const re = new RegExp(String.raw`(^|[^\p{L}\p{N}])` + w.replace(/\s+/g, String.raw`\s+`), "iu");
+      if (re.test(visible)) errors.push(`${f}: shows the jargon "${w}" (src/lib/tools/plain-words.json)`);
+    }
     // S-193 F2: a source link inside the tool's own text must be one a person opened (verified-sources.json). The site-wide header and footer are not the tools' copy.
     const mainHtml = /<main[\s>][\s\S]*<\/main>/i.exec(html)?.[0] ?? "";
     for (const { tag, url } of urlsIn(mainHtml)) {

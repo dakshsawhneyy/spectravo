@@ -33,13 +33,23 @@ export type CounterRow = {
   fits: boolean;
   /** one plain sentence: "Fits. 157 left." / "Over by 12." */
   status: string;
-  /** short extra lines (links seen, bytes, length after escaping) */
+  /** short extra lines (links seen, bytes, length once backslashes are added) */
   extra: string[];
   /** what is wrong or worth knowing, in the app's own words */
   problems: Problem[];
 };
 
 export type CountResult = { status: "ok" | "empty"; message?: undefined; rows: CounterRow[] } | { status: "refused"; message: string; rows: [] };
+
+/**
+ * The app's own problem sentences are written for its composer; a couple of words in them need saying plainly on a public page ("CJK").
+ * Only the words change here, never a number or a verdict.
+ */
+export function plainWords(message: string): string {
+  return message.replace(/\bCJK\b/g, "Chinese, Japanese and Korean characters");
+}
+
+export const plainProblems = (problems: Problem[]): Problem[] => problems.map((p) => ({ ...p, message: plainWords(p.message) }));
 
 export function statusWords(level: CounterLevel, remaining: number): string {
   switch (level) {
@@ -67,7 +77,7 @@ function extraLines(platform: ToolPlatform, text: string, escapedUsed: number | 
     const n = uniqueLinks(text).length;
     if (n > 0) out.push(`${n} of ${MAX_UNIQUE_LINKS} different links.`);
   } else if (platform === "linkedin" && escapedUsed !== undefined && escapedUsed !== used) {
-    out.push(`${fmt(escapedUsed)} after escaping special characters (see below).`);
+    out.push(`${fmt(escapedUsed)} once backslashes are added before special characters (see below).`);
   }
   return out;
 }
@@ -81,7 +91,7 @@ export function countAll(text: string): CountResult {
   const rows = TOOL_PLATFORMS.map((platform): CounterRow => {
     const s = counterState(platform, text);
     const rule = PLATFORM_RULES[platform];
-    const problems = s.problems.filter((p) => p.code !== "empty");
+    const problems = plainProblems(s.problems.filter((p) => p.code !== "empty"));
     return {
       platform,
       name: PLATFORM_COPY[platform].name,
