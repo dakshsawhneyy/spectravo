@@ -6,7 +6,7 @@
 // here names, decides or invents a state. A post is never moved to another day to make the grid tidier: a row whose moment is
 // outside the days on screen (an old failure, a post that is long overdue, a paused post due much later) goes into `outside`,
 // and the screen lists it above the grid with its own date.
-import { addDays, mondayOf, weekRange, toWeekRow, type WeekOptions, type WeekRange, type WeekRow, type WeekRowInput, type WeekSection } from "@/lib/week-view";
+import { addDays, mondayOf, weekRange, toWeekRow, FIRST_STEPS, type WeekOptions, type WeekRange, type WeekRow, type WeekRowInput, type WeekSection } from "@/lib/week-view";
 import { isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS } from "@/platforms/rules";
 
@@ -456,6 +456,15 @@ export function emptyWords(view: "week" | "month", tense: "past" | "current" | "
 }
 
 export const DAY_EMPTY_WORDS = "Nothing on this day.";
+/**
+ * S-197 L2: the three first steps for a person with no posts, as the GRIDS say them. The list's third step ("It waits here under Coming up") points at a section
+ * only the list has; on the week and the month a post shows on its day with the state word of its chip.
+ */
+export const GRID_FIRST_STEPS: readonly string[] = [
+  FIRST_STEPS[0],
+  FIRST_STEPS[1],
+  "Pick a time and press Schedule. It shows here on its day as Scheduled, then Live with a link to the real post.",
+];
 /** A day with no chip in a week that was cut (see cutLine): nothing is claimed about what was not read. */
 export const DAY_CUT_WORDS = "No posts shown here. This week has more lines than fit.";
 /** The same for a section of the list that came up empty because of the cut. */

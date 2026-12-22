@@ -3,11 +3,12 @@ import { MonthGridView, DayPanel, OutsideLane } from "@/components/calendar/mont
 import { CalSwitch, CalToolbar } from "@/components/calendar/toolbar";
 import { WeekGridView } from "@/components/calendar/week-grid";
 import { Icon } from "@/components/sv/icons";
-import { FIRST_STEPS, type WeekRange } from "@/lib/week-view";
+import type { WeekRange } from "@/lib/week-view";
 import {
   calHref,
   emptyWords,
   DAY_EMPTY_WORDS,
+  GRID_FIRST_STEPS,
   weekStartWords,
   type CalChip,
   type CalLocation,
@@ -74,7 +75,7 @@ function FirstSteps() {
     <section className="card pad stack-gap" style={{ marginTop: 24 }} aria-labelledby="firstH" data-testid="week-first-steps">
       <h2 className="sec" id="firstH">Nothing here yet. This is how it works.</h2>
       <ol className="wk-first">
-        {FIRST_STEPS.map((s) => (
+        {GRID_FIRST_STEPS.map((s) => (
           <li key={s}>{s}</li>
         ))}
       </ol>

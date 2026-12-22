@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "@/lib/status";
 import { MONTH_CHIPS_PER_DAY } from "@/lib/month-load";
-import { weekRange, buildWeek, toWeekRow, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
+import { weekRange, buildWeek, toWeekRow, FIRST_STEPS, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
 import {
   DAY_CUT_WORDS,
   DAY_EMPTY_WORDS,
+  GRID_FIRST_STEPS,
   DEFAULT_FIRST_HOUR,
   DEFAULT_LAST_HOUR,
   MONTH_CHIP_LIMIT,
@@ -426,6 +427,15 @@ describe("S-197 L1: which weeks of the list hold what a line at the top counted"
   it("weekStartWords names the Monday the link opens", () => {
     expect(weekStartWords("2026-11-30")).toBe("30 Nov");
     expect(weekStartWords("2026-12-07")).toBe("7 Dec");
+  });
+});
+
+describe("S-197 L2: the first steps on the grids", () => {
+  it("share the list's first two steps and never point at 'Coming up' (only the list has that section)", () => {
+    expect(GRID_FIRST_STEPS).toHaveLength(3);
+    expect(GRID_FIRST_STEPS.slice(0, 2)).toEqual(FIRST_STEPS.slice(0, 2));
+    expect(GRID_FIRST_STEPS.join(" ")).not.toContain("Coming up");
+    expect(FIRST_STEPS[2]).toContain("Coming up"); // the list keeps its own
   });
 });
 

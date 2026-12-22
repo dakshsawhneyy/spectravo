@@ -389,6 +389,12 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
         const html = await render({ view });
         expect(html, view).toContain("Nothing here yet. This is how it works.");
         expect(html, view).toContain("Write your first post");
+        // S-197 L2: the grids have no 'Coming up' (only the list has), so their first steps must not point at it
+        if (view === "list") expect(html, view).toContain("It waits here under Coming up");
+        else {
+          expect(html, view).not.toContain("Coming up");
+          expect(html, view).toContain("It shows here on its day as Scheduled, then Live with a link to the real post.");
+        }
       }
     } finally {
       signedIn = { userId: p.userId, workspaceId: p.workspaceId, email: "cal@example.test" };
