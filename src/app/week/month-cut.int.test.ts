@@ -251,6 +251,57 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(strip(month)).toContain("This screen does not refresh by itself");
   }, 120_000);
 
+  it("L1 (S-192): the month's 'See them in the list' links land on the weeks that hold what the line counted: every counted post is on a linked week's list, with 'Failed (n)', never 'Nothing failed'", async () => {
+    const { ws, user, bluesky } = await newWs("links");
+    const failure = async (label: string, iso: string, status = "failed") => {
+      const post = await p.pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, $4) returning id", [ws, user, randomUUID(), label]);
+      const v = await p.pool.query(
+        `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, scheduled_timezone) values ($1, $2, $3, $4, $5, $6, 'Asia/Kolkata') returning id`,
+        [ws, post.rows[0].id, bluesky, label, status, new Date(`${iso}Z`)],
+      );
+      if (status === "failed") {
+        await p.pool.query("insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_message) values ($1, $2, 1, $3, 'failed', 'Bluesky is not answering. Nothing was posted.')", [ws, v.rows[0].id, `${v.rows[0].id}:1`]);
+      }
+      return post.rows[0].id as string;
+    };
+    // past month (November grid: Mon 26 Oct - Sun 6 Dec): three failures in three different weeks, two of them at the edges of the month
+    const oct27 = await failure("NOV A", "2026-10-27T04:00:00");
+    const nov18 = await failure("NOV B", "2026-11-18T05:00:00");
+    const dec2 = await failure("NOV C", "2026-12-02T05:00:00"); // in November's grid, in December
+    // the current month (December, today Thu 17 Dec): a failure carried from Sun 29 Nov 23:30 IST (before the grid), one on Mon 30 Nov 00:30 IST (first day of the grid),
+    // and a paused post due Sun 3 Jan 2027 (after the grid)
+    const nov29 = await failure("CUR A", "2026-11-29T18:00:00"); // 23:30 IST Sunday
+    const nov30 = await failure("CUR B", "2026-11-29T19:00:00"); // 00:30 IST Monday
+    const jan3 = await failure("CUR C", "2027-01-03T05:00:00", "paused");
+    const linksOf = (html: string) => [...(/data-testid="needs-you"[\s\S]*?<\/p>/.exec(html)?.[0] ?? "").matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+    const listFor = async (href: string) => {
+      const u = new URL(href, "http://x");
+      return render({ view: u.searchParams.get("view") ?? undefined, week: u.searchParams.get("week") ?? undefined });
+    };
+    // November's grid holds the first five; December's (the current month, so failures of the 60 days before it are carried in) holds all six.
+    const cases: Array<{ q: { view: string; month?: string }; posts: Array<[string, string]> }> = [
+      { q: { view: "month", month: "2026-11" }, posts: [[oct27, "NOV A"], [nov18, "NOV B"], [dec2, "NOV C"], [nov29, "CUR A"], [nov30, "CUR B"]] },
+      { q: { view: "month" }, posts: [[oct27, "NOV A"], [nov18, "NOV B"], [dec2, "NOV C"], [nov29, "CUR A"], [nov30, "CUR B"], [jan3, "CUR C"]] },
+    ];
+    for (const c of cases) {
+      const month = await render(c.q);
+      const links = linksOf(month);
+      expect(links.length, JSON.stringify(c.q)).toBeGreaterThanOrEqual(2); // not one list week for a count that spans several
+      const lists = await Promise.all(links.map(listFor));
+      for (const [post] of c.posts) expect(lists.some((l) => l.includes(`/posts/${post}`)), `${JSON.stringify(c.q)} ${post}`).toBe(true);
+      for (const [i, list] of lists.entries()) {
+        const mine = c.posts.filter(([post]) => list.includes(`/posts/${post}`));
+        expect(mine.length, `${links[i]} lands on something the line counted`).toBeGreaterThan(0);
+        if (mine.some(([, label]) => label !== "CUR C")) {
+          expect(strip(list), links[i]).not.toContain("Nothing failed");
+          expect(list, links[i]).toMatch(/data-testid="week-failed-count">\([1-9]/);
+        } else {
+          expect(list, links[i]).toContain('data-testid="week-paused"'); // the paused post's own week: the Paused section is only drawn when it holds something
+        }
+      }
+    }
+  }, 120_000);
+
   it("a week where the cut leaves a section empty does not claim the section is empty (310 live lines: 'Coming up' and 'Failed' were not read)", async () => {
     const { ws } = await newWs("weekLive");
     await bulk(ws, { n: 155, from: "2026-12-08 03:00", stepMinutes: 1, status: "published", label: "past live" }); // Tue 8 Dec: last week

@@ -6,7 +6,7 @@
 // here names, decides or invents a state. A post is never moved to another day to make the grid tidier: a row whose moment is
 // outside the days on screen (an old failure, a post that is long overdue, a paused post due much later) goes into `outside`,
 // and the screen lists it above the grid with its own date.
-import { addDays, mondayOf, weekRange, toWeekRow, type WeekOptions, type WeekRange, type WeekRow, type WeekRowInput } from "@/lib/week-view";
+import { addDays, mondayOf, weekRange, toWeekRow, type WeekOptions, type WeekRange, type WeekRow, type WeekRowInput, type WeekSection } from "@/lib/week-view";
 import { isValidTimeZone, resolveLocalTime, wallInZone } from "@/lib/schedule-time";
 import { PLATFORM_IDS } from "@/platforms/rules";
 
@@ -339,6 +339,38 @@ export function buildWeekGrid(input: { rows: readonly WeekRowInput[]; range: Wee
     };
   });
   return { columns, hours, outside, total: chips.length, now: nowOnScreen ? { day: nowAt.ymd, hour: nowAt.hour, fraction: (nowAt.minute % 60) / 60, time: nowAt.time } : null, cut: input.cut === true };
+}
+
+// ---- where each counted post can be found in the list ---------------------------------------------------------------------
+
+/** A week of the list (by its Monday) that holds some of the posts a line at the top counted, and how many posts. */
+export type WeekLink = { monday: string; posts: number };
+export type TopLineWeeks = { needs: WeekLink[]; looked: WeekLink[]; unsure: WeekLink[] };
+
+/** "16 Nov": the Monday of a week, for a link that says which week it opens. */
+export const weekStartWords = (monday: string) => `${dayNumber(monday)} ${monthShort(monday)}`;
+
+/**
+ * S-197 L1: the month counts posts of many weeks (and of earlier ones, carried over), but the list shows ONE week. So each line at the top says which weeks hold
+ * what it counted: the week of each counted row's own moment (`row.at`, in the person's zone). That is the week whose list shows the row (week-load.ts puts a
+ * row in the week of its moment), so the link never lands on "Nothing failed". The rows are the same ones weekTopLines counts, split the same way.
+ */
+export function attentionWeeks(sections: Record<WeekSection, WeekRow[]>, timeZone: string): TopLineWeeks {
+  const group = (rows: readonly WeekRow[]): WeekLink[] => {
+    const byWeek = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const monday = mondayOf(dayAndTime(r.at, timeZone).ymd);
+      if (!monday) continue;
+      byWeek.set(monday, (byWeek.get(monday) ?? new Set<string>()).add(r.postId));
+    }
+    return [...byWeek].map(([monday, posts]) => ({ monday, posts: posts.size })).sort((a, b) => (a.monday < b.monday ? -1 : a.monday > b.monday ? 1 : 0));
+  };
+  const needing = [...sections.failed, ...sections.missed, ...sections.paused, ...sections.late];
+  return {
+    needs: group(needing.filter((r) => !r.notSeen)),
+    looked: group(needing.filter((r) => r.notSeen)),
+    unsure: group(sections.coming.filter((r) => r.needsCheck)),
+  };
 }
 
 // ---- the month grid -----------------------------------------------------------------------------------------------------

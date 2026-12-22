@@ -8,36 +8,61 @@ import {
   calHref,
   emptyWords,
   DAY_EMPTY_WORDS,
+  weekStartWords,
   type CalChip,
   type CalLocation,
   type CalView,
   type LoginMarker,
   type MonthGrid,
   type MonthRange,
+  type TopLineWeeks,
   type WeekGrid,
+  type WeekLink,
 } from "@/lib/week-view-calendar";
 
 type Targets = Record<CalView, CalLocation>;
 type NowKey = { monday: string; month: string };
 export type TopLines = { needs: string | null; unsure: string | null; looked: string | null };
 
+/** At most this many weeks are linked from one line; more are said in words (the list has Earlier and Later). */
+const MAX_WEEK_LINKS = 6;
+
+/** "See them in the list": one link to the list, or (the month, S-197 L1) one link per week that holds what the line counted. */
+function ListLinks({ weeks, listHref, weekHref }: { weeks?: WeekLink[]; listHref: string; weekHref?: (monday: string) => string }) {
+  if (!weeks || !weekHref || weeks.length === 0) return <Link href={listHref}>See them in the list</Link>;
+  const shown = weeks.slice(0, MAX_WEEK_LINKS);
+  const rest = weeks.length - shown.length;
+  return (
+    <>
+      See them in the list:{" "}
+      {shown.map((w, i) => (
+        <span key={w.monday}>
+          {i > 0 ? ", " : null}
+          <Link href={weekHref(w.monday)}>week of {weekStartWords(w.monday)}{weeks.length > 1 ? ` (${w.posts})` : ""}</Link>
+        </span>
+      ))}
+      {rest > 0 ? `, and ${rest} more ${rest === 1 ? "week" : "weeks"} (use Earlier and Later in the list)` : null}
+    </>
+  );
+}
+
 /** The lines at the top that the list also has (what failed, what is not sure, what you looked for). Same sentences; the link goes to the list, where each one has its row. */
-export function Attention({ lines, listHref }: { lines: TopLines; listHref: string }) {
+export function Attention({ lines, listHref, weeks, weekHref }: { lines: TopLines; listHref: string; /** The month: the weeks that hold what each line counted. */ weeks?: TopLineWeeks; weekHref?: (monday: string) => string }) {
   return (
     <>
       {lines.needs ? (
         <p className="alert bad" role="status" data-testid="needs-you" style={{ marginTop: 18, marginBottom: 0 }}>
-          <span><strong>{lines.needs}</strong> <Link href={listHref}>See them in the list</Link></span>
+          <span><strong>{lines.needs}</strong> <ListLinks weeks={weeks?.needs} listHref={listHref} weekHref={weekHref} /></span>
         </p>
       ) : null}
       {lines.looked ? (
         <p className="alert bad" role="status" data-testid="looked-not-seen" style={{ marginTop: 18, marginBottom: 0 }}>
-          <span><strong>{lines.looked}</strong> <Link href={listHref}>See them in the list</Link></span>
+          <span><strong>{lines.looked}</strong> <ListLinks weeks={weeks?.looked} listHref={listHref} weekHref={weekHref} /></span>
         </p>
       ) : null}
       {lines.unsure ? (
         <p className="alert bad" role="status" data-testid="needs-check" style={{ marginTop: 18, marginBottom: 0 }}>
-          <span><strong>{lines.unsure}</strong> <Link href={listHref}>See them in the list</Link></span>
+          <span><strong>{lines.unsure}</strong> <ListLinks weeks={weeks?.unsure} listHref={listHref} weekHref={weekHref} /></span>
         </p>
       ) : null}
     </>
@@ -129,6 +154,8 @@ export function MonthCalendar(props: {
   /** How many lines the opened day really has (the panel lists up to a cap). */
   selectedMatched: number;
   selectedMarker: LoginMarker | null;
+  /** The weeks of the list that hold what each line at the top counted (S-197 L1). */
+  weeks?: TopLineWeeks;
   /** The address of the week that holds a day (for "See this week"). */
   weekOf: (ymd: string) => string;
 }) {
@@ -141,7 +168,7 @@ export function MonthCalendar(props: {
       <CalToolbar title={range.label} isCurrent={range.isThisMonth} currentWord="This month" prev={monthHref(range.prev)} next={monthHref(range.next)} today={monthHref(nowKey.month)} unit="month" zone={range.timeZone}>
         <CalSwitch view="month" targets={props.targets} now={nowKey} />
       </CalToolbar>
-      <Attention lines={props.lines} listHref={props.listHref} />
+      <Attention lines={props.lines} listHref={props.listHref} weeks={props.weeks} weekHref={(monday) => calHref({ view: "list", week: monday }, nowKey)} />
       <CutNote>{props.truncatedLine}</CutNote>
       {empty && !props.hasAnyPost ? <FirstSteps /> : null}
       {empty && props.hasAnyPost ? <p className="empty cal-empty" data-testid="cal-empty">{emptyWords("month", range.tense)}</p> : null}

@@ -16,6 +16,7 @@ import { loadDay, loadMonth, monthWindow } from "@/lib/month-load";
 import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, mondayOf, visibleSections, weekRange, weekTopLines } from "@/lib/week-view";
 import {
   attentionCutLine,
+  attentionWeeks,
   buildMonthGrid,
   buildWeekGrid,
   byMoment,
@@ -115,6 +116,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           targets={targets}
           nowKey={nowKey}
           lines={weekTopLines(needing)}
+          weeks={attentionWeeks(needing, timeZone)}
           listHref={calHref(targets.list, nowKey)}
           later={laterAfterMonth(data.later)}
           truncatedLine={data.attentionMatched > data.attention.length ? <>{attentionCutLine(data.attention.length, data.attentionMatched)} <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.</> : null}

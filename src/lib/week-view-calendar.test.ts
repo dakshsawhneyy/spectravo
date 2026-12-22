@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "@/lib/status";
 import { MONTH_CHIPS_PER_DAY } from "@/lib/month-load";
-import { weekRange, toWeekRow, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
+import { weekRange, buildWeek, toWeekRow, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
 import {
   DAY_CUT_WORDS,
   DAY_EMPTY_WORDS,
@@ -11,6 +11,7 @@ import {
   MONTH_DOT_LIMIT,
   SECTION_CUT_WORDS,
   attentionCutLine,
+  attentionWeeks,
   buildMonthGrid,
   buildWeekGrid,
   calHref,
@@ -32,6 +33,7 @@ import {
   switchTargets,
   toChip,
   validYmd,
+  weekStartWords,
   weekdayShort,
   dayLong,
 } from "@/lib/week-view-calendar";
@@ -393,6 +395,37 @@ describe("the month grid: three chips and '+N more'", () => {
   it("S-197: what the loader reads per day is enough for the three chips and the four phone dots", () => {
     expect(MONTH_CHIPS_PER_DAY).toBeGreaterThanOrEqual(MONTH_DOT_LIMIT);
     expect(MONTH_DOT_LIMIT).toBeGreaterThan(MONTH_CHIP_LIMIT);
+  });
+});
+
+describe("S-197 L1: which weeks of the list hold what a line at the top counted", () => {
+  const failedAt = (variantId: string, iso: string, over: Partial<WeekRowInput> = {}) =>
+    at(iso, { variantId, status: "failed", attemptStatus: "failed", attemptError: "Bluesky is not answering. Nothing was posted.", ...over });
+  const weeks = (rows: WeekRowInput[]) => attentionWeeks(buildWeek(rows, KOLKATA), "Asia/Kolkata");
+  it("a failure on Sunday 23:30 and one on Monday 00:30 (the person's clock) are in two different weeks; two lines of one post count once", () => {
+    const w = weeks([
+      failedAt("a", "2026-11-29T18:00:00Z"), // Sun 29 Nov 23:30 IST
+      failedAt("b", "2026-11-29T19:00:00Z"), // Mon 30 Nov 00:30 IST
+      failedAt("b2", "2026-11-29T19:00:00Z", { postId: "post-b", platform: "x" }), // the same post on a second platform
+    ]);
+    expect(w.needs).toEqual([{ monday: "2026-11-23", posts: 1 }, { monday: "2026-11-30", posts: 1 }]);
+    expect([w.looked, w.unsure]).toEqual([[], []]);
+  });
+  it("missed, paused and late rows are counted with the failed ones; a post you looked for is under 'looked', not 'needs'; a post nobody can confirm is under 'unsure'", () => {
+    const w = weeks([
+      at("2026-12-01T05:00:00Z", { variantId: "m", status: "missed" }),
+      at("2027-01-03T05:00:00Z", { variantId: "p", status: "paused" }),
+      at("2026-12-10T05:00:00Z", { variantId: "l" }), // scheduled and long past: late
+      failedAt("seen", "2026-12-08T05:00:00Z", { attemptCode: "confirmed_absent_by_user" }),
+      at("2026-12-17T07:00:00Z", { variantId: "u", platform: "linkedin", status: "publishing", attemptStatus: "unknown", attemptError: "We could not read LinkedIn's answer." }),
+    ]);
+    expect(w.needs.map((x) => x.monday)).toEqual(["2026-11-30", "2026-12-07", "2026-12-28"]);
+    expect(w.looked).toEqual([{ monday: "2026-12-07", posts: 1 }]);
+    expect(w.unsure).toEqual([{ monday: "2026-12-14", posts: 1 }]);
+  });
+  it("weekStartWords names the Monday the link opens", () => {
+    expect(weekStartWords("2026-11-30")).toBe("30 Nov");
+    expect(weekStartWords("2026-12-07")).toBe("7 Dec");
   });
 });
 
