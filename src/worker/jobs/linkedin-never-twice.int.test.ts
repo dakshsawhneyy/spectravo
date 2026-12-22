@@ -245,7 +245,7 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     );
     expect(week).toMatchObject({ state: "unknown", label: "Not sure yet", when: "Not confirmed by LinkedIn" });
     expect(week.detail).toBe(`${stored} Open the post and tell Spectravo what you found.`); // M5a A5: /week adds one line that leads to the post page (the sentence itself is the stored one, word for word)
-    expect(week.detail.startsWith(stored)).toBe(true);
+    expect(String(week.detail).startsWith(stored)).toBe(true);
     expect(week.detail).not.toMatch(FALSE_FOR_LINKEDIN);
   });
 
