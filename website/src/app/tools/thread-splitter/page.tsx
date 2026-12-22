@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function ThreadSplitterPage() {
   return (
-    <ToolPage h1={page.h1} lead="Paste a long text and get posts that each fit. Then fix them by hand: edit, merge, split at the cursor and reorder, with a live count on every post. Nothing is posted and nothing leaves this page.">
+    <ToolPage slug={page.slug} h1={page.h1} lead="Paste a long text and get posts that each fit. Then fix them by hand: edit, merge, split at the cursor and reorder, with a live count on every post. Nothing is posted and nothing leaves this page.">
       <ThreadTool counterHref={withBase(toolPage("character-counter").path)} />
     </ToolPage>
   );

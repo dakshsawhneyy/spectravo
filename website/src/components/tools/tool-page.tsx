@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Footer } from "~/components/footer";
 import { Header } from "~/components/header";
 import { withBase } from "~/lib/site";
+import type { ToolPage as ToolPageInfo } from "~/lib/tools/pages";
 import { SpectravoBand } from "./spectravo-band";
 
 /**
@@ -16,7 +17,7 @@ export const TOOL_PAGE_POLICY = "connect-src 'self'; img-src 'self' data:; form-
  * The frame every free tool page shares: site header and footer, ONE H1, a short lead, the tool, the one honest Spectravo line, and the
  * privacy note. Layout only: the numbers and sentences come from src/lib/tools, so a restyle of the site changes this file and not the logic.
  */
-export function ToolPage({ h1, lead, children }: { h1: string; lead: string; children: ReactNode }) {
+export function ToolPage({ slug, h1, lead, children }: { slug: ToolPageInfo["slug"]; h1: string; lead: string; children: ReactNode }) {
   const home = withBase("/");
   return (
     <>
@@ -28,7 +29,7 @@ export function ToolPage({ h1, lead, children }: { h1: string; lead: string; chi
           <h1 className="mt-3 max-w-[22ch] text-[clamp(2rem,5.2vw,3.6rem)] leading-[1.04]">{h1}</h1>
           <p className="lead mt-4 max-w-[40rem]">{lead}</p>
           <div className="mt-8">{children}</div>
-          <SpectravoBand />
+          <SpectravoBand slug={slug} />
           <section aria-labelledby="privacy-title" className="mt-10 max-w-[44rem]">
             <h2 id="privacy-title" className="text-[1.15rem] leading-tight">
               What happens to your text

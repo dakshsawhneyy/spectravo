@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 
 export default function CharacterCounterPage() {
   return (
-    <ToolPage h1={page.h1} lead="Write your post once. See how each platform counts it and which ones it stops fitting. Nothing you type leaves this page.">
+    <ToolPage slug={page.slug} h1={page.h1} lead="Write your post once. See how each platform counts it and which ones it stops fitting. Nothing you type leaves this page.">
       <CounterTool />
     </ToolPage>
   );

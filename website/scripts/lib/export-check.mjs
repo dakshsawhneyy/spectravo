@@ -54,13 +54,16 @@ function urlsIn(html) {
 
 /**
  * @param {string} outDir  the export folder
- * @param {{ basePath?: string, origin?: string, allowedExternal: string[] }} opts  basePath "" or "/spectravo"; origin "https://host" (for absolute canonical / og URLs);
+ * @param {{ basePath?: string, origin?: string, allowedExternal: string[], forbiddenClaims: string[] }} opts  basePath "" or "/spectravo"; origin "https://host" (for absolute canonical / og URLs);
  *   allowedExternal: the outside addresses a tool page's own text may link to (src/lib/tools/verified-sources.json). Required: no list, no check.
+ *   forbiddenClaims: phrases a tool page must not say yet (src/lib/tools/not-true-yet.json); also required.
  * @returns {{ errors: string[], notes: string[], stats: { pages: number, internalLinks: number, assets: number, external: string[], toolChunks: string[] } }}
  */
 export function checkExport(outDir, opts = {}) {
   if (!Array.isArray(opts.allowedExternal)) throw new Error("checkExport needs opts.allowedExternal (the verified source addresses)");
   const allowedExternal = new Set(opts.allowedExternal);
+  if (!Array.isArray(opts.forbiddenClaims) || opts.forbiddenClaims.length === 0) throw new Error("checkExport needs opts.forbiddenClaims (the phrases a tool page must not say yet)");
+  const forbiddenClaims = opts.forbiddenClaims.map((c) => c.toLowerCase());
   const basePath = opts.basePath ?? "";
   const origin = opts.origin ?? "https://dakshsawhneyy.github.io";
   const errors = [];
@@ -176,6 +179,9 @@ export function checkExport(outDir, opts = {}) {
     if (!/connect-src 'self'/.test(csp)) errors.push(`${f}: no content-security-policy meta with connect-src 'self' (the page must forbid sending data to other sites)`);
     if (!/form-action 'none'/.test(csp)) errors.push(`${f}: content-security-policy has no form-action 'none'`);
     if (/<img\b[^>]*\ssrc="https?:\/\//i.test(html)) errors.push(`${f}: loads an image from another site (a visit could be seen there)`);
+    // S-193 F3: the words a visitor reads (no scripts, styles or tags) must not promise what the app cannot do today.
+    const visible = decodeEntities(html.replace(/&nbsp;|&#160;/g, " ").replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ")).toLowerCase().replace(/\s+/g, " ");
+    for (const phrase of forbiddenClaims) if (visible.includes(phrase)) errors.push(`${f}: says "${phrase}", which the app cannot do yet (src/lib/tools/not-true-yet.json)`);
     // S-193 F2: a source link inside the tool's own text must be one a person opened (verified-sources.json). The site-wide header and footer are not the tools' copy.
     const mainHtml = /<main[\s>][\s\S]*<\/main>/i.exec(html)?.[0] ?? "";
     for (const { tag, url } of urlsIn(mainHtml)) {

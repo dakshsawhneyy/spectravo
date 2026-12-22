@@ -10,6 +10,7 @@ import { checkExport } from "./lib/export-check.mjs";
 const ORIGIN = "https://example.github.io";
 const GOOD_SOURCE = "https://docs.example.org/limits";
 const ALLOWED = [GOOD_SOURCE];
+const CLAIMS = ["does this for you", "one calendar"];
 const CSP = "connect-src &#x27;self&#x27;; img-src &#x27;self&#x27; data:; form-action &#x27;none&#x27;; base-uri &#x27;self&#x27;; object-src &#x27;none&#x27;";
 const toolPage = (slug: string, over: Record<string, string> = {}) => `<!DOCTYPE html><html lang="en"><head>
 <meta name="viewport" content="width=device-width"/>
@@ -46,7 +47,7 @@ afterEach(() => {
 const run = (over?: Parameters<typeof site>[0], basePath = "/spectravo") => {
   const dir = site(over);
   dirs.push(dir);
-  return checkExport(dir, { basePath, origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
+  return checkExport(dir, { basePath, origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[]; stats: { toolChunks: string[]; internalLinks: number } };
 };
 
 describe("check:export on a small good site", () => {
@@ -95,7 +96,7 @@ describe("each planted fault is reported", () => {
     fs.writeFileSync(path.join(dir, "index.html"), `<html><body><h1 id="top">Home</h1><a href="/tools/one/">one</a></body></html>`);
     fs.writeFileSync(path.join(dir, "tools/one/index.html"), fs.readFileSync(path.join(dir, "tools/one/index.html"), "utf8").replace(/\/spectravo\//g, "/"));
     fs.writeFileSync(path.join(dir, "_next/static/chunks/a.css"), `body{background:url(../media/f.woff2)}`);
-    const r = checkExport(dir, { basePath: "", origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[] };
+    const r = checkExport(dir, { basePath: "", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[] };
     expect(r.errors).toEqual([]);
   });
 });
@@ -120,12 +121,14 @@ describe("source links in a tool page's own text (S-193 F2)", () => {
     dirs.push(dir);
     const f = path.join(dir, "tools/one/index.html");
     fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("<a href=\"#main\">skip</a>", `<a href="#main">skip</a><footer><a href="https://github.com/example/repo">repo</a></footer>`));
-    expect((checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED }) as { errors: string[] }).errors).toEqual([]);
+    expect((checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: CLAIMS }) as { errors: string[] }).errors).toEqual([]);
   });
   it("checkExport refuses to run without a list (no list, no check)", () => {
     const dir = site();
     dirs.push(dir);
     expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN })).toThrow(/allowedExternal/);
+    expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED })).toThrow(/forbiddenClaims/);
+    expect(() => checkExport(dir, { basePath: "/spectravo", origin: ORIGIN, allowedExternal: ALLOWED, forbiddenClaims: [] })).toThrow(/forbiddenClaims/);
   });
   it("the real command (scripts/check-export.mjs) reads the real list: a good site with an unlisted source link exits 1, a listed one exits 0", () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "lib", "tools", "verified-sources.json"), "utf8")).sources[0].url as string;
@@ -141,5 +144,29 @@ describe("source links in a tool page's own text (S-193 F2)", () => {
     };
     expect(run1(real)).toBe(0);
     expect(run1("https://example.invalid/not-listed")).toBe(1);
+  });
+});
+
+describe("claims the app cannot back up yet (S-193 F3)", () => {
+  const says = (text: string) => ({ tool: { extra: text } });
+  it("the visible words of a tool page must not say 'does this for you' or 'one calendar' (any case, split over tags)", () => {
+    expect(run(says("<p>Spectravo does this for you, from one calendar.</p>")).errors.join("\n")).toMatch(/says "does this for you"[\s\S]*says "one calendar"/);
+    expect(run(says("<h2>Spectravo DOES  this <b>for</b> you</h2>")).errors.join("\n")).toMatch(/says "does this for you"/);
+    expect(run(says("<p>All in One&nbsp;Calendar</p>")).errors.join("\n")).toMatch(/says "one calendar"/); // a non-breaking space does not hide it
+  });
+  it("a true sentence passes, and the phrase inside a script (page data, not words a visitor reads) is not flagged", () => {
+    expect(run(says("<p>Spectravo's composer can split a long post into a thread for you to copy. It cannot post a thread yet.</p>")).errors).toEqual([]);
+    expect(run(says('<script>var a="does this for you"</script>')).errors).toEqual([]);
+  });
+  it("the real command reads the real list: a good site with the old line exits 1", () => {
+    const dir = site(says("<h2>Spectravo does this for you, from one calendar.</h2>"));
+    dirs.push(dir);
+    let status = 0;
+    try {
+      execFileSync(process.execPath, [path.join(__dirname, "check-export.mjs"), dir], { env: { ...process.env, SITE_BASE_PATH: "/spectravo", SITE_ORIGIN: ORIGIN }, stdio: "pipe" });
+    } catch (e) {
+      status = (e as { status: number }).status;
+    }
+    expect(status).toBe(1);
   });
 });
