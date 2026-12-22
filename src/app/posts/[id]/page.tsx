@@ -9,6 +9,7 @@ import { Icon, PIcon } from "@/components/sv/icons";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { checkByHandWords, editWordsNote, postAgainNote } from "@/lib/check-by-hand-words";
+import { bannerStillTrue as isBannerStillTrue } from "@/lib/post-banner";
 import { getPool } from "@/lib/db";
 import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { noAccountWords } from "@/lib/platform-status";
@@ -50,11 +51,8 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   const anyInFlight = [...states.values()].some((s) => s.inFlight) || waitingForGate;
 
   // The ?m= banner travels in the URL and survives auto-refresh, so hide it once the post has moved on
-  // (a green "Scheduled." above a "Missed" box would be a lie).
-  const stateList = [...states.values()].map((s) => s.state);
-  const bannerStillTrue =
-    !m ||
-    (m.startsWith("scheduled") ? stateList.some((s) => ["scheduled", "queued", "retrying", "live", "publishing", "unknown"].includes(s)) : m === "cancelled" ? stateList.includes("cancelled") : true);
+  // (a green "Scheduled." above a "Missed" box would be a lie; neither is "Sending it again now." above a new try that already settled: S-174 L5).
+  const bannerStillTrue = isBannerStillTrue(m, onCalendar.map((t) => ({ platform: t.platform, state: states.get(t.variantId)?.state ?? "other" })), platformsFromParam(pl)[0]);
 
   // Alerts that could not be delivered (yet): say so, so a silent Discord never looks like "nothing happened".
   const alerts = onCalendar.length
