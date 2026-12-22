@@ -19,7 +19,7 @@ tested yet. git-bash on Windows is not tested either; on native Windows, use WSL
 
 It checks Docker, downloads Spectravo into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never
 printed, never overwritten), starts everything, waits until it is healthy, and then tells you to open
-<http://localhost:3000>. It is safe to run twice.
+<http://127.0.0.1:3000> (it also sets `APP_BASE_URL` to that address in `.env`). It is safe to run twice.
 **Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
 
 - **Port 3000 busy?** Run it again from the folder it printed, with another port:
@@ -64,7 +64,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Then open <http://localhost:3000>, or check `curl http://localhost:3000/api/health`.
+Then open <http://127.0.0.1:3000>, or check `curl http://127.0.0.1:3000/api/health`. Also put `APP_BASE_URL=http://127.0.0.1:3000` on the `APP_BASE_URL=` line of `.env`: the Connect pages need it, and they will not guess it.
 You should see `{"ok":true,"db":"up"}`.
 
 The app listens on `127.0.0.1` only, because the login is basic (no rate limiting yet). Postgres is not exposed outside Docker.
@@ -106,8 +106,8 @@ worker publishes it. Things worth knowing:
   # ntfy (phone push, free): pick a hard-to-guess topic, install the ntfy app, subscribe to it
   NTFY_TOPIC=my-hard-to-guess-spectravo-topic
   # NTFY_URL=https://ntfy.sh   NTFY_TOKEN=...   (only if you self-host ntfy / use a protected topic)
-  # Where the links inside alerts point (default http://localhost:3000)
-  APP_BASE_URL=http://localhost:3000
+  # Where the links inside alerts point, and the address the Connect pages use (the Connect pages have no default: the installer writes it)
+  APP_BASE_URL=http://127.0.0.1:3000
   ```
 
   You get one message when a post is live, and one when something went wrong (what happened, and what to do), with a link.

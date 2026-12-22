@@ -1,0 +1,129 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { readRepoFile } from "./repo";
+
+// Test 76 (D11, design 4c): the installer's APP_BASE_URL, on three starting states of .env.
+//   * a NEW install (APP_BASE_URL empty, as .env.example has it) gets http://127.0.0.1:<port>, and says so;
+//   * an EXISTING install with the old default (http://localhost:<port>) is changed ONLY when the installer is run again, with one printed line;
+//   * a value the person chose is kept byte for byte, however odd.
+// The shell function is the REAL ensure_app_base_url from install.sh: its last line (`main "$@"`) is cut off, the rest is sourced.
+
+const installText = readRepoFile("install.sh");
+const shell = (() => {
+  const r = spawnSync("sh", ["-c", "echo ok"], { encoding: "utf8" });
+  return r.status === 0 && r.stdout.trim() === "ok" ? "sh" : null;
+})();
+
+const work = mkdtempSync(path.join(tmpdir(), "installer-base-"));
+afterAll(() => rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+
+const lines = installText.split("\n");
+const lastCode = lines.filter((l) => l.trim() !== "").at(-1);
+const libFile = path.join(work, "install-lib.sh");
+writeFileSync(libFile, lines.slice(0, lines.lastIndexOf(lastCode!)).join("\n") + "\n");
+
+type Run = { status: number | null; stdout: string; stderr: string; env: string };
+let n = 0;
+function run(script: string, envText: string): Run {
+  const dir = path.join(work, `case-${++n}`);
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, ".env"), envText);
+  const harness = path.join(dir, "harness.sh");
+  writeFileSync(harness, ["set -eu", `. "${libFile.replace(/\\/g, "/")}"`, script].join("\n"));
+  const r = spawnSync(shell!, ["harness.sh"], { cwd: dir, encoding: "utf8" });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", env: existsSync(path.join(dir, ".env")) ? readFileSync(path.join(dir, ".env"), "utf8") : "" };
+}
+const value = (envText: string, name: string) => envText.split(/\r?\n/).find((l) => l.startsWith(`${name}=`))?.slice(name.length + 1);
+const OTHER = "ENCRYPTION_KEY=fake-key-for-the-test-only\nSPECTRAVO_PORT=3000\n";
+
+describe("76 / D11 (static): where the installer sets the address, and what it tells the person", () => {
+  it("main calls ensure_app_base_url after the port is decided and before compose up; the old localhost rewrite is gone", () => {
+    const main = installText.slice(installText.indexOf("\nmain() {"));
+    const i = main.indexOf("ensure_app_base_url ");
+    expect(i).toBeGreaterThan(-1);
+    expect(i).toBeGreaterThan(main.indexOf("set_env_var SPECTRAVO_PORT"));
+    expect(i).toBeLessThan(main.indexOf("docker compose up -d --build </dev/null"));
+    expect(main).not.toContain('want_base="http://localhost');
+  });
+  it("the last words print the address from APP_BASE_URL, not a hard-coded localhost", () => {
+    const main = installText.slice(installText.indexOf("\nmain() {"));
+    expect(main).toMatch(/Open Spectravo at %s/);
+    expect(main).not.toMatch(/Open http:\/\/localhost/);
+  });
+  it("package.json starts Next on 127.0.0.1 for dev and start (S2a, test 77 a)", () => {
+    const pkg = JSON.parse(readRepoFile("package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts.dev).toBe("next dev -H 127.0.0.1");
+    expect(pkg.scripts.start).toBe("next start -H 127.0.0.1");
+  });
+});
+
+describe.skipIf(shell === null)("76 / D11 the three starting states of APP_BASE_URL (the real ensure_app_base_url)", { timeout: 60_000 }, () => {
+  it("1. a NEW install (APP_BASE_URL= empty): 127.0.0.1 at the chosen port, one line saying so; other lines untouched", () => {
+    for (const port of ["3000", "3100"]) {
+      const r = run(`ensure_app_base_url ${port} ""`, `APP_BASE_URL=\n${OTHER}`);
+      expect(r.status, r.stderr).toBe(0);
+      expect(value(r.env, "APP_BASE_URL")).toBe(`http://127.0.0.1:${port}`);
+      expect(r.env).toContain(OTHER);
+      expect(r.stdout).toContain(`Set APP_BASE_URL=http://127.0.0.1:${port} in .env`);
+      expect(r.stdout.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(1);
+    }
+  });
+
+  it("1b. a .env with no APP_BASE_URL line at all is the same as an empty one", () => {
+    const r = run('ensure_app_base_url 3000 ""', OTHER);
+    expect(value(r.env, "APP_BASE_URL")).toBe("http://127.0.0.1:3000");
+  });
+
+  it("2. an EXISTING install with the old default: untouched until the installer is run again; then ONE line says it was changed", () => {
+    for (const [old, port, oldPort] of [["http://localhost:3000", "3000", "3000"], ["http://localhost:3000/", "3000", "3000"], ["http://localhost:3000", "3000", ""], ["http://localhost:3001", "3002", "3001"], ["http://localhost:3005", "3005", ""]] as const) {
+      const envText = `APP_BASE_URL=${old}\n${OTHER}`;
+      const r = run(`ensure_app_base_url ${port} "${oldPort}"`, envText);
+      expect(r.status, r.stderr).toBe(0);
+      expect(value(r.env, "APP_BASE_URL"), old).toBe(`http://127.0.0.1:${port}`);
+      expect(r.env).toContain(OTHER);
+      const said = r.stdout.split("\n").filter((l) => l.includes("APP_BASE_URL"));
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(`Changed APP_BASE_URL from ${old} to http://127.0.0.1:${port}`);
+      expect(said[0]).toContain("sign in once more");
+    }
+  });
+
+  it("2b. running it a second time changes nothing and says nothing (safe to run twice)", () => {
+    const r = run('ensure_app_base_url 3000 ""; cp .env first.env; ensure_app_base_url 3000 ""; cmp -s .env first.env && echo SAME', "APP_BASE_URL=http://localhost:3000\n" + OTHER);
+    expect(r.stdout).toContain("SAME");
+    expect(r.stdout.split("\n").filter((l) => l.includes("Changed APP_BASE_URL"))).toHaveLength(1);
+  });
+
+  it("2c. the new address already there: nothing written, nothing said", () => {
+    const envText = `APP_BASE_URL=http://127.0.0.1:3000\n${OTHER}`;
+    const r = run('ensure_app_base_url 3000 "3000"', envText);
+    expect(r.env).toBe(envText);
+    expect(r.stdout).toBe("");
+  });
+
+  it("3. a CUSTOM value is kept byte for byte, with one line saying so (https domain, a LAN address, another localhost port, a value with a path)", () => {
+    for (const custom of ["https://spectravo.example.com", "http://192.168.1.5:3000", "http://localhost:8080", "http://127.0.0.1:8080", "http://localhost:3000/app", "https://example.com:8443"]) {
+      const envText = `APP_BASE_URL=${custom}\n${OTHER}`;
+      const r = run('ensure_app_base_url 3000 "3000"', envText);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.env, custom).toBe(envText);
+      expect(r.stdout).toContain("APP_BASE_URL is already set in .env: keeping it.");
+    }
+  });
+
+  it("3b. break-it: a custom value that merely STARTS like the old default is not rewritten (http://localhost:30000, http://localhost:3000.evil.example)", () => {
+    for (const custom of ["http://localhost:30000", "http://localhost:3000.evil.example", "http://localhost.evil.example:3000"]) {
+      const envText = `APP_BASE_URL=${custom}\n${OTHER}`;
+      const r = run('ensure_app_base_url 3000 "3000"', envText);
+      expect(r.env, custom).toBe(envText);
+    }
+  });
+
+  it("4. quotes and a carriage return around the old default do not hide it (get_env_var strips them), and the rewrite is clean", () => {
+    const r = run('ensure_app_base_url 3000 ""', 'APP_BASE_URL="http://localhost:3000"\r\n' + OTHER);
+    expect(value(r.env, "APP_BASE_URL")).toBe("http://127.0.0.1:3000");
+  });
+});

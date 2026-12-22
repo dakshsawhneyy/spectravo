@@ -14,6 +14,8 @@
 #      if it is empty. The key is never printed and an existing key is never replaced.
 #      Also fills in POSTGRES_PASSWORD: a new install gets a random one (32 letters and digits, never printed); an
 #      existing install keeps the password its database already has (it never invents a new one for an old database).
+#      Also sets APP_BASE_URL=http://127.0.0.1:<port> (the one address the Connect pages and alert links use) on a new install; an
+#      older default (http://localhost:<port>) is changed only when you run this script again, and a value you chose is kept.
 #   4. `docker compose up -d --build`, then waits for /api/health to say {"ok":true,"db":"up"}.
 #
 # It needs no Node. Optional settings (environment variables):
@@ -128,6 +130,44 @@ set_env_var() {
 get_env_var() {
   [ -f .env ] || return 0
   sed -n "s/^$1=//p" .env | tr -d '\r \t"'"'" | tail -n 1
+}
+
+# ensure_app_base_url PORT OLD_PORT: the address Spectravo tells the platforms to send you back to (M5a, decision D11).
+# New installs get http://127.0.0.1:PORT: the connect pages need ONE address that both the page you sign in at and the
+# platform's callback share, and 127.0.0.1 is the one X documents for local use. Nothing is changed by itself on an update;
+# only when this script is run again, and then ONLY a value this script (or the .env.example default) wrote earlier:
+#   unset                                            -> written (a silent default would register the wrong callback)
+#   http://localhost:3000, http://localhost:3000/,
+#   http://localhost:<PORT or OLD_PORT>,
+#   http://127.0.0.1:3000/ , http://127.0.0.1:<OLD_PORT>   -> rewritten to http://127.0.0.1:PORT, with one line saying so
+#   anything else (a value you chose)                -> kept, untouched
+# OLD_PORT is SPECTRAVO_PORT as .env had it before this run (may be empty).
+ensure_app_base_url() {
+  eab_port="$1"
+  eab_old="${2:-}"
+  eab_want="http://127.0.0.1:$eab_port"
+  eab_cur=$(get_env_var APP_BASE_URL)
+  if [ "$eab_cur" = "$eab_want" ]; then
+    return 0
+  fi
+  eab_ours=0
+  case "$eab_cur" in
+    http://localhost:3000 | http://localhost:3000/ | http://127.0.0.1:3000/ | "http://localhost:$eab_port") eab_ours=1 ;;
+  esac
+  if [ -n "$eab_old" ]; then
+    case "$eab_cur" in
+      "http://localhost:$eab_old" | "http://127.0.0.1:$eab_old") eab_ours=1 ;;
+    esac
+  fi
+  if [ -z "$eab_cur" ]; then
+    set_env_var APP_BASE_URL "$eab_want"
+    say "Set APP_BASE_URL=$eab_want in .env (the address the Connect pages and the alert links use)."
+  elif [ "$eab_ours" -eq 1 ]; then
+    set_env_var APP_BASE_URL "$eab_want"
+    say "Changed APP_BASE_URL from $eab_cur to $eab_want in .env. Open Spectravo at the new address and sign in once more."
+  else
+    say "APP_BASE_URL is already set in .env: keeping it."
+  fi
 }
 
 # Print 32 random characters, letters and digits ONLY (A-Za-z0-9), and nothing else. Never print it anywhere else.
@@ -425,25 +465,9 @@ main() {
     say "Saved SPECTRAVO_PORT=$port in .env so it sticks."
   fi
 
-  # Links inside alerts use APP_BASE_URL. Keep it pointing at the port we are really using, but ONLY when
-  # it is unset, still the default, or the address we wrote for the previous port: a value you chose is
-  # never touched. (This also runs when you go back to 3000, and writes nothing if nothing changes.)
-  want_base="http://localhost:$port"
-  current_base=$(get_env_var APP_BASE_URL)
-  if [ "$current_base" = "$want_base" ] || { [ "$port" = "3000" ] && [ "$current_base" = "http://localhost:3000/" ]; }; then
-    :   # already right
-  else
-    case "$current_base" in
-      '' | http://localhost:3000 | http://localhost:3000/ | "http://localhost:$env_port")
-        if [ -z "$current_base" ] && [ "$port" = "3000" ]; then
-          :   # unset at the default port: the app's default is already right
-        else
-          set_env_var APP_BASE_URL "$want_base"
-          say "Set APP_BASE_URL=$want_base in .env so links in alerts match your port."
-        fi ;;
-      *) say "APP_BASE_URL is already set in .env: keeping it." ;;
-    esac
-  fi
+  # APP_BASE_URL is the one address the Connect pages and the alert links use. A NEW install gets http://127.0.0.1:<port>;
+  # a value you chose is never touched (see ensure_app_base_url above).
+  ensure_app_base_url "$port" "$env_port"
 
   docker compose up -d --build </dev/null || fail "'docker compose up -d --build' failed." \
     "Read the error just above. Useful next steps:" \
@@ -474,7 +498,10 @@ main() {
   fi
 
   printf '\nSpectravo is running.\n'
-  printf '\n  Open http://localhost:%s\n\n' "$port"
+  # The address you opened Spectravo at must be the address in APP_BASE_URL (your sign-in belongs to one address; the Connect pages check it).
+  shown=$(get_env_var APP_BASE_URL)
+  [ -n "$shown" ] || shown="http://127.0.0.1:$port"
+  printf '\n  Open Spectravo at %s\n\n' "$shown"
   say "Health check: $(printf '%s' "$body")"
   say "Back up .env (it holds your encryption key). Do not commit it or share it."
   say "Stop:               docker compose down      (your data is kept)"
