@@ -143,7 +143,7 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     expect(text(await bannerHtml())).toBe(" Your LinkedIn login has ended. 2 posts are paused and waiting for it. Reconnect to carry on. Reconnect LinkedIn ");
   });
 
-  it("another person's paused posts and another person's login are never counted or shown", async () => {
+  it("another person's login and paused posts are never shown to me", async () => {
     const other = await person();
     const otherId = await login(other, { endsInMs: -DAY, status: "expired", reason: "token_expired" });
     await pausedPost(other, otherId);
@@ -152,6 +152,19 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     const html = await settings();
     expect(text(linkedinRow(html))).not.toContain("paused");
     expect(await bannerHtml()).toBe("");
+  });
+
+  it("my login ended with NO paused post; another person's two paused posts are not counted on my card or in my banner", async () => {
+    const other = await person();
+    const otherId = await login(other, { endsInMs: -DAY, status: "expired", reason: "token_expired" });
+    await pausedPost(other, otherId);
+    await pausedPost(other, otherId);
+    const mine = await person();
+    await login(mine, { endsInMs: -DAY, status: "expired", reason: "token_expired" });
+    const card = text(linkedinRow(await settings()));
+    expect(card).toContain("Login ended for Asha Rao");
+    expect(card).not.toMatch(/paused/);
+    expect(text(await bannerHtml())).toBe(" Your LinkedIn login has ended. Reconnect to carry on. Reconnect LinkedIn ");
   });
 
   it("the time zone is the person's: a UTC person sees UTC named, an Indian person sees IST", async () => {
