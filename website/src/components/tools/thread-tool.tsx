@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { PLATFORM_COPY, RULES_READ_ON } from "~/lib/tools/copy";
-import { THREAD_PLATFORMS, copyAllText, countCards, initialThread, postText, threadReducer, threadSummary, type CardCount, type ThreadPlatform } from "~/lib/tools/thread";
+import { THREAD_PLATFORMS, copyAllText, countCards, initialThread, postText, statusLine, threadReducer, threadSummary, type CardCount, type ThreadPlatform } from "~/lib/tools/thread";
 
 const TONE: Record<CardCount["level"], string> = { empty: "text-faint", ok: "text-accent-text", near: "text-warn", over: "text-fail", blocked: "text-fail", heavy: "text-fail" };
 const NAMES: Record<ThreadPlatform, string> = { x: "X", bluesky: "Bluesky" };
@@ -28,6 +28,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
 
   const counts = useMemo(() => countCards(state), [state]);
   const summary = threadSummary(state);
+  const status = statusLine(state.announce, copyFailed);
 
   // After a move / merge / cut the thing the person was using has a new place: put the keyboard focus back on it.
   useEffect(() => {
@@ -137,8 +138,15 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
             </button>
           </div>
           <p className="mt-2 text-[13.5px] text-faint">Copy all puts a blank line between the posts. Paste them one at a time into {platformName}&apos;s own thread box: this page never posts for you.</p>
-          <p className="sticky top-[4.5rem] z-10 mt-3 min-h-[1.75rem] rounded-lg bg-bg/90 px-1 py-1 text-[14.5px] font-medium backdrop-blur" role="status" aria-live="polite" data-testid="thread-status">
-            {copyFailed ? "Your browser blocked copying. Select the text of a post and copy it by hand." : state.announce}
+          {/* The live region always exists (screen readers only announce changes to one that was already there), but with nothing to say it takes no room:
+              an empty sticky strip used to sit over the cards while you scrolled (S-193 L6). */}
+          <p
+            className={status ? "sticky top-[4.5rem] z-10 mt-3 rounded-lg bg-bg/90 px-1 py-1 text-[14.5px] font-medium backdrop-blur" : "sr-only"}
+            role="status"
+            aria-live="polite"
+            data-testid="thread-status"
+          >
+            {status}
           </p>
 
           <ol className="mt-3 space-y-4">

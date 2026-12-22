@@ -120,6 +120,21 @@ try {
   for (const p of copyRun.per) if (p.got !== p.want) bad(`thread splitter: Copy on post ${p.i} put ${JSON.stringify(String(p.got).slice(-30))} on the clipboard, wanted the post ending ${JSON.stringify(p.want.slice(-30))} (with its number)`);
   if (copyRun.all.got !== copyRun.all.want) bad(`thread splitter: "Copy all" did not put the numbered posts, a blank line apart, on the clipboard`);
   say(`copy buttons: ${copyRun.per.length} post(s) and "Copy all" put the numbered text on the clipboard`);
+  // S-193 L6: the live status line is a sticky strip over the cards ONLY while it says something. After a merge it has words; after typing in a post
+  // it is empty and must take no room (it used to sit 28 px high over the posts while you scrolled).
+  const strip = () => chrome.eval(`(() => { const el = document.querySelector('[data-testid="thread-status"]'); const r = el.getBoundingClientRect(); return { text: el.textContent.trim(), position: getComputedStyle(el).position, height: Math.round(r.height), live: el.getAttribute("role") + "/" + el.getAttribute("aria-live") }; })()`);
+  await chrome.eval(`(() => { const b = document.querySelector('[data-card] [data-ctl="down"]:not([disabled])') ?? document.querySelector('[data-card] [data-ctl="up"]:not([disabled])'); b.click(); })()`);
+  await chrome.sleep(200);
+  const talking = await strip();
+  if (!talking.text) bad("thread splitter: the status line is empty right after moving a post (it should say what happened)");
+  else if (talking.position !== "sticky" || talking.height < 16) bad(`thread splitter: a status line with words should be visible (position ${talking.position}, height ${talking.height})`);
+  await setValue("[data-card] textarea", "A post edited by the check, which clears the status sentence.");
+  await chrome.sleep(200);
+  const quiet = await strip();
+  if (quiet.text !== "") bad(`thread splitter: typing in a post should clear the status line, it says "${quiet.text}"`);
+  else if (quiet.position === "sticky" || quiet.height > 1) bad(`thread splitter: an EMPTY status line still takes room over the posts (position ${quiet.position}, height ${quiet.height}px)`);
+  if (quiet.live !== "status/polite") bad(`thread splitter: the status line must stay a polite live region (it is ${quiet.live})`);
+  say(`status line: with words ${talking.position}/${talking.height}px, empty ${quiet.position}/${quiet.height}px`);
   await clickAll("button"); // copy each, copy all, anything else that is enabled
   await chrome.sleep(500);
 

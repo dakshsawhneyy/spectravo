@@ -18,6 +18,7 @@ import {
   numbering,
   postText,
   startThread,
+  statusLine,
   threadReducer,
   threadSummary,
   type Card,
@@ -451,5 +452,21 @@ describe("Split at cursor and @names with dots", () => {
   it("a full stop that ends the sentence after a name is not part of it", () => {
     const text = "thanks @alice. Next sentence here";
     expect(cutRefusal(text, text.indexOf(". ") + 2)).toBeNull();
+  });
+});
+
+// ---------- S-193 L6: the status line has words, or it takes no room ----------
+describe("the live status line", () => {
+  it("says what the last action did, and the copy refusal first when the browser refused", () => {
+    expect(statusLine("Post 2 moved up. It is now post 1.", false)).toBe("Post 2 moved up. It is now post 1.");
+    expect(statusLine("Post 2 moved up. It is now post 1.", true)).toMatch(/^Your browser blocked copying/);
+    expect(statusLine("", true)).toMatch(/blocked copying/);
+  });
+  it("is empty when there is nothing to say (the page then draws no strip, so nothing is covered while you scroll)", () => {
+    expect(statusLine("", false)).toBe("");
+    expect(statusLine(initialThread().announce, false)).toBe("");
+    // typing in a post clears the old sentence
+    const s = run([{ type: "source", text: "x ".repeat(200) }, { type: "split" }]);
+    expect(statusLine(run([{ type: "edit", id: s.cards[0].id, text: "changed" }], s).announce, false)).toBe("");
   });
 });

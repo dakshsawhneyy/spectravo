@@ -325,3 +325,10 @@ export function threadReducer(state: ThreadState, action: ThreadAction): ThreadS
     }
   }
 }
+
+// ---------- the status line ----------
+
+/** The one sentence the live status line shows: the browser refusing to copy wins over what the last action did. "" = nothing to say (the page then shows no strip at all). */
+export function statusLine(announce: string, copyFailed: boolean): string {
+  return copyFailed ? "Your browser blocked copying. Select the text of a post and copy it by hand." : announce;
+}
