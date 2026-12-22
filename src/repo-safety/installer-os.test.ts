@@ -506,3 +506,38 @@ describe("S-172 G: the install docs only claim what has been run", () => {
     expect(mode.startsWith("100755")).toBe(true);
   });
 });
+
+describe("S-172 H: install.sh stays plain POSIX sh (dash on Ubuntu/WSL is the strictest shell it must run in)", () => {
+  const code = installText
+    .split("\n")
+    .filter((l) => !l.trim().startsWith("#"))
+    .join("\n");
+
+  it("starts with #!/bin/sh, has set -eu, and runs main only on the last line (a cut-off download never runs half a script)", () => {
+    expect(installLines[0]).toBe("#!/bin/sh");
+    expect(installText).toMatch(/^set -eu$/m);
+    expect(lastCodeLine).toBe('main "$@"');
+  });
+
+  it("uses no bash-only syntax", () => {
+    const banned: [string, RegExp][] = [
+      ["[[ ]]", /\[\[/],
+      ["local", /^\s*local\s/m],
+      ["echo -e", /\becho\s+-e\b/],
+      ["$'...'", /\$'/],
+      ["<<<", /<<</],
+      ["function keyword", /^\s*function\s+\w+/m],
+      ["source", /^\s*source\s/m],
+      ["== inside [ ]", /\[\s[^\]\n]*\s==\s/],
+      ["arrays", /\w+=\(/],
+      ["process substitution", /<\(|>\(/],
+    ];
+    for (const [name, re] of banned) expect(code, name).not.toMatch(re);
+  });
+
+  it.skipIf(!shellWorks)("the script parses under sh -n", () => {
+    const r = spawnSync("sh", ["-n", installPath.split(path.sep).join("/")], { encoding: "utf8" });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+  });
+});
