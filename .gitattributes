@@ -1,4 +1,15 @@
 # Always store and check out text files with LF line endings.
 # Why: this repo is edited on Windows but built inside Linux containers (and WSL).
-# CRLF in a shell script or Dockerfile breaks the Linux build in confusing ways.
+# CRLF in a shell script or Dockerfile breaks the Linux build in confusing ways
+# (install.sh under dash says "\r: not found" and "set: Illegal option -").
 * text=auto eol=lf
+
+# The files that MUST be LF, named one by one on purpose: if someone later narrows the
+# wildcard above, these still stay LF (src/repo-safety/installer-os.test.ts checks them).
+*.sh text eol=lf
+install.sh text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+.dockerignore text eol=lf
+.env.example text eol=lf
+.githooks/* text eol=lf
