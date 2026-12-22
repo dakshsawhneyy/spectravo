@@ -10,6 +10,7 @@
 // default). `providerFor` is injectable for the worker's tests, like everywhere else.
 import { getProvider } from "@/providers";
 import { capabilitiesOf } from "@/providers/capabilities";
+import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import type { Provider } from "@/providers/types";
 
 export function isHumanOnly(platform: string, providerFor: (platform: string) => Provider | null = getProvider): boolean {
@@ -23,4 +24,13 @@ export function isHumanOnly(platform: string, providerFor: (platform: string) =>
  */
 export function isStuckUnknown(platform: string | null | undefined, newestAttemptStatus: string | null | undefined, providerFor?: (platform: string) => Provider | null): boolean {
   return newestAttemptStatus === "unknown" && !!platform && isHumanOnly(platform, providerFor);
+}
+
+/**
+ * M5a A5: how long after an attempt turned `unknown` a person may be asked to look (and the buttons "Send again" / "Let me edit" open). The
+ * provider says it (LinkedIn: 5 minutes, design 6b); one that says nothing gets the old 1-hour escalation, so the cautious default can never be
+ * SHORTER than what the provider promised. One function: the worker's alert, the post page and the server-side refusal all read it.
+ */
+export function humanCheckAfterMsOf(platform: string, providerFor: (platform: string) => Provider | null = getProvider): number {
+  return capabilitiesOf(providerFor(platform)).humanCheckAfterMs ?? UNKNOWN_ESCALATE_AFTER_MS;
 }
