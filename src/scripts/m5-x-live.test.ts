@@ -642,7 +642,11 @@ describe("scripts/m5-x-live.mjs (against FakeX only)", () => {
     await session(yesRules([[/revoke the token at X/i, "n"]]), { M5_TEST_GAP_MS: "900" });
     const at = tweetPosts().map((p) => p.at);
     expect(at.length).toBe(4);
-    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], "gap before post " + (i + 1)).toBeGreaterThanOrEqual(850);
+    // S-190: the times are when the FAKE saw each request, not when the script sent it. The script waits its full gap before sending
+    // (scripts/m5-x-live.mjs), but the first request pays for opening the connection and the next ones do not, so on a busy machine
+    // two arrivals can be ~100 ms closer than 900 (CI measured 795 once, passed on the rerun). 700 keeps what this proves: the script
+    // waits (without the wait the gaps are tens of ms, with half the wait 450).
+    for (let i = 1; i < at.length; i++) expect(at[i] - at[i - 1], "gap before post " + (i + 1)).toBeGreaterThanOrEqual(700);
   });
 
   it("the world switches are the only difference: the same script run against a FakeX with every assumption wrong reports them as REFUTED or NOT TESTED, never as CONFIRMED", async () => {

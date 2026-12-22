@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { FakeBluesky } from "@/test-support/fake-bluesky";
+import { DUE_BACKLOG_BUDGET } from "@/test-support/queue-backlog-budget";
 
 // Integration test: the whole pipeline against a REAL Postgres (TEST_DATABASE_URL, already
 // migrated) and a fake Bluesky over real HTTP:
@@ -390,13 +391,31 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
     expect(await mod.postNow({ workspaceId, userId, connectionId, clientRequestId: randomUUID(), text: "x".repeat(301) })).toMatchObject({ ok: false, code: "over_limit" });
   });
 
-  it("through the real queue: pg-boss hands the job to the worker handler, post goes live", async () => {
+  // S-190: the publish queue is shared with every other test file, and those leave due publish jobs behind (queue-backlog-guard.ts keeps
+  // that number under DUE_BACKLOG_BUDGET). A queue is first-in-first-out, so the job of the test below waits behind all of them, and
+  // one job per 0.5 s poll (the old setting of this worker) is 2 jobs a second: ~100 jobs ahead took 50 s, over the 30 s wait (main CI
+  // went red on 0bb8269; numbers in work/builder/s190-report.md). So this worker takes a batch per fetch and keeps fetching while the
+  // batches come back full. It is still the app's own handlePublish on the app's own PUBLISH_QUEUE, fed by the app's own enqueue; only
+  // how many jobs one fetch takes differs from production. The backlog is cleared the way any worker clears it, by running those jobs:
+  // no other file's job is deleted or edited.
+  const dueAhead = async () =>
+    Number(
+      (await mod.pool.query("select count(*)::int as n from pgboss.job where name = $1 and state in ('created', 'retry') and start_after <= now()", [
+        mod.queue.PUBLISH_QUEUE,
+      ])).rows[0].n,
+    );
+  async function postGoesLiveThroughTheRealQueue(text: string) {
     const boss = mod.queue.createBoss("worker");
     await boss.start();
-    await boss.createQueue(mod.queue.PUBLISH_QUEUE);
-    await boss.work(mod.queue.PUBLISH_QUEUE, { pollingIntervalSeconds: 0.5 }, mod.handlePublish);
     try {
-      const { variantId } = await newPost("via the queue");
+      await boss.createQueue(mod.queue.PUBLISH_QUEUE);
+      const ahead = await dueAhead();
+      // Fails at once and says why, instead of 30 s later with "expected 'scheduled' to be 'published'".
+      expect(ahead, `${ahead} due publish jobs were waiting before this test; the budget is ${DUE_BACKLOG_BUDGET}. A test file leaves its jobs behind: see queue-backlog-budget.ts`).toBeLessThanOrEqual(DUE_BACKLOG_BUDGET);
+      await boss.work(mod.queue.PUBLISH_QUEUE, { pollingIntervalSeconds: 0.5, batchSize: 25, burstWhenBatchFull: true }, mod.handlePublish);
+      const { variantId } = await newPost(text);
+      const jobState = async () =>
+        (await mod.pool.query("select state from pgboss.job where name = $1 and data->>'variantId' = $2", [mod.queue.PUBLISH_QUEUE, variantId])).rows.map((r) => r.state as string);
       const deadline = Date.now() + 30_000;
       let status = "";
       while (Date.now() < deadline) {
@@ -404,11 +423,44 @@ describe.skipIf(!url)("publish pipeline (Postgres + fake Bluesky)", () => {
         if (status === "published") break;
         await new Promise((r) => setTimeout(r, 250));
       }
-      expect(status).toBe("published");
+      const explain = async () =>
+        `still '${status}' after 30 s; ${ahead} due jobs were ahead at the start, ${await dueAhead()} are due now; this test's job is ${(await jobState()).join(",")}`;
+      expect(status, status === "published" ? "" : await explain()).toBe("published");
+      // The job this post's own enqueue made is the one that was run: handed over and finished, not left active or created.
+      await vi.waitFor(async () => expect(await jobState()).toEqual(["completed"]), { timeout: 10_000, interval: 250 });
     } finally {
       await boss.stop({ graceful: true, timeout: 10_000 });
     }
+  }
+
+  it("through the real queue: pg-boss hands the job to the worker handler, post goes live", async () => {
+    await postGoesLiveThroughTheRealQueue("via the queue");
   }, 60_000);
+
+  it("through the real queue behind 300 due jobs of other tests: still goes live (S-190: the old one-job-per-poll worker needed ~150 s)", async () => {
+    // 300 due jobs for real (draft) variants of THIS file's workspace, the shape other files leave behind: handlePublish skips them.
+    // They are ahead of the job below in the queue. The variants go with the workspace in afterAll; the jobs are deleted here.
+    const n = 300;
+    await mod.pool.query("insert into posts (workspace_id, user_id, client_request_id, body) select $1, $2, gen_random_uuid(), 'backlog' from generate_series(1, $3::int)", [workspaceId, userId, n]);
+    await mod.pool.query(
+      "insert into post_variants (workspace_id, post_id, pending_platform, body, status) select workspace_id, id, 'bluesky', 'backlog', 'draft' from posts where workspace_id = $1 and body = 'backlog'",
+      [workspaceId],
+    );
+    const seeded = await mod.pool.query(
+      "insert into pgboss.job (name, data) select $2, jsonb_build_object('variantId', v.id) from post_variants v where v.workspace_id = $1 and v.body = 'backlog' returning id",
+      [workspaceId, mod.queue.PUBLISH_QUEUE],
+    );
+    expect(seeded.rowCount).toBe(n);
+    const ids = seeded.rows.map((r) => r.id as string);
+    try {
+      await postGoesLiveThroughTheRealQueue("via the queue, behind a backlog");
+      // every seeded job was run too (that is how the queue got to ours); none was skipped over
+      const left = await mod.pool.query("select count(*)::int as n from pgboss.job where id = any($1::uuid[]) and state <> 'completed'", [ids]);
+      expect(left.rows[0].n).toBe(0);
+    } finally {
+      await mod.pool.query("delete from pgboss.job where name = $2 and id = any($1::uuid[])", [ids, mod.queue.PUBLISH_QUEUE]);
+    }
+  }, 90_000);
 
   it("no token or password ever reached a log line", () => {
     const text = logged.join("\n");
