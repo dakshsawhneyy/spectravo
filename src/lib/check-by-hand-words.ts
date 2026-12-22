@@ -52,7 +52,7 @@ export function checkByHandWords(name: string, input: { afterMinutes: number; mi
     editNote: `Nothing is sent by this button. The post goes back to Failed so you can change the words, then schedule it again. ${doublePostWarning(name)}`,
     editBlocked: "The words of this post cannot be changed here: an earlier try of it may still be live. You can send it again, or copy it into a new post.",
     gateNote:
-      `${name} can be slow to show a post, so sending it again or changing it opens ${after} ${after === 1 ? "minute" : "minutes"} after Spectravo sent it (in about ${left} ${left === 1 ? "minute" : "minutes"}). ` +
+      `${name} can be slow to show a post, so sending it again or changing it opens ${after} ${after === 1 ? "minute" : "minutes"} after Spectravo stopped waiting for ${name}'s answer (in about ${left} ${left === 1 ? "minute" : "minutes"}). ` +
       `If you can already see the post on ${name}, press "It is live".`,
   };
 }
@@ -77,7 +77,7 @@ export const CHECK_MESSAGES: Record<string, string> = {
   checked_live_no_link: "Marked as live. This is confirmed by you. The link was not saved: it does not look like a link to a post on {platform}.",
   checked_again: "Sending it again now. This is a new try that you started.",
   checked_edit: "Nothing was sent. The post is back to Failed, and you can change the words now. If the first one shows up on {platform} later, you will have the same post twice.",
-  check_too_early: "It is too early for that. {platform} can be slow to show a post, so Spectravo opens this a few minutes after it sent the post. Nothing was changed.",
+  check_too_early: "It is too early for that. {platform} can be slow to show a post, so Spectravo opens this a few minutes after it stopped waiting for the answer. Nothing was changed.",
   check_changed: "This post changed since you opened the page (it may already be settled). Nothing was changed. Look at the card below.",
   check_confirm: "Nothing was sent. Press \"Yes, send it again\" to confirm.",
   check_reconnect: "Reconnect {platform} first. Nothing was sent.",
