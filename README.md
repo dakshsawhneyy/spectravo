@@ -8,19 +8,26 @@
 
 ## Run it
 
-You need Docker with Compose 2.24 or newer. That is all: no Node, no manual key step.
+You need Docker with Compose 2.24 or newer, plus `curl` (and `git`, which the one-line install uses to download Spectravo). No Node, no manual key step.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh
 ```
 
-**Where it has been tested:** Linux (Ubuntu in WSL, with Docker 29 and Compose 2.40). macOS should work, but is not
-tested yet. git-bash on Windows is not tested either; on native Windows, use WSL.
+**On Windows, run it inside Ubuntu (WSL2), in your Linux home folder (`cd ~` first), not in PowerShell or Git Bash.**
+Step by step for Windows, macOS and Linux, what you should see, how long it takes and every known limit: **[docs/install.md](docs/install.md)**.
+
+**Where it has been tested (22 Dec 2026, one PC):** Windows 11 + WSL2 + Ubuntu with Docker Engine 29.1.3 and Compose 2.40.3
+inside Ubuntu. That is the only setup that has been run end to end. **Untested:** Docker Desktop (Windows or Mac), macOS,
+Linux on a plain machine, Linux on ARM. **Not supported:** PowerShell, cmd and Git Bash (no Windows-native installer exists).
+A first install took 19 to 65 seconds there once Docker's base images were downloaded (118 seconds to build from nothing); a slower
+computer, or the first download of the base images, takes longer (not measured): plan for a few minutes.
 
 It checks Docker, downloads Spectravo into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never
 printed, never overwritten), starts everything, waits until it is healthy, and then tells you to open
 <http://127.0.0.1:3000> (it also sets `APP_BASE_URL` to that address in `.env`). It is safe to run twice.
 **Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
+If Docker is missing or stopped, or the port is taken (by a program on Linux or, in WSL, on Windows), it stops before starting anything and says what to do for your computer.
 
 - **Port 3000 busy?** Run it again from the folder it printed, with another port:
   `cd spectravo && SPECTRAVO_PORT=3001 sh install.sh` (from a clone you are already in: `SPECTRAVO_PORT=3001 sh install.sh`).

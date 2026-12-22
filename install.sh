@@ -24,8 +24,10 @@
 #                           Leave it unset for your first copy (spectravo) or an install you already have.
 #   SPECTRAVO_REPO          git URL to clone (default: the official repo)
 #   SPECTRAVO_WAIT_SECONDS  how long to wait for the app to come up (default 180)
+#   SPECTRAVO_WINDOWS_CURL  WSL only: the Windows curl used to ask Windows about the port (default curl.exe)
 #
-# POSIX sh on purpose: works with dash (Ubuntu/WSL), bash/zsh in sh mode (macOS) and git-bash.
+# POSIX sh on purpose: tested with dash (Ubuntu in WSL). macOS (sh = bash in POSIX mode) has not been run; Git Bash has no Docker
+# here, so only its helper functions were run (see docs/install.md for what is tested and what is not).
 #
 # Everything that runs is inside main(), and main is called on the LAST line. If a download is cut
 # short, the shell hits a syntax error before main is called, so half a script never runs.

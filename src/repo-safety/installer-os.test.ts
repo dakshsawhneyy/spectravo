@@ -420,3 +420,89 @@ describe("S-172 F: no scary 'pull access denied' on a first install", () => {
     expect(serviceBlock(compose, "postgres")).not.toMatch(/pull_policy/);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// G. The words people read before they install: README + docs/install.md must stay TRUE. What cannot be proven here (macOS, Docker
+//    Desktop, a plain Linux machine) must say "untested"; every error sentence the doc quotes must exist in install.sh; every
+//    SPECTRAVO_* setting the docs name must exist in the installer.
+
+describe("S-172 G: the install docs only claim what has been run", () => {
+  const readme = readRepoFile("README.md");
+  const doc = readRepoFile("docs/install.md");
+
+  /** The rows of the status table in docs/install.md, as [first cell, second cell]. */
+  const statusRows = doc
+    .slice(doc.indexOf("## What has been tested"), doc.indexOf("## Windows 11"))
+    .split("\n")
+    .filter((l) => l.startsWith("|") && !l.startsWith("|---") && !l.startsWith("| Computer"))
+    .map((l) => l.split("|").map((c) => c.trim()).slice(1, 3) as [string, string]);
+
+  it("the README points to docs/install.md and says Windows means Ubuntu in WSL, not PowerShell or Git Bash", () => {
+    expect(readme).toContain("docs/install.md");
+    expect(readme).toMatch(/inside Ubuntu \(WSL2\)/);
+    expect(readme).toMatch(/not in PowerShell or Git Bash/);
+    expect(readFileSync(path.join(repoRoot, "docs/install.md"), "utf8").length).toBeGreaterThan(1000);
+  });
+
+  it("the README never says an untested computer works", () => {
+    const run = readme.slice(readme.indexOf("## Run it"), readme.indexOf("### The manual way"));
+    expect(run).not.toMatch(/should work|will work|works on (macOS|mac)|git-bash[^.\n]*(is|are) tested/i);
+    for (const word of ["macOS", "Docker Desktop", "Linux on a plain machine"]) expect(run, word).toContain(word);
+    expect(run).toMatch(/\*\*Untested:\*\*[^]*macOS/);
+  });
+
+  it("every computer that was not run says Untested or Not supported in the status table", () => {
+    const mustBeUntested = ["Docker Desktop", "Ubuntu (or another Linux)", "macOS", "Linux on ARM"];
+    for (const name of mustBeUntested) {
+      const row = statusRows.find(([c]) => c.includes(name));
+      expect(row, `a row for ${name}`).toBeDefined();
+      expect(row![1], name).toMatch(/Untested/);
+    }
+    const gitBash = statusRows.find(([c]) => c.includes("Git Bash"));
+    expect(gitBash![1]).toMatch(/Not supported/);
+    // and the only row that says Tested is the one that was run
+    const tested = statusRows.filter(([, s]) => /\*\*Tested/.test(s)).map(([c]) => c);
+    expect(tested).toHaveLength(2);
+    expect(tested[0]).toMatch(/WSL2/);
+    expect(tested[1]).toMatch(/Windows drive/);
+  });
+
+  it("the doc has a Known limits list and says how long it takes with real numbers and what was not measured", () => {
+    expect(doc).toContain("## Known limits");
+    expect(doc).toMatch(/\*\*How long\?\*\*[^]*118 seconds[^]*not measured/);
+  });
+
+  it("every error sentence the doc quotes in its 'You see' table is in install.sh", () => {
+    const part = doc.slice(doc.indexOf("## When something goes wrong"), doc.indexOf("## Known limits"));
+    const firstCells = part
+      .split("\n")
+      .filter((l) => l.startsWith("|") && !l.startsWith("|---") && !l.startsWith("| You see"))
+      .map((l) => l.split("|")[1] ?? "");
+    const quoted = firstCells.flatMap((c) => [...c.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+    expect(quoted.length).toBeGreaterThanOrEqual(8);
+    for (const q of quoted) {
+      const asInScript = q.replace(/^Port \d+/, "Port $port");
+      expect(installText, `install.sh must contain: ${q}`).toContain(asInScript);
+    }
+  });
+
+  it("every SPECTRAVO_* setting named in the README or the doc exists in install.sh", () => {
+    const names = new Set([...(readme + doc).matchAll(/\bSPECTRAVO_[A-Z_]+\b/g)].map((m) => m[0]));
+    expect(names.has("SPECTRAVO_PORT")).toBe(true);
+    for (const n of names) expect(installText, n).toContain(n);
+  });
+
+  it("the commands the doc tells people to copy name real files and use the real repository address", () => {
+    expect(doc).toContain("https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh");
+    expect(readme).toContain("https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh");
+    expect(installText).toContain("https://github.com/dakshsawhneyy/spectravo.git");
+    expect(readRepoFile("docker-compose.yml")).toContain("restart: unless-stopped"); // the doc mentions it
+  });
+
+  it("install.sh does not claim a computer it never ran on, and is executable in git", () => {
+    expect(installText).not.toMatch(/works with dash \(Ubuntu\/WSL\), bash\/zsh in sh mode \(macOS\) and git-bash/);
+    expect(installText).toMatch(/macOS[^\n]*has not been run/);
+    const mode = git(["ls-files", "-s", "--", "install.sh"], repoRoot);
+    expect(mode.startsWith("100755")).toBe(true);
+  });
+});
