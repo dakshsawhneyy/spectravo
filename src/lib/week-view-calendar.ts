@@ -273,9 +273,9 @@ export function loginMarker(conn: LoginEnd | null, now: Date, timeZone: string):
 
 // ---- the week grid ------------------------------------------------------------------------------------------------------
 
-/** The hours always on screen (07:00 to 22:00); the grid grows to hold an earlier or later post, or the present moment. */
-export const DEFAULT_FIRST_HOUR = 7;
-export const DEFAULT_LAST_HOUR = 21;
+/** The hours always on screen (08:00 to 18:59); the grid grows to hold an earlier or later post, or the present moment. */
+export const DEFAULT_FIRST_HOUR = 8;
+export const DEFAULT_LAST_HOUR = 18;
 
 export function hourSpan(chips: readonly { hour: number }[], extra: readonly number[] = []): { first: number; last: number } {
   let first = DEFAULT_FIRST_HOUR;

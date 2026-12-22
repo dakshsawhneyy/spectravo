@@ -68,9 +68,9 @@ describe("the week grid, rendered", () => {
     expect([...friday.matchAll(/data-id="(\w+)"/g)].map((m) => m[1])).toEqual(["d", "e"]); // bluesky before x at the same minute
   });
   it("the hour axis and the today line", () => {
-    expect(html).toMatch(/<div class="cal-hr num">07:00<\/div>/);
-    expect(html).toMatch(/<div class="cal-hr num">21:00<\/div>/);
-    expect(html).not.toMatch(/<div class="cal-hr num">22:00<\/div>/);
+    expect(html).toMatch(/<div class="cal-hr num">08:00<\/div>/);
+    expect(html).toMatch(/<div class="cal-hr num">18:00<\/div>/);
+    expect(html).not.toMatch(/<div class="cal-hr num">(07|19):00<\/div>/);
     const now = /data-testid="cal-now"/.exec(html);
     expect(now).not.toBeNull();
     expect(/id="day-2026-12-17"[\s\S]*?data-hour="13"[^>]*>\s*<span class="cal-now" style="top:50%"/.test(html)).toBe(true); // 13:30

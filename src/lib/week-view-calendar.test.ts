@@ -280,13 +280,13 @@ describe("grouping posts into days", () => {
 
 describe("the week grid", () => {
   const range = weekRange({ now: NOW, timeZone: "Asia/Kolkata" }); // 14 - 20 Dec
-  it("keeps 07:00 to 21:00 on screen, and grows for an earlier or a later post", () => {
+  it("keeps 08:00 to 18:59 on screen, and grows for an earlier or a later post", () => {
     const g = (iso: string) => buildWeekGrid({ rows: [at(iso, { variantId: "v" })], range, now: NOW, opts: KOLKATA }).hours;
-    expect(g("2026-12-18T09:00:00Z")).toEqual(Array.from({ length: 15 }, (_, i) => 7 + i)); // 14:30
-    expect(DEFAULT_FIRST_HOUR).toBe(7);
-    expect(DEFAULT_LAST_HOUR).toBe(21);
+    expect(g("2026-12-18T09:00:00Z")).toEqual(Array.from({ length: 11 }, (_, i) => 8 + i)); // 14:30
+    expect(DEFAULT_FIRST_HOUR).toBe(8);
+    expect(DEFAULT_LAST_HOUR).toBe(18);
     expect(g("2026-12-17T23:00:00Z")[0]).toBe(4); // 04:30 Friday
-    expect(g("2026-12-17T23:00:00Z")).toHaveLength(18);
+    expect(g("2026-12-17T23:00:00Z")).toHaveLength(15);
     expect(g("2026-12-18T18:00:00Z").at(-1)).toBe(23); // 23:30
     expect(hourSpan([{ hour: 2 }, { hour: 22 }])).toEqual({ first: 2, last: 22 });
   });
@@ -294,7 +294,7 @@ describe("the week grid", () => {
     const g = buildWeekGrid({ rows: [at("2026-12-10T02:00:00Z", { variantId: "old" })], range, now: NOW, opts: KOLKATA });
     expect(g.outside.map((c) => c.key)).toEqual(["old"]);
     expect(g.columns.flatMap((c) => c.chips)).toEqual([]);
-    expect(g.hours).toHaveLength(15);
+    expect(g.hours).toHaveLength(11);
     expect(g.total).toBe(1);
   });
   it("the grid stretches to the hour of 'now' so the today line is always drawn (this week only)", () => {
@@ -303,7 +303,7 @@ describe("the week grid", () => {
     expect(g.hours[0]).toBe(0);
     expect(g.now).toMatchObject({ day: "2026-12-18", hour: 0 });
     const other = buildWeekGrid({ rows: [], range: weekRange({ now: late, timeZone: "Asia/Kolkata", param: "2026-12-28" }), now: late, opts: { ...KOLKATA, now: late } });
-    expect(other.hours[0]).toBe(7);
+    expect(other.hours[0]).toBe(8);
   });
   it("posts in one hour are stacked in time order inside that hour of that day", () => {
     const rows = [at("2026-12-18T08:45:00Z", { variantId: "late-in-hour" }), at("2026-12-18T08:35:00Z", { variantId: "early-in-hour" })]; // 14:15 and 14:05
