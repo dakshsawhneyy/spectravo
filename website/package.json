@@ -8,7 +8,9 @@
     "preview": "npx --yes serve out -l 4321",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:export": "node scripts/check-export.mjs",
+    "check:browser": "node scripts/check-browser.mjs"
   },
   "dependencies": {
     "geist": "^1.9.2",

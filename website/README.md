@@ -39,6 +39,25 @@ Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in th
   update that wording when the tag exists. Competitor claims in `src/components/compare.tsx` carry a public link for each cell in a
   comment; where we cannot back a word up, the cell says "Varies".
 
+## Free tool pages (`/tools/character-counter/`, `/tools/thread-splitter/`)
+
+Two small tools that run in the visitor's browser and send nothing anywhere. Logic is plain TypeScript in `src/lib/tools/`
+(`counter.ts`, `thread.ts`, with tests next to them); the components in `src/components/tools/` only draw it, so a restyle touches
+components, not logic. The counts come from the app's own pure rule modules (`../src/platforms/rules`), never a copy.
+Each page ends with one honest Spectravo line (`src/lib/tools/spectravo.ts`; the status sentence under it is built from `PLATFORMS`).
+`ToolPage` puts a Content-Security-Policy on every tool page: `connect-src 'self'`, no forms, no other-site images.
+
+```bash
+npm test                          # unit tests (counter, thread splitter, Spectravo line, the export checker itself)
+SITE_BASE_PATH=/spectravo npm run build
+SITE_BASE_PATH=/spectravo npm run check:export    # crawls out/: every link and asset exists (also under the sub-path), one H1, title,
+                                                  # description, canonical; tool code has no fetch/beacon/cookie/storage of text
+SITE_BASE_PATH=/spectravo npm run check:browser   # real headless Chrome: types a canary sentence, uses every button, then proves no
+                                                  # request left the site or carried the sentence, no cookie, and a deliberate leak is blocked
+```
+
+`check:browser` needs Chrome, Edge or Chromium installed (`CHROME_PATH` overrides the search). Both checks use only Node's own modules.
+
 ## Hosted-version waitlist ("Want a hosted version?")
 
 A plain HTML `<form method="post">` to Buttondown's embed-subscribe URL (no `fetch`, no script). Config lives in ONE place,
