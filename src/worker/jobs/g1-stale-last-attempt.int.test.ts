@@ -9,6 +9,8 @@ import { FakeLinkedIn } from "@/test-support/fake-linkedin";
 import { resumePaused } from "@/lib/connection-resume";
 import { shownOfTab } from "@/lib/tab-shown";
 import { loadPostView } from "@/lib/post-view";
+import { loadWeek } from "@/lib/week-load";
+import { toWeekRow } from "@/lib/week-view";
 import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
@@ -115,6 +117,10 @@ describe.skipIf(!url)("S-168 G1: the stale-401 retry is not spent from the budge
     expect(shown.detail).toContain("Attempt 4 did not go out");
     expect(shown.detail).toContain("(attempt 5, which is try 4 of the 4 Spectravo allows)");
     expect(shown.detail).not.toContain("attempt 4 of 4");
+    // /week reads the same number through ITS loader
+    const wk = await loadWeek(p.workspaceId, { start: new Date(Date.now() - 7 * 86_400_000), end: new Date(Date.now() + 7 * 86_400_000), isCurrent: true });
+    const weekRow = toWeekRow(wk.rows.find((r) => r.variantId === id)!, { timeZone: "UTC", now: new Date(), graceMinutes: 15, maxAttempts: MAX_ATTEMPTS });
+    expect(weekRow.detail).toContain("(attempt 5, which is try 4 of the 4 Spectravo allows)");
 
     // and it really does: the retry goes out with the NEW login, once
     await p.setRetryDue(id, -1000);

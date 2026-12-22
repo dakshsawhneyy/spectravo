@@ -120,6 +120,22 @@ describe.skipIf(!url)("L2: a check_needed alert for an attempt that was resent i
     expect((await checkAlerts(s.variantId)).map((r) => r.dedupe_key).sort()).toEqual([`check_needed:${s.variantId}:1:discord`, `check_needed:${s.variantId}:2:discord`]);
   });
 
+  it("each half of the rule on its own: an alert for an attempt that is NOT the newest, and one for an attempt that is not `unknown`, are both closed", async () => {
+    // (a) attempt 1 is unknown AND attempt 2 exists (newer): the alert for attempt 1 must not go
+    const a = await stuck("half-newest");
+    await age(a.attemptId, GATE + 1000);
+    await p.resolve.resolveUnknownAttempts();
+    await p.pool.query("insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_code, finished_at) values ($1, $2, 2, $3, 'failed', 'rate_limited', now())", [p.workspaceId, a.variantId, `${a.variantId}:2`]);
+    expect((await p.attempts(a.variantId)).map((x) => x.status)).toEqual(["unknown", "failed"]);
+    expect((await dispatchAll()).filter((m) => m.body.includes(a.text))).toHaveLength(0);
+    // (b) attempt 1 is the newest but is not `unknown` any more while the post is still `publishing`: closed too
+    const b = await stuck("half-status");
+    await age(b.attemptId, GATE + 1000);
+    await p.resolve.resolveUnknownAttempts();
+    await p.pool.query("update publish_attempts set status = 'started' where id = $1", [b.attemptId]);
+    expect((await dispatchAll()).filter((m) => m.body.includes(b.text))).toHaveLength(0);
+  });
+
   it("control: the alert for the attempt that IS the newest unknown one is still delivered, once", async () => {
     const s = await stuck("control");
     await age(s.attemptId, GATE + 1000);

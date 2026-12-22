@@ -92,4 +92,26 @@ describe.skipIf(!url)("L5: the 'Sending it again now' banner goes once the new t
     expect(html).not.toContain(GREEN);
     expect(html).toContain("Your post is live on LinkedIn.");
   });
+
+  it("the banner is about the tab that was clicked: another tab of the post that is still scheduled does not keep it alive", async () => {
+    const text = `L5 mixed ${++n}`;
+    const d = await p.draft(text, [{ platform: "bluesky", linked: true, included: true }]);
+    await p.moveDraft(d.postId, { kind: "now" });
+    const rows = (await p.pool.query("select id, connection_id from post_variants where workspace_id = $1 and post_id = $2", [p.workspaceId, d.postId])).rows;
+    const linkedin = rows.find((r) => r.connection_id === liConnection)!.id as string;
+    const bluesky = rows.find((r) => r.connection_id === p.connectionId)!.id as string;
+    // the Bluesky tab is simply waiting for its time tomorrow; the LinkedIn tab was resent and its new try is lost again
+    await p.pool.query("update post_variants set status = 'scheduled', scheduled_at = now() + interval '1 day' where id = $1", [bluesky]);
+    li.postQueue.push("store-then-500");
+    await p.publish.publishVariant(linkedin);
+    const a1 = (await p.attempts(linkedin))[0];
+    await p.pool.query("update publish_attempts set started_at = now() - interval '10 minutes', finished_at = now() - interval '9 minutes' where id = $1", [a1.id]);
+    expect(await sendAgain({ workspaceId: p.workspaceId, variantId: linkedin, attemptId: a1.id as string, confirmed: true })).toMatchObject({ ok: true });
+    li.postQueue.push("store-then-500");
+    await p.publish.publishVariant(linkedin);
+    expect((await p.attempts(linkedin))[1].status).toBe("unknown");
+    const html = await page(d.postId);
+    expect(html).toContain(">Scheduled<"); // the Bluesky tab is there and still waiting
+    expect(html).not.toContain(GREEN);
+  });
 });
