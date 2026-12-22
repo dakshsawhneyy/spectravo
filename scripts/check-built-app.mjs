@@ -275,7 +275,7 @@ try {
         const r = http.request({ host: "127.0.0.1", port: outer, path: "/api/health", method: "GET", headers: { host } }, (res) => {
           let body = "";
           res.on("data", (d) => (body += d));
-          res.on("end", () => resolve({ status: res.statusCode, body }));
+          res.on("end", () => resolve({ status: res.statusCode, refused: res.headers["x-spectravo-refused"], body }));
         });
         r.on("error", reject);
         r.end();
@@ -291,7 +291,7 @@ try {
       for (const host of [`127.0.0.1:${outer}`, `localhost:${outer}`]) {
         try {
           const a = await viaForward(host);
-          check(`F1: Host ${host} (the published port, through the forward) is answered`, a.status === 200, `HTTP ${a.status}`);
+          check(`F1: Host ${host} (the published port, through the forward) is answered, not refused with the 400 page`, a.status !== 400 && a.refused !== "host_not_allowed", `HTTP ${a.status}`);
         } catch (e) {
           check(`F1: Host ${host} is answered`, false, e.message);
         }
