@@ -173,7 +173,26 @@ export function cookieIsSecure(env: Record<string, string | undefined>, forwarde
   return /^https:\/\//i.test(env.APP_BASE_URL ?? "") || forwardedProto?.split(",")[0]?.trim().toLowerCase() === "https";
 }
 
+/** The ABSOLUTE limit: a session never lives longer than this after sign-in, however busy it is. */
 export const SESSION_LENGTH_MS = SESSION_DAYS * 24 * 3600 * 1000;
+
+/**
+ * The IDLE limit (S-184 item 3): a session that is not used for this many days ends, even if the absolute limit is far away. Every use
+ * pushes the end out again (sliding), never beyond the absolute limit. `SESSION_IDLE_DAYS` in .env; a whole number of days from 1 up;
+ * anything else (empty, 0, 2.5, text) means the default of 14. A value of 30 or more switches the idle limit off in effect (the absolute
+ * limit of 30 days always comes first). PROPOSED default: Daksh decides.
+ */
+export const DEFAULT_SESSION_IDLE_DAYS = 14;
+export function sessionIdleMs(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.SESSION_IDLE_DAYS?.trim();
+  const days = raw && /^[1-9][0-9]{0,3}$/.test(raw) ? Number(raw) : DEFAULT_SESSION_IDLE_DAYS;
+  return days * 24 * 3600 * 1000;
+}
+
+/** Where a session's `expires_at` stands when it is used at `now`: `now` plus the idle limit, but never past `createdAt` plus the absolute limit. */
+export function slideExpiry(createdAt: Date, now: Date, idleMs: number = sessionIdleMs()): Date {
+  return new Date(Math.min(now.getTime() + idleMs, createdAt.getTime() + SESSION_LENGTH_MS));
+}
 
 /**
  * Creates a session row and sets the cookie. Call from a Server Action / route handler.
@@ -182,19 +201,22 @@ export const SESSION_LENGTH_MS = SESSION_DAYS * 24 * 3600 * 1000;
  * (planted by an attacker, or left over from an earlier sign-in) is never "upgraded": its row is deleted in the same transaction
  * that creates the new one, so it stops working the moment the person signs in. Expired rows are swept here too.
  */
-export async function startSession(userId: string, workspaceId: string): Promise<void> {
+export async function startSession(userId: string, workspaceId: string, now: Date = new Date()): Promise<void> {
   const jar = await cookies();
   const presented = jar.get(SESSION_COOKIE)?.value;
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_LENGTH_MS);
+  // `expires_at` of a session row is its IDLE deadline (it slides on every use, see getCurrentUser); `created_at` + 30 days is the absolute end.
+  // The cookie itself carries the absolute end. No new column: created_at already says when the session began.
+  const expiresAt = slideExpiry(now, now);
+  const absoluteEnd = new Date(now.getTime() + SESSION_LENGTH_MS);
   // The known-browser cookie (src/lib/known-browser.ts) is renewed with every sign-in: the presented one is retired, a new one is stored.
   const knownToken = newKnownToken();
   const knownExpires = new Date(Date.now() + KNOWN_LENGTH_MS);
   const client = await getPool().connect();
   try {
     await client.query("begin");
-    await client.query("delete from sessions where expires_at < now() or token_hash = $1", [presented ? sha256(presented) : null]);
-    await client.query("insert into sessions (workspace_id, user_id, token_hash, expires_at) values ($1, $2, $3, $4)", [workspaceId, userId, sha256(token), expiresAt]);
+    await client.query("delete from sessions where expires_at < $2::timestamptz or token_hash = $1", [presented ? sha256(presented) : null, now]);
+    await client.query("insert into sessions (workspace_id, user_id, token_hash, expires_at, created_at) values ($1, $2, $3, $4, $5)", [workspaceId, userId, sha256(token), expiresAt, now]);
     await replaceKnownBrowser(client, { userId, workspaceId }, jar.get(KNOWN_COOKIE)?.value, knownToken, knownExpires);
     await client.query("commit");
   } catch (err) {
@@ -210,7 +232,7 @@ export async function startSession(userId: string, workspaceId: string): Promise
     sameSite: "lax", // not sent on cross-site POSTs; Lax (not Strict) so a link to the app from an alert still arrives signed in
     secure,
     path: "/",
-    expires: expiresAt,
+    expires: absoluteEnd,
   });
   // Same flags as the session cookie, on purpose; it outlives the session (90 days) and survives a plain log out.
   jar.set(KNOWN_COOKIE, knownToken, { httpOnly: true, sameSite: "lax", secure, path: "/", expires: knownExpires });
@@ -223,15 +245,26 @@ export async function presentedKnownCookie(): Promise<string | undefined> {
 
 export type CurrentUser = { userId: string; workspaceId: string; email: string };
 
-export async function getCurrentUser(): Promise<CurrentUser | null> {
+/**
+ * Who is signed in, and (S-184 item 3) "this session was just used": in ONE statement it checks that the session has not been idle for
+ * too long (`expires_at`, the idle deadline) and has not reached the absolute end (`created_at` + 30 days), and moves the idle deadline
+ * forward (slideExpiry). A cookie that is missing, unknown or ended matches nothing, so nothing is extended. This runs only when app code
+ * asks who is signed in: a request refused by src/proxy.ts (wrong Host, cross-site) never gets here, so it cannot keep a session alive.
+ * `now` is a parameter so tests can move the clock; the app always uses the real one.
+ */
+export async function getCurrentUser(now: Date = new Date()): Promise<CurrentUser | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const r = await getPool().query(
-    `select u.id as user_id, u.workspace_id, u.email
-       from sessions s
-       join users u on u.workspace_id = s.workspace_id and u.id = s.user_id
-      where s.token_hash = $1 and s.expires_at > now()`,
-    [sha256(token)],
+    `update sessions s
+        set expires_at = least($3::timestamptz, s.created_at + make_interval(secs => $4::double precision))
+       from users u
+      where s.token_hash = $1
+        and s.expires_at > $2::timestamptz
+        and s.created_at + make_interval(secs => $4::double precision) > $2::timestamptz
+        and u.workspace_id = s.workspace_id and u.id = s.user_id
+  returning u.id as user_id, u.workspace_id, u.email`,
+    [sha256(token), now, new Date(now.getTime() + sessionIdleMs()), SESSION_LENGTH_MS / 1000],
   );
   const row = r.rows[0] as { user_id: string; workspace_id: string; email: string } | undefined;
   return row ? { userId: row.user_id, workspaceId: row.workspace_id, email: row.email } : null;
