@@ -41,7 +41,7 @@ export type CounterRow = {
 
 export type CountResult = { status: "ok" | "empty"; message?: undefined; rows: CounterRow[] } | { status: "refused"; message: string; rows: [] };
 
-function statusWords(level: CounterLevel, remaining: number): string {
+export function statusWords(level: CounterLevel, remaining: number): string {
   switch (level) {
     case "empty":
       return "Nothing yet.";

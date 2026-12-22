@@ -24,6 +24,15 @@ export const TOOL_PAGES: readonly ToolPage[] = [
       "Type once and see how X, Bluesky, Threads and LinkedIn each count it, including emoji and links. Free, runs in your browser, nothing you type is sent anywhere.",
     linkText: "Character counter",
   },
+  {
+    slug: "thread-splitter",
+    path: "/tools/thread-splitter/",
+    h1: "Thread splitter for X and Bluesky, with posts you can edit",
+    title: "Thread splitter for X and Bluesky, editable posts | Spectravo",
+    description:
+      "Split a long text into posts for X or Bluesky, then edit, merge, split and reorder each post with a live count. Free, runs in your browser, never posts for you.",
+    linkText: "Thread splitter",
+  },
 ];
 
 export const toolPage = (slug: ToolPage["slug"]): ToolPage => {
