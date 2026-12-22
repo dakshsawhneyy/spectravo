@@ -133,12 +133,24 @@ describe("S-184 Host allow-list: parsing and the small helpers", () => {
     for (const v of [undefined, "", "0", "1", "2", "5", "6", "-1", "1.5", "abc", " 1 "]) expect(proxyHops({ TRUSTED_PROXY_HOPS: v }), String(v)).toBe(trustedProxyHops({ TRUSTED_PROXY_HOPS: v }));
   });
 
-  it("the refusal text names the setting and the local addresses, and holds nothing the request sent", () => {
+  it("the refusal text names the setting and the local address, and holds nothing the request sent", () => {
     const text = hostRefusedText({ PORT: "3000", SPECTRAVO_PORT: "3001" });
     expect(text).toContain("APP_BASE_URL");
-    expect(text).toContain("http://localhost:3000");
+    expect(text).toContain("http://localhost:3001");
     expect(text).toContain("http://127.0.0.1:3001");
     expect(text).toContain("TRUSTED_PROXY_HOPS");
+  });
+
+  // S-185 F1: the page must not send people to a port that may not be published. PORT is the port INSIDE the container (3000 in the image);
+  // `docker compose` publishes SPECTRAVO_PORT on the host, and may not publish 3000 at all.
+  it("the refusal text offers the published port only: SPECTRAVO_PORT, never the container's own PORT, and no number at all when it cannot know", () => {
+    const compose = hostRefusedText({ PORT: "3000", SPECTRAVO_PORT: "3001", APP_BASE_URL: "http://127.0.0.1:3000" });
+    expect(compose).not.toMatch(/:3000\b/);
+    expect(compose).toContain("http://localhost:3001");
+    const unknown = hostRefusedText({ PORT: "3000", APP_BASE_URL: "http://127.0.0.1:3000" });
+    expect(unknown).not.toMatch(/(localhost|127\.0\.0\.1):\d/);
+    expect(unknown).toContain("SPECTRAVO_PORT");
+    for (const bad of ["abc", "0", "70000", "03001", ""]) expect(hostRefusedText({ SPECTRAVO_PORT: bad }), bad).not.toMatch(/(localhost|127\.0\.0\.1):\d/);
   });
 });
 
@@ -205,12 +217,30 @@ describe("S-184 Host allow-list: through src/proxy.ts", () => {
   it("an owner whose APP_BASE_URL is wrong (a typo) is not locked out: localhost on the server's own port still works, and the refusal page tells what to do", async () => {
     process.env.APP_BASE_URL = "https://spectravo.exmaple.test";
     process.env.PORT = "3000";
+    process.env.SPECTRAVO_PORT = "3000"; // what the compose file always hands the container
     expect(call("GET", "localhost:3000").status).not.toBe(400);
     const refused = call("GET", "spectravo.example.test", { "x-forwarded-proto": "https" }, "https://spectravo.example.test/");
     expect(refused.status).toBe(400);
     const body = await refused.text();
     expect(body).toContain("http://localhost:3000");
     expect(body).toContain("APP_BASE_URL");
+  });
+
+  // S-185 F1, the Skeptic's repro: `SPECTRAVO_PORT=3001 docker compose up` publishes 127.0.0.1:3001 -> container 3000. The container's environment is
+  // PORT=3000 (the image), APP_BASE_URL=http://127.0.0.1:3000 (what an older install wrote) and, since the fix, SPECTRAVO_PORT=3001.
+  it("host port != container port: the browser's Host 127.0.0.1:3001 / localhost:3001 is answered, 3000 (not published) is not offered and the page names 3001", async () => {
+    process.env.APP_BASE_URL = "http://127.0.0.1:3000";
+    process.env.PORT = "3000";
+    process.env.SPECTRAVO_PORT = "3001";
+    for (const host of ["127.0.0.1:3001", "localhost:3001"]) expect(call("GET", host, {}, `http://${host}/`).status, host).not.toBe(400);
+    const refused = call("GET", "evil.example:3001", {}, "http://evil.example:3001/");
+    expect(refused.status).toBe(400);
+    const body = await refused.text();
+    expect(body).toContain("http://localhost:3001");
+    expect(body).not.toMatch(/:3000\b/);
+    // before the fix the container never got SPECTRAVO_PORT: the same Host was a 400 on every page (the owner was locked out)
+    delete process.env.SPECTRAVO_PORT;
+    expect(call("GET", "127.0.0.1:3001", {}, "http://127.0.0.1:3001/").status).toBe(400);
   });
 
   it("the matcher runs this rule on every page and route: it skips only the build's own static files (a rebinding page reads pages with GET)", async () => {

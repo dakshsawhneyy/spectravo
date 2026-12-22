@@ -96,15 +96,23 @@ export function isAllowedHost(headers: HeaderBag, env: Env): boolean {
   return false;
 }
 
-/** The plain page the person sees. It names the setting and the loopback addresses (not secrets), never anything the request sent. */
+/**
+ * The plain page the person sees. It names the setting and, when it can know it, the local address (nothing secret), never anything the request sent.
+ * It offers a port only when the app KNOWS that port is published: SPECTRAVO_PORT is the host port (the compose file hands it to the web container).
+ * PORT is only the port inside the container (3000 in the image), which `docker compose` may not publish at all (S-185 F1); so without
+ * SPECTRAVO_PORT no number is given. APP_BASE_URL's own port is already "the address in APP_BASE_URL" and is never turned into a local address
+ * (an https URL implies 443, which nobody opens as http://localhost:443, S-185 F5).
+ */
 export function hostRefusedText(env: Env): string {
-  const ports = loopbackPorts(env);
-  const local = ports.map((p) => `http://localhost:${p} or http://127.0.0.1:${p}`).join(", or ");
+  const published = portOf(env.SPECTRAVO_PORT);
+  const local = published
+    ? `on this machine at http://localhost:${published} or http://127.0.0.1:${published}`
+    : "on this machine at localhost or 127.0.0.1, on the port you opened Spectravo on (SPECTRAVO_PORT in your .env file, 3000 unless you changed it)";
   return [
     "Spectravo does not answer to this address.",
     "",
-    `Open it at the address in APP_BASE_URL (in your .env file), or on this machine at ${local}.`,
-    "If you are using an SSH tunnel, point it at one of those ports. Behind your own reverse proxy, set APP_BASE_URL to the public address",
+    `Open it at the address in APP_BASE_URL (in your .env file), or ${local}.`,
+    "If you are using an SSH tunnel, point it at that port. Behind your own reverse proxy, set APP_BASE_URL to the public address",
     "and TRUSTED_PROXY_HOPS to the number of proxies. Details: docs/security.md, \"Host allow-list\".",
     "",
   ].join("\n");

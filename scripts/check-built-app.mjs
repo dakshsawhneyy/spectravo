@@ -245,6 +245,70 @@ try {
   await hostRow("a trailing dot is refused", `localhost.:${port}`, {}, true);
   await hostRow("user info in front is refused", `evil.example@localhost:${port}`, {}, true);
 
+  // ---- S-185 F1 (live): the host port is not the container's port ---------------------------------------------------------
+  // `SPECTRAVO_PORT=3001 docker compose up` maps host 127.0.0.1:3001 to the container's 3000. Here: a second real server on its own port
+  // ("inside the container", where Next.js writes PORT), the environment the compose file now gives it (SPECTRAVO_PORT = the host port, and an
+  // APP_BASE_URL that still names 3000, as older installs have), and a plain TCP forward from the "host port" to it (that is all `-p` is).
+  {
+    const inner = await freePort();
+    let outer = await freePort();
+    while (outer === inner) outer = await freePort();
+    let log2 = "";
+    const second = spawn(npm, ["start", "--", "-p", String(inner)], {
+      cwd: root,
+      env: { ...process.env, ...canary, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", APP_BASE_URL: "http://127.0.0.1:3000", SPECTRAVO_PORT: String(outer) },
+      shell: process.platform === "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    second.stdout.on("data", (d) => (log2 += d));
+    second.stderr.on("data", (d) => (log2 += d));
+    const forward = net.createServer((c) => {
+      const u = net.connect(inner, "127.0.0.1");
+      c.pipe(u);
+      u.pipe(c);
+      c.on("error", () => u.destroy());
+      u.on("error", () => c.destroy());
+    });
+    await new Promise((resolve) => forward.listen(outer, "127.0.0.1", resolve));
+    const viaForward = (host) =>
+      new Promise((resolve, reject) => {
+        const r = http.request({ host: "127.0.0.1", port: outer, path: "/api/health", method: "GET", headers: { host } }, (res) => {
+          let body = "";
+          res.on("data", (d) => (body += d));
+          res.on("end", () => resolve({ status: res.statusCode, body }));
+        });
+        r.on("error", reject);
+        r.end();
+      });
+    try {
+      let up2 = false;
+      for (let i = 0; i < 60 && !up2; i++) {
+        await sleep(500);
+        up2 = (await tryConnect("127.0.0.1", inner, 500)) === "open";
+      }
+      check("F1: the second server (host port != container port) is up", up2, `container port ${inner}, host port ${outer}`);
+      if (!up2) console.log(log2.split("\n").slice(-15).join("\n"));
+      for (const host of [`127.0.0.1:${outer}`, `localhost:${outer}`]) {
+        try {
+          const a = await viaForward(host);
+          check(`F1: Host ${host} (the published port, through the forward) is answered`, a.status === 200, `HTTP ${a.status}`);
+        } catch (e) {
+          check(`F1: Host ${host} is answered`, false, e.message);
+        }
+      }
+      try {
+        const a = await viaForward(`evil.example:${outer}`);
+        check("F1: the refusal page (another name) names the published port, not 3000", a.status === 400 && a.body.includes(`http://localhost:${outer}`) && !/:3000\b/.test(a.body), `HTTP ${a.status}`);
+      } catch (e) {
+        check("F1: the refusal page names the published port", false, e.message);
+      }
+    } finally {
+      forward.close();
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(second.pid), "/T", "/F"]);
+      else second.kill("SIGTERM");
+    }
+  }
+
   // ---- S-136 step 4 (live): the real built app's Content-Security-Policy and HSTS, read off the wire ---------------------
   const dirsOf = (csp) =>
     Object.fromEntries(
