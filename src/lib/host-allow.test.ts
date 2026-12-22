@@ -14,13 +14,22 @@ describe("S-184 Host allow-list: the accepted forms", () => {
     for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "LOCALHOST:3000", "Localhost:3000"]) expect(ok(host), host).toBe(true);
   });
 
-  it("form 2: the port the server really listens on (PORT, which Next.js sets itself), SPECTRAVO_PORT (compose) and the port of APP_BASE_URL; nothing else", () => {
+  it("form 2: the port the server really listens on (PORT, which Next.js sets itself), SPECTRAVO_PORT (compose) and a port APP_BASE_URL writes out; nothing else", () => {
     expect(ok("localhost:3456", { PORT: "3456" })).toBe(true);
     expect(ok("127.0.0.1:3456", { PORT: "3456" })).toBe(true);
     expect(ok("localhost:3001", { SPECTRAVO_PORT: "3001" })).toBe(true);
     expect(ok("localhost:8080", { APP_BASE_URL: "https://app.example.test" })).toBe(false);
     expect(ok("localhost:8080", { APP_BASE_URL: "http://localhost:8080" })).toBe(true);
-    expect(ok("localhost:443", { APP_BASE_URL: "https://app.example.test" })).toBe(true); // the configured URL's own port, on the machine itself (a local proxy)
+    expect(ok("localhost:443", { APP_BASE_URL: "https://app.example.test" })).toBe(false); // S-185 F5: 443 is the public address's port, not a local way in
+    expect(ok("127.0.0.1:443", { APP_BASE_URL: "https://app.example.test" })).toBe(false);
+    expect(ok("[::1]:443", { APP_BASE_URL: "https://app.example.test" })).toBe(false);
+    expect(ok("localhost:443", { APP_BASE_URL: "https://app.example.test:443" })).toBe(false); // written out, the URL still means the default port
+    expect(ok("localhost:80", { APP_BASE_URL: "http://app.example.test" })).toBe(false);
+    expect(ok("localhost:8443", { APP_BASE_URL: "https://app.example.test:8443" })).toBe(true); // a port the URL WRITES is a local way in (a local proxy on 8443)
+    expect(loopbackPorts({ APP_BASE_URL: "https://app.example.test" })).toEqual(["3000"]);
+    expect(loopbackPorts({ APP_BASE_URL: "https://app.example.test:8443" })).toEqual(["3000", "8443"]);
+    expect(configuredHost("https://app.example.test")?.explicitPort).toBeNull();
+    expect(configuredHost("https://app.example.test:8443")?.explicitPort).toBe("8443");
     // PORT replaces the 3000 default, it does not add to it; an unrelated port stays refused
     expect(ok("localhost:3000", { PORT: "3456" })).toBe(false);
     expect(ok("localhost:3457", { PORT: "3456" })).toBe(false);
@@ -151,6 +160,19 @@ describe("S-184 Host allow-list: parsing and the small helpers", () => {
     expect(unknown).not.toMatch(/(localhost|127\.0\.0\.1):\d/);
     expect(unknown).toContain("SPECTRAVO_PORT");
     for (const bad of ["abc", "0", "70000", "03001", ""]) expect(hostRefusedText({ SPECTRAVO_PORT: bad }), bad).not.toMatch(/(localhost|127\.0\.0\.1):\d/);
+  });
+
+  // S-185 F5: an https APP_BASE_URL implies port 443; nobody opens http://localhost:443, so the page must not say so (and the rule must not accept it)
+  it("the refusal page never tells anyone to open http://localhost:443 (or :80), whatever APP_BASE_URL says", () => {
+    for (const env of [
+      { APP_BASE_URL: "https://spectravo.example.test" },
+      { APP_BASE_URL: "https://spectravo.example.test", SPECTRAVO_PORT: "3000" },
+      { APP_BASE_URL: "http://spectravo.example.test" },
+      { APP_BASE_URL: "https://spectravo.example.test", PORT: "443" },
+    ]) {
+      const text = hostRefusedText(env);
+      expect(text, JSON.stringify(env)).not.toMatch(/:(443|80)\b/);
+    }
   });
 });
 

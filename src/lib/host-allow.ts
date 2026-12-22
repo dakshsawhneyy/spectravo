@@ -40,15 +40,18 @@ export function parseHostHeader(raw: string | null | undefined): ParsedHost | nu
   return { name: m[1], port: m[2] ?? null };
 }
 
-/** APP_BASE_URL as the one host the app is served at: name plus the port it implies (443 for https, 80 for http). Null when unset or not an http(s) URL. */
-export function configuredHost(appBaseUrl: string | undefined): { name: string; port: string; scheme: "http:" | "https:" } | null {
+/**
+ * APP_BASE_URL as the one host the app is served at: name plus the port it implies (443 for https, 80 for http), and `explicitPort`: the port the
+ * URL actually WRITES (null when it leaves the default out). Null overall when unset or not an http(s) URL.
+ */
+export function configuredHost(appBaseUrl: string | undefined): { name: string; port: string; explicitPort: string | null; scheme: "http:" | "https:" } | null {
   if (!appBaseUrl) return null;
   try {
     const u = new URL(appBaseUrl.trim());
     if (u.protocol !== "http:" && u.protocol !== "https:") return null;
     const parsed = parseHostHeader(u.host);
     if (!parsed) return null;
-    return { name: parsed.name, port: parsed.port ?? (u.protocol === "https:" ? "443" : "80"), scheme: u.protocol };
+    return { name: parsed.name, port: parsed.port ?? (u.protocol === "https:" ? "443" : "80"), explicitPort: parsed.port, scheme: u.protocol };
   } catch {
     return null;
   }
@@ -66,7 +69,9 @@ export function loopbackPorts(env: Env): string[] {
   const spectravo = portOf(env.SPECTRAVO_PORT);
   if (spectravo) ports.add(spectravo);
   const cfg = configuredHost(env.APP_BASE_URL);
-  if (cfg) ports.add(cfg.port);
+  // Only a port the URL WRITES (http://localhost:8080). An https URL's implied 443 (or http's 80) is the public address's port, not a local one:
+  // `localhost:443` is not a way in, and no page should send anybody to http://localhost:443 (S-185 F5).
+  if (cfg?.explicitPort) ports.add(cfg.explicitPort);
   return [...ports].sort();
 }
 
