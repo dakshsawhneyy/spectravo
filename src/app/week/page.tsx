@@ -221,7 +221,9 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       ) : null}
 
       {visibleSections(sections).map((s) => (
-        <WeekSectionView key={s} section={s} rows={sections[s]} tense={range.tense} graceMinutes={graceMinutes} cut={data.truncated} />
+        // Failed, Missed, Paused and Late are rows that need you: they are read first, so they were cut only when MORE than 300 of them exist (S-214 N4).
+        // Coming up and Live also hold rows that do not need you: they were cut whenever the week was.
+        <WeekSectionView key={s} section={s} rows={sections[s]} tense={range.tense} graceMinutes={graceMinutes} cut={s === "coming" || s === "live" ? data.truncated : data.attentionCut} />
       ))}
 
       {later ? (

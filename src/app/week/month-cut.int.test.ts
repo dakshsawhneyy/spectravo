@@ -221,7 +221,7 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     }
     const list = await render({ view: "list" });
     expect(list).toMatch(/data-testid="week-failed"[\s\S]*?WEEK FAIL 1/);
-    expect(strip(/data-testid="week-failed-count">([\s\S]*?)<\/span>/.exec(list)![1]).replace(/\s+/g, ""), "a count in a cut week says 'shown'").toBe("(3shown)");
+    expect(strip(/data-testid="week-failed-count">([\s\S]*?)<\/span>/.exec(list)![1]).replace(/\s+/g, ""), "the failures are read first: all 3 were read, so the count is plain even in a cut week (S-214 N4)").toBe("(3)");
     expect(strip(/data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0])).not.toContain("Nothing failed");
     // every empty-looking place says "none shown", never "nothing": the grid's days and the list's sections that came up empty because of the cut
     const grid = await render({});
@@ -265,6 +265,9 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
       expect(text, JSON.stringify(q)).toContain("Showing the first 300 of 310 lines.");
       expect(text, JSON.stringify(q)).toContain("More than 300 lines need you, so the lines at the top count only the ones that were read.");
     }
+    // here the failures themselves were cut, so their count says 'shown' (S-214 N4: it says so only here)
+    const list = await render({ view: "list" });
+    expect(strip(/data-testid="week-failed-count">([\s\S]*?)<\/span>/.exec(list)![1]).replace(/\s+/g, "")).toBe("(300shown)");
   }, 120_000);
 
   it("N1 (S-200): more than 300 lines that need you are carried into the WEEK's 'From other days' lane: the lane says it was cut and never 'Nothing is hidden'; 300 exactly and a few are still 'Nothing is hidden'", async () => {
@@ -477,7 +480,8 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     const coming = /data-testid="week-coming"[\s\S]*?<\/section>/.exec(list)![0];
     expect(strip(coming)).not.toContain("Nothing was waiting to go out");
     const failed = /data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0];
-    expect(strip(failed)).not.toContain("Nothing failed");
+    expect(strip(failed), "failures are read before everything else, so no failure left out means none exists: 'Nothing failed' is true here (S-214 N4)").toContain("Nothing failed");
+    expect(strip(failed)).not.toContain("None shown here");
     expect(strip(coming)).toContain("None shown here");
   }, 120_000);
 
