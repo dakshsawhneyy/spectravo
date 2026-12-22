@@ -72,6 +72,18 @@ export const confirmedAbsentMessage = (name: string) =>
 export const earlierLookWords = (name: string) =>
   `Earlier you looked on ${name} and did not see this post. It can still show up later, and Spectravo cannot check ${name} for you.`;
 
+/**
+ * S-178 N2: a NEW try failed for good AFTER a person looked for an older attempt of this tab. The stored sentence of the new try says "Nothing was posted." and
+ * that is true only about THAT try: the older one can still show up. So the sentence is scoped to the try, and the look is said next to it.
+ */
+export function scopeToThisAttempt(message: string): string {
+  return message.replace(/Nothing was posted(?! by this attempt)/g, "Nothing was posted by this attempt");
+}
+export function failedAfterEarlierLook(message: string | null | undefined, name: string): string {
+  const base = message ? scopeToThisAttempt(message) : "This post could not be published by this attempt.";
+  return `${base} ${earlierLookWords(name)}`;
+}
+
 /** The note above the words form of such a tab (the form saves words only; the person then presses "Post it now" or "Schedule it again"). */
 export const editWordsNote = (name: string) => `Nothing is sent when you save. Then press "Post it now" or "Schedule it again" below. ${doublePostWarning(name)}`;
 

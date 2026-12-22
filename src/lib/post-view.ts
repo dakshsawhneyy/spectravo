@@ -34,6 +34,8 @@ export type PostTab = {
   attemptNumber: number | null;
   /** S-174 L1: `attempts_at_schedule`: attempts that do not count against the retry budget of the current schedule. */
   attemptsAtSchedule: number;
+  /** S-178 N2: ANY attempt of this tab was settled by a person with "It is not there". */
+  anyLookNotSeen: boolean;
   /** S-165 F1: Missed AND it was paused for its login first (the login ended, not reconnected in time). The page says so instead of "the worker". */
   missedLoginEnded: boolean;
   /** S-168 G2: the login of this tab works right now (connections.status = active). Null when the tab has no account. */
@@ -77,6 +79,8 @@ export async function loadPostView(workspaceId: string, postId: string, provider
   const r = await getPool().query(
     `select v.id as variant_id, v.status, v.body, v.included, v.linked, v.external_url, v.external_post_id, v.scheduled_at, v.scheduled_timezone, v.retry_at,
             v.connection_id is not null as connected, v.attempts_at_schedule,
+            -- S-178 N2: has a person EVER settled an attempt of this tab with "It is not there" (not only the newest one)?
+            exists (select 1 from publish_attempts z where z.post_variant_id = v.id and z.error_code = '${ABSENT_BY_USER_CODE}') as any_look,
             (v.status in ('publishing', 'published') or ${FROZEN_SQL}) as frozen,
             coalesce(c.platform, v.pending_platform) as platform, c.account_label, c.status as conn_status,
             a.id as attempt_id, a.status as attempt_status, a.error_message, a.attempt_number, a.error_code as attempt_code,
@@ -120,6 +124,7 @@ export async function loadPostView(workspaceId: string, postId: string, provider
         attemptError: (x.error_message as string | null) ?? null,
         attemptNumber: (x.attempt_number as number | null) ?? null,
         attemptsAtSchedule: Number(x.attempts_at_schedule ?? 0),
+        anyLookNotSeen: x.any_look === true,
         missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
         loginActive: x.conn_status === null || x.conn_status === undefined ? null : x.conn_status === "active",
         frozen: x.frozen as boolean,

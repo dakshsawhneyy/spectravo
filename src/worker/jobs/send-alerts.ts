@@ -21,7 +21,7 @@ import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isHumanOnly } from "@/lib/human-only";
 import { platformName } from "@/lib/platform-name";
 import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
-import { confirmedAbsentMessage } from "@/lib/check-by-hand-words";
+import { confirmedAbsentMessage, failedAfterEarlierLook } from "@/lib/check-by-hand-words";
 
 export const ALERT_EVERY_MS = 10_000;
 export const ALERT_LEASE_SECONDS = 120;
@@ -56,6 +56,7 @@ type LeasedRow = {
   error_message: string | null;
   /** S-174 F1: the error code of the newest attempt (read when the alert is sent). */
   error_code: string | null;
+  any_look: boolean | null;
   /** Only for an account alert: how many posts of this login are paused now. NULL for a post alert. */
   paused_count: number | null;
   /** Only for a `missed` alert: the post was paused for its login first (S-165 F1). */
@@ -90,7 +91,9 @@ async function lease(): Promise<LeasedRow[]> {
             (select x.error_message from publish_attempts x where x.post_variant_id = v.id
               order by x.attempt_number desc limit 1) as error_message,
             (select x.error_code from publish_attempts x where x.post_variant_id = v.id
-              order by x.attempt_number desc limit 1) as error_code
+              order by x.attempt_number desc limit 1) as error_code,
+            -- S-178 N2: has a person EVER settled an attempt of this post with "It is not there" (not only the newest one)?
+            exists (select 1 from publish_attempts z where z.post_variant_id = v.id and z.error_code = '${ABSENT_BY_USER_CODE}') as any_look
        from leased l
        -- M5: an alert is about a post (post_variant_id) OR about an account (connection_id), never both. Both shapes are scoped
        -- to the alert row's OWN workspace, so an alert can only ever be written from its own tenant's rows (test 61f).
@@ -111,7 +114,12 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     scheduledAt: row.scheduled_at ? new Date(row.scheduled_at) : null,
     timeZone: row.scheduled_timezone,
     externalUrl: row.external_url,
-    errorMessage: row.error_code === ABSENT_BY_USER_CODE ? confirmedAbsentMessage(platformName(row.platform)) : row.error_message,
+    errorMessage:
+      row.error_code === ABSENT_BY_USER_CODE
+        ? confirmedAbsentMessage(platformName(row.platform))
+        : row.any_look === true
+          ? failedAfterEarlierLook(row.error_message, platformName(row.platform)) // S-178 N2: a newer try failed after the person's look
+          : row.error_message,
     attemptsMade: row.attempt_count ?? 0,
     humanOnly: isHumanOnly(row.platform),
     profileUrl: row.platform === "bluesky" ? `https://bsky.app/profile/${encodeURIComponent(row.account_label)}` : null,
@@ -121,7 +129,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
     pausedCount: row.paused_count ?? undefined,
     loginEnded: row.login_ended_missed === true,
-    lookedNotSeen: row.error_code === ABSENT_BY_USER_CODE,
+    lookedNotSeen: row.error_code === ABSENT_BY_USER_CODE || row.any_look === true,
     loginActive: row.conn_status === "active",
   };
 }

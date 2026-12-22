@@ -193,6 +193,8 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
           `${quoted} (to ${atLabel(c)})`,
           `What happened: ${c.errorMessage ?? "Spectravo could not publish it."}`,
           c.attemptsMade > 1 ? `Spectravo tried ${c.attemptsMade} times.` : "",
+          // S-178 N2: a person looked for an earlier attempt: warn BEFORE the line that sends it again.
+          c.lookedNotSeen ? doublePostWarning(c.platformName) : "",
           `Open it to fix or try again: ${c.statusUrl}`,
         ]
           .filter(Boolean)

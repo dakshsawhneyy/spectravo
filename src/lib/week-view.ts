@@ -142,6 +142,8 @@ export type WeekRowInput = {
   missedLoginEnded?: boolean;
   /** M5a A5: the post was marked live by the person ("It is live"): its saved id starts with `manual:`. The row says "confirmed by you". */
   confirmedByYou?: boolean;
+  /** S-178 N2: ANY attempt of this tab was settled by a person with "It is not there" (not only the newest). Missing = no. */
+  anyLookNotSeen?: boolean;
 };
 
 export type WeekRow = {
@@ -223,6 +225,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     platform: input.platform ?? undefined,
     missedLoginEnded: input.missedLoginEnded === true,
     confirmedByUser: input.confirmedByYou === true,
+    anyLookNotSeen: input.anyLookNotSeen === true,
   });
   const at = formatInZone(input.at, opts.timeZone);
   let when: string;

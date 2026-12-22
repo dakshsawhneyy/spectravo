@@ -18,7 +18,7 @@ import { isHumanOnly } from "@/lib/human-only";
 import { liveConfirmedByYouDetail, liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 import { scrub } from "@/lib/alerts";
 import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
-import { confirmedAbsentMessage, doublePostWarning, earlierLookWords } from "@/lib/check-by-hand-words";
+import { confirmedAbsentMessage, doublePostWarning, earlierLookWords, failedAfterEarlierLook } from "@/lib/check-by-hand-words";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
 
@@ -48,6 +48,8 @@ export type VariantView = {
   loginActive?: boolean;
   /** M5a A5: the post was marked live BY THE PERSON ("It is live", saved id `manual:...`): the words say "confirmed by you". */
   confirmedByUser?: boolean;
+  /** S-178 N2: ANY attempt of this tab (not only the newest) was settled by a person with "It is not there". Missing = not known = no. */
+  anyLookNotSeen?: boolean;
 };
 
 export type Shown = {
@@ -84,7 +86,9 @@ export function describeVariant(v: VariantView): Shown {
   const platform = v.platform ?? "bluesky";
   // S-178 N1: ONE reading for every state that can say "Nothing was posted": the NEWEST attempt is the one a person looked for. (Before, only the failed branch read it,
   // so after "Schedule it again" a Cancelled or Missed post claimed "Nothing was posted" again, with no warning above "Post it now".)
-  const lookedNotSeen = v.attempt?.errorCode === ABSENT_BY_USER_CODE;
+  const lookedNewest = v.attempt?.errorCode === ABSENT_BY_USER_CODE;
+  // S-178 N2: the look is not forgotten when a NEWER try fails for good: an older attempt that was only looked for can still show up.
+  const lookedNotSeen = lookedNewest || v.anyLookNotSeen === true;
   if (v.status === "published") {
     // M5a A5: a post that the person settled by hand says so, in its label and its sentence; the platform never "confirmed" it.
     if (v.confirmedByUser) {
@@ -101,7 +105,14 @@ export function describeVariant(v: VariantView): Shown {
   if (v.status === "failed") {
     // S-174 F1: a tab a PERSON settled with "It is not there". Said word for word from the attempt's code (not from the stored text), so the page, /week,
     // the alerts and the export cannot drift, and it never says "Nothing was posted": the post can still show up later, and Spectravo cannot check.
-    const base = lookedNotSeen ? confirmedAbsentMessage(platformName(platform)) : v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
+    // S-178 N2: a NEWER try failed for good after the look: its own sentence is scoped to that try, and the look is said next to it.
+    const base = lookedNewest
+      ? confirmedAbsentMessage(platformName(platform))
+      : lookedNotSeen
+        ? failedAfterEarlierLook(v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : null, platformName(platform))
+        : v.attempt?.errorMessage
+          ? scrub(v.attempt.errorMessage)
+          : "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
       label: "Failed",
