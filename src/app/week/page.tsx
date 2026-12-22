@@ -12,11 +12,15 @@ import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isValidTimeZone } from "@/lib/schedule-time";
 import { loadWeek, WEEK_ROW_LIMIT } from "@/lib/week-load";
+import { loadDay, loadMonth, monthWindow } from "@/lib/month-load";
 import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, mondayOf, visibleSections, weekRange, weekTopLines } from "@/lib/week-view";
 import {
+  attentionCutLine,
   buildMonthGrid,
   buildWeekGrid,
+  byMoment,
   calHref,
+  cutLine,
   dayAndTime,
   hasMovingChip,
   laterAfterMonth,
@@ -24,7 +28,9 @@ import {
   monthRange,
   parseView,
   selectedDayOf,
+  startOfDay,
   switchTargets,
+  toChip,
   type CalChip,
 } from "@/lib/week-view-calendar";
 import { loadLoginEnds } from "@/lib/week-view-load";
@@ -58,10 +64,10 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
 
   if (view === "week") {
     const range = weekRange({ now, timeZone, param: one(q.week) });
-    const data = await loadWeek(user.workspaceId, range);
+    const data = await loadWeek(user.workspaceId, range, now);
     const logins = await loadLoginEnds(user.workspaceId);
     const marker = loginMarker(logins.find((l) => l.platform === "linkedin") ?? null, now, timeZone);
-    const grid = buildWeekGrid({ rows: data.rows, range, now, opts, marker });
+    const grid = buildWeekGrid({ rows: data.rows, range, now, opts, marker, cut: data.truncated });
     const chips: CalChip[] = [...grid.columns.flatMap((c) => c.chips), ...grid.outside];
     const targets = switchTargets({ view, monday: range.monday, month: nowKey.month, today });
     return (
@@ -75,7 +81,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           lines={weekTopLines(buildWeek(data.rows, opts))}
           listHref={calHref(targets.list, nowKey)}
           later={laterLine(data.later)}
-          truncatedLine={data.truncated ? <>This week has more than {WEEK_ROW_LIMIT} lines, so the oldest ones are left out here. <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.</> : null}
+          truncatedLine={data.truncated ? <CutWords data={data} /> : null}
           hasAnyPost={data.hasAnyPost}
           moving={hasMovingChip(chips)}
           marker={marker}
@@ -88,14 +94,18 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   if (view === "month") {
     const range = monthRange({ now, timeZone, param: one(q.month) ?? one(q.day) });
     const selected = selectedDayOf(one(q.day), range);
-    const data = await loadWeek(user.workspaceId, { start: range.start, end: range.end, isCurrent: range.isCurrent });
-    const logins = await loadLoginEnds(user.workspaceId);
+    const win = monthWindow(range, (ymd) => startOfDay(ymd, timeZone));
+    // The month has its own loader (src/lib/month-load.ts): counts from the database for the whole window, only the first few chips of each day, every row that can
+    // need you for the lines at the top, and the whole opened day. It never depends on the week's 300-line cap (S-192 F1).
+    const [data, opened, logins] = await Promise.all([loadMonth(user.workspaceId, win, now), selected ? loadDay(user.workspaceId, win, selected) : Promise.resolve(null), loadLoginEnds(user.workspaceId)]);
     const marker = loginMarker(logins.find((l) => l.platform === "linkedin") ?? null, now, timeZone);
-    const grid = buildMonthGrid({ rows: data.rows, range, opts, marker });
+    const grid = buildMonthGrid({ rows: data.rows, range, opts, marker, counts: data.counts, outsideCount: data.outsideCount });
     const cells = grid.weeks.flat();
+    const needing = buildWeek(data.attention, opts);
     const chips: CalChip[] = [...cells.flatMap((c) => c.chips), ...grid.outside];
     const targets = switchTargets({ view, monday: currentMonday, month: range.month, today, selectedDay: selected });
     const selectedCell = selected ? cells.find((c) => c.ymd === selected) : undefined;
+    const selectedChips = (opened?.rows ?? []).map((r) => toChip(r, opts)).sort(byMoment);
     return (
       <SvShell active="week" user={who}>
         <Hero word="month" />
@@ -104,14 +114,15 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           grid={grid}
           targets={targets}
           nowKey={nowKey}
-          lines={weekTopLines(buildWeek(data.rows, opts))}
+          lines={weekTopLines(needing)}
           listHref={calHref(targets.list, nowKey)}
           later={laterAfterMonth(data.later)}
-          truncatedLine={data.truncated ? <>This month has more than {WEEK_ROW_LIMIT} lines, so the oldest ones are left out here. <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.</> : null}
+          truncatedLine={data.attentionMatched > data.attention.length ? <>{attentionCutLine(data.attention.length, data.attentionMatched)} <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.</> : null}
           hasAnyPost={data.hasAnyPost}
-          moving={hasMovingChip(chips)}
+          moving={hasMovingChip([...chips, ...needing.coming])}
           selected={selected}
-          selectedChips={selectedCell?.chips ?? []}
+          selectedChips={selectedChips}
+          selectedMatched={opened?.matched ?? 0}
           selectedMarker={selectedCell?.marker ?? null}
           weekOf={(ymd) => `${calHref({ view: "week", week: mondayOf(ymd) }, nowKey)}#day-${ymd}`}
         />
@@ -125,7 +136,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const listAt = (monday: string) => calHref({ view: "list", week: monday }, nowKey);
   const targets = switchTargets({ view, monday: range.monday, month: nowKey.month, today });
 
-  const data = await loadWeek(user.workspaceId, range);
+  const data = await loadWeek(user.workspaceId, range, now);
   const sections = buildWeek(data.rows, opts);
   const total = WEEK_SECTIONS.reduce((n, s) => n + sections[s].length, 0);
   const { needs, unsure, looked } = weekTopLines(sections);
@@ -152,6 +163,12 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       <p className="note-line">
         Monday to Sunday, times in <strong>{timeZone}</strong>. One line per platform of each post. Change the time zone in <Link className="link-btn" href="/settings">Settings</Link>.
       </p>
+
+      {data.truncated ? (
+        <p className="note-line cal-cut" role="status" data-testid="week-truncated" style={{ marginTop: 18 }}>
+          <CutWords data={data} />
+        </p>
+      ) : null}
 
       {needs ? (
         <p className="alert bad" role="status" data-testid="needs-you" style={{ marginTop: 18, marginBottom: 0 }}>
@@ -201,7 +218,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
       ) : null}
 
       {visibleSections(sections).map((s) => (
-        <WeekSectionView key={s} section={s} rows={sections[s]} tense={range.tense} graceMinutes={graceMinutes} />
+        <WeekSectionView key={s} section={s} rows={sections[s]} tense={range.tense} graceMinutes={graceMinutes} cut={data.truncated} />
       ))}
 
       {later ? (
@@ -209,14 +226,20 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           {later} <Link className="link-btn" href={listAt(range.next)}>See next week</Link>
         </p>
       ) : null}
-      {data.truncated ? (
-        <p className="note-line" role="status" data-testid="week-truncated">
-          This week has more than {WEEK_ROW_LIMIT} lines, so the oldest ones are left out here. <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.
-        </p>
-      ) : null}
       <p className="note-line wk-later">Drafts and cancelled posts are not on this screen: they are on <Link className="link-btn" href="/">Posts</Link>.</p>
       <ExportCard />
     </SvShell>
+  );
+}
+
+/** What the week's cut says (the grid and the list share it): how many were read of how many there are, which ones come first, and where to get everything. */
+function CutWords({ data }: { data: { rows: unknown[]; matched: number; attentionCut: boolean } }) {
+  return (
+    <>
+      {cutLine(data.rows.length, data.matched)}
+      {data.attentionCut ? ` More than ${WEEK_ROW_LIMIT} lines need you, so the lines at the top count only the ones that were read.` : ""}{" "}
+      <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.
+    </>
   );
 }
 

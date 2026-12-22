@@ -396,7 +396,7 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
     }
   });
 
-  it("more rows than the list holds: the same 'oldest left out' line, with a way to download everything", async () => {
+  it("more rows than the list holds: the week and the list say 'showing the first 300 of 310' with a way to download everything; the month does not cut, it counts (all 310 on the day)", async () => {
     const w = await p.pool.query("insert into workspaces (name) values ('s188 big') returning id");
     bigWs = w.rows[0].id as string;
     const u = await p.pool.query("insert into users (workspace_id, email) values ($1, $2) returning id", [bigWs, `big-${randomUUID()}@example.test`]);
@@ -412,13 +412,18 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
     );
     signedIn = { userId: u.rows[0].id as string, workspaceId: bigWs, email: "big@example.test" };
     try {
-      for (const q of [{}, { view: "month" }, { view: "list" }]) {
+      for (const q of [{}, { view: "list" }]) {
         const html = await render(q);
         expect(html, JSON.stringify(q)).toContain('data-testid="week-truncated"');
-        expect(html).toContain("has more than 300 lines, so the oldest ones are left out here.");
+        expect(html).toContain("Showing the first 300 of 310 lines.");
         expect(html).toContain("Download everything");
       }
       expect(chipsOf(await render({})).length).toBe(300);
+      // the month reads the numbers from the database: nothing is left out, so it has nothing to apologise for (the cut is the week's and the list's)
+      const month = await render({ view: "month" });
+      expect(month).not.toContain('data-testid="week-truncated"');
+      expect(month).toContain('data-testid="cal-mday" data-ymd="2026-12-18"');
+      expect(/id="day-2026-12-18"[^>]*data-count="310"/.test(month)).toBe(true);
     } finally {
       signedIn = { userId: p.userId, workspaceId: p.workspaceId, email: "cal@example.test" };
     }

@@ -308,9 +308,11 @@ export type WeekGrid = {
   total: number;
   /** Where "now" is: its day, hour and how far into the hour (0-1); null when today is not in this week. */
   now: { day: string; hour: number; fraction: number; time: string } | null;
+  /** Some lines of this week were not read (more than the cap): a day with no chip may still have posts, so it must not say "nothing". */
+  cut: boolean;
 };
 
-export function buildWeekGrid(input: { rows: readonly WeekRowInput[]; range: WeekRange; now: Date; opts: WeekOptions; marker?: LoginMarker | null }): WeekGrid {
+export function buildWeekGrid(input: { rows: readonly WeekRowInput[]; range: WeekRange; now: Date; opts: WeekOptions; marker?: LoginMarker | null; cut?: boolean }): WeekGrid {
   const { range, now, opts } = input;
   const days = Array.from({ length: 7 }, (_, i) => addDays(range.monday, i));
   const chips = input.rows.map((r) => toChip(r, opts));
@@ -336,7 +338,7 @@ export function buildWeekGrid(input: { rows: readonly WeekRowInput[]; range: Wee
       marker: marker && marker.day === ymd ? marker : null,
     };
   });
-  return { columns, hours, outside, total: chips.length, now: nowOnScreen ? { day: nowAt.ymd, hour: nowAt.hour, fraction: (nowAt.minute % 60) / 60, time: nowAt.time } : null };
+  return { columns, hours, outside, total: chips.length, now: nowOnScreen ? { day: nowAt.ymd, hour: nowAt.hour, fraction: (nowAt.minute % 60) / 60, time: nowAt.time } : null, cut: input.cut === true };
 }
 
 // ---- the month grid -----------------------------------------------------------------------------------------------------
@@ -352,21 +354,42 @@ export type MonthCell = {
   monthWord: string | null;
   inMonth: boolean;
   isToday: boolean;
+  /** The lines that were READ for this day (the first few). Not the number of lines the day has: that is `count`. */
   chips: CalChip[];
   shown: CalChip[];
-  /** How many chips are not shown: the "+N more". */
+  /** How many lines the day has (from the database when the page gives the counts; else the lines that were read). */
+  count: number;
+  /** How many lines are not drawn in the cell: the "+N more". True above any cap, because it is `count` minus what is drawn. */
   more: number;
   marker: LoginMarker | null;
 };
 
-export type MonthGrid = { weeks: MonthCell[][]; outside: CalChip[]; total: number };
+export type MonthGrid = {
+  weeks: MonthCell[][];
+  /** The "From other days" lane: the lines that were read (the newest few). */
+  outside: CalChip[];
+  /** How many lines belong to no day on screen. More than `outside.length` = the lane shows only the newest ones. */
+  outsideCount: number;
+  /** Every line of the month window, drawn or not. */
+  total: number;
+};
 
-export function buildMonthGrid(input: { rows: readonly WeekRowInput[]; range: MonthRange; opts: WeekOptions; marker?: LoginMarker | null }): MonthGrid {
+export function buildMonthGrid(input: {
+  rows: readonly WeekRowInput[];
+  range: MonthRange;
+  opts: WeekOptions;
+  marker?: LoginMarker | null;
+  /** Lines per day and lines outside the days, from the database (src/lib/month-load.ts). Without them the rows given are taken to be all there is. */
+  counts?: Readonly<Record<string, number>>;
+  outsideCount?: number;
+}): MonthGrid {
   const { range, opts } = input;
   const chips = input.rows.map((r) => toChip(r, opts));
   const { byDay, outside } = groupByDay(chips, range.days);
   const cell = (ymd: string): MonthCell => {
     const list = byDay.get(ymd) ?? [];
+    const count = input.counts ? Math.max(input.counts[ymd] ?? 0, list.length) : list.length;
+    const shown = list.slice(0, MONTH_CHIP_LIMIT);
     return {
       ymd,
       num: dayNumber(ymd),
@@ -374,13 +397,17 @@ export function buildMonthGrid(input: { rows: readonly WeekRowInput[]; range: Mo
       inMonth: monthKey(ymd) === range.month,
       isToday: ymd === range.today,
       chips: list,
-      shown: list.slice(0, MONTH_CHIP_LIMIT),
-      more: Math.max(0, list.length - MONTH_CHIP_LIMIT),
+      shown,
+      count,
+      more: Math.max(0, count - shown.length),
       marker: input.marker && input.marker.day === ymd ? input.marker : null,
     };
   };
-  return { weeks: range.weeks.map((w) => w.map(cell)), outside, total: chips.length };
+  const weeks = range.weeks.map((w) => w.map(cell));
+  const outsideCount = Math.max(input.outsideCount ?? 0, outside.length);
+  return { weeks, outside, outsideCount, total: weeks.flat().reduce((n, c) => n + c.count, 0) + outsideCount };
 }
+
 
 /** `?day=` for the month view: a real date that is on screen, else null. */
 export function selectedDayOf(param: unknown, range: MonthRange): string | null {
@@ -397,6 +424,33 @@ export function emptyWords(view: "week" | "month", tense: "past" | "current" | "
 }
 
 export const DAY_EMPTY_WORDS = "Nothing on this day.";
+/** A day with no chip in a week that was cut (see cutLine): nothing is claimed about what was not read. */
+export const DAY_CUT_WORDS = "No posts shown here. This week has more lines than fit.";
+/** The same for a section of the list that came up empty because of the cut. */
+export const SECTION_CUT_WORDS = "None shown here. This week has more lines than fit, so some are left out (see the note above).";
+
+const grouped = (n: number) => n.toLocaleString("en-GB");
+
+/** "Showing the first 300 of 412 lines." for a week that holds more than the screen reads. The ones that need you are read first (src/lib/week-load.ts). */
+export function cutLine(shown: number, matched: number): string {
+  return `Showing the first ${grouped(shown)} of ${grouped(matched)} lines. The ones that need you come first, then the newest; the rest are left out here.`;
+}
+
+/** The month's top lines are counted from at most this many rows that can need the person; when there are more, this says so. */
+export function attentionCutLine(shown: number, matched: number): string {
+  return `Showing the first ${grouped(shown)} of ${grouped(matched)} lines that need you. The lines above count only those.`;
+}
+
+/** The count in the opened day's header: "5 posts", or "310 posts. Showing the first 300." when the day has more lines than were read. */
+export function dayCountWords(matched: number, shown: number): string {
+  const base = matched === 0 ? "No posts" : matched === 1 ? "1 post" : `${grouped(matched)} posts`;
+  return shown < matched ? `${base}. Showing the first ${grouped(shown)}.` : base;
+}
+
+/** The title of the lane when it holds only the newest few of its lines. */
+export function laneCountWords(shown: number, matched: number): string {
+  return shown < matched ? `showing the newest ${grouped(shown)} of ${grouped(matched)}` : String(matched);
+}
 
 /** "3 more posts are scheduled after this month." null for 0. (For the week the list's own sentence, laterLine, is used.) */
 export function laterAfterMonth(n: number): string | null {

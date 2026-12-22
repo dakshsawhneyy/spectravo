@@ -3,13 +3,13 @@ import { CalKeys } from "@/components/calendar/cal-keys";
 import { CalChipView } from "@/components/calendar/chip";
 import { PIcon } from "@/components/sv/icons";
 import { LoginFlag } from "@/components/calendar/week-grid";
-import { dayLong, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
+import { dayCountWords, dayLong, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
 
 const plural = (n: number) => (n === 1 ? "1 post" : `${n} posts`);
 
-/** What a day link says to a screen reader: the date, today, and how many posts. */
+/** What a day link says to a screen reader: the date, today, and how many posts (the day's true number, not the number of chips drawn). */
 function dayWords(cell: MonthCell): string {
-  return `${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.chips.length === 0 ? "nothing planned" : plural(cell.chips.length)}`;
+  return `${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.count === 0 ? "nothing planned" : plural(cell.count)}`;
 }
 
 // The month: whole weeks, Monday first (S-188). A day shows up to three chips and "+N more", which opens that day below the grid (?day=). On a phone the chips
@@ -34,7 +34,7 @@ export function MonthGridView({ grid, range, dayHrefs, selected }: { grid: Month
                 data-today={cell.isToday ? "true" : undefined}
                 data-out={cell.inMonth ? undefined : "true"}
                 data-selected={selected === cell.ymd ? "true" : undefined}
-                data-count={cell.chips.length}
+                data-count={cell.count}
                 data-testid="cal-mday"
                 data-ymd={cell.ymd}
               >
@@ -45,7 +45,7 @@ export function MonthGridView({ grid, range, dayHrefs, selected }: { grid: Month
                     {cell.chips.slice(0, MONTH_DOT_LIMIT).map((c) => (
                       <i key={c.key} data-state={c.state} data-late={c.late ? "true" : undefined} data-check={c.needsCheck ? "true" : undefined} />
                     ))}
-                    {cell.chips.length > MONTH_DOT_LIMIT ? <b>+</b> : null}
+                    {cell.count > MONTH_DOT_LIMIT ? <b>+</b> : null}
                   </span>
                   {cell.marker ? <span className="cal-dot-li" aria-hidden="true"><PIcon id="linkedin" /></span> : null}
                 </Link>
@@ -69,19 +69,19 @@ export function MonthGridView({ grid, range, dayHrefs, selected }: { grid: Month
   );
 }
 
-/** The day opened under the month grid: every post of that day, in time order, as wide chips. */
-export function DayPanel({ ymd, chips, marker, weekHref, closeHref, emptyWords }: { ymd: string; chips: readonly CalChip[]; marker: MonthCell["marker"]; weekHref: string; closeHref: string; emptyWords: string }) {
+/** The day opened under the month grid: the posts of that day, in time order, as wide chips. `matched` is how many lines the day really has (up to the cap all of them are listed). */
+export function DayPanel({ ymd, chips, matched, marker, weekHref, closeHref, emptyWords }: { ymd: string; chips: readonly CalChip[]; matched: number; marker: MonthCell["marker"]; weekHref: string; closeHref: string; emptyWords: string }) {
   return (
     <section className="cal-panel" id="cal-day" aria-labelledby="cal-day-h" data-testid="cal-day-panel" data-ymd={ymd}>
       <div className="cal-panel-head">
         <h2 id="cal-day-h" className="cal-h">{dayLong(ymd)}</h2>
-        <span className="note-line" data-testid="cal-day-count">{chips.length === 0 ? "No posts" : plural(chips.length)}</span>
+        <span className="note-line" data-testid="cal-day-count">{dayCountWords(matched, chips.length)}</span>
         <span className="sp" />
         <Link className="link-btn" href={weekHref} prefetch={false}>See this week</Link>
         <Link className="link-btn" href={closeHref} prefetch={false} scroll={false}>Close</Link>
       </div>
       {marker ? <LoginFlag marker={marker} /> : null}
-      {chips.length === 0 ? (
+      {matched === 0 && chips.length === 0 ? (
         <p className="empty">{emptyWords}</p>
       ) : (
         <ul className="cal-plist">
@@ -96,14 +96,20 @@ export function DayPanel({ ymd, chips, marker, weekHref, closeHref, emptyWords }
   );
 }
 
-/** Posts that belong to no day on screen (carried from before, or paused until later). Shown above the grid with their date, never moved onto a day. */
-export function OutsideLane({ chips, unit }: { chips: readonly CalChip[]; unit: "week" | "month" }) {
-  if (chips.length === 0) return null;
+/** Posts that belong to no day on screen (carried from before, or paused until later). Shown above the grid with their date, never moved onto a day. `count` is how many there really are (the lane reads only the newest few). */
+export function OutsideLane({ chips, count, unit }: { chips: readonly CalChip[]; count?: number; unit: "week" | "month" }) {
+  const total = Math.max(count ?? 0, chips.length);
+  if (total === 0) return null;
+  const cut = chips.length < total;
   return (
     <section className="cal-outside" aria-labelledby="cal-outside-h" data-testid="cal-outside">
       <div className="stack-gap">
-        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line">({chips.length})</span></h2>
-        <p className="sec-sub">These are not on a day of this {unit}, so they are listed here with their own date. Nothing is hidden.</p>
+        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line" data-testid="cal-outside-count">({laneCountWords(chips.length, total)})</span></h2>
+        <p className="sec-sub">
+          {cut
+            ? `These are not on a day of this ${unit}, so they are listed here with their own date. Only the newest are listed here.`
+            : `These are not on a day of this ${unit}, so they are listed here with their own date. Nothing is hidden.`}
+        </p>
       </div>
       <ul className="cal-plist">
         {chips.map((c) => (

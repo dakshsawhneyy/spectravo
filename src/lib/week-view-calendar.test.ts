@@ -1,20 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "@/lib/status";
+import { MONTH_CHIPS_PER_DAY } from "@/lib/month-load";
 import { weekRange, toWeekRow, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
 import {
+  DAY_CUT_WORDS,
   DAY_EMPTY_WORDS,
   DEFAULT_FIRST_HOUR,
   DEFAULT_LAST_HOUR,
   MONTH_CHIP_LIMIT,
+  MONTH_DOT_LIMIT,
+  SECTION_CUT_WORDS,
+  attentionCutLine,
   buildMonthGrid,
   buildWeekGrid,
   calHref,
+  cutLine,
   dayAndTime,
+  dayCountWords,
   emptyWords,
   firstLine,
   groupByDay,
   hasMovingChip,
   hourSpan,
+  laneCountWords,
   laterAfterMonth,
   loginMarker,
   monthRange,
@@ -367,6 +375,45 @@ describe("the month grid: three chips and '+N more'", () => {
     expect(selectedDayOf("2026-12-18", range)).toBe("2026-12-18");
     expect(selectedDayOf("2026-11-30", range)).toBe("2026-11-30"); // a leading day of the grid
     for (const bad of ["2026-12-32", "2026-10-01", "abc", undefined, ["2026-12-18"]]) expect(selectedDayOf(bad, range)).toBeNull();
+  });
+  it("S-197: with the database's counts, a day's number and its '+N more' are the true ones even when only a few chips were read", () => {
+    const rows = Array.from({ length: 4 }, () => day(18)); // the loader reads four per day
+    const g = buildMonthGrid({ rows, range, opts: optsUtc, counts: { "2026-12-18": 330, "2026-12-19": 2 }, outsideCount: 57 });
+    const c = g.weeks.flat().find((x) => x.ymd === "2026-12-18")!;
+    expect([c.count, c.shown.length, c.more, c.chips.length]).toEqual([330, 3, 327, 4]);
+    const sat = g.weeks.flat().find((x) => x.ymd === "2026-12-19")!; // a day whose lines were not read at all (counted only)
+    expect([sat.count, sat.shown.length, sat.more]).toEqual([2, 0, 2]);
+    expect(g.weeks.flat().find((x) => x.ymd === "2026-12-20")!.count).toBe(0);
+    expect(g.outsideCount).toBe(57);
+    expect(g.total).toBe(330 + 2 + 57);
+    // without counts the rows are all there is (the old behaviour)
+    const old = buildMonthGrid({ rows, range, opts: optsUtc });
+    expect([old.total, old.outsideCount]).toEqual([4, 0]);
+  });
+  it("S-197: what the loader reads per day is enough for the three chips and the four phone dots", () => {
+    expect(MONTH_CHIPS_PER_DAY).toBeGreaterThanOrEqual(MONTH_DOT_LIMIT);
+    expect(MONTH_DOT_LIMIT).toBeGreaterThan(MONTH_CHIP_LIMIT);
+  });
+});
+
+describe("S-197: the words when something was not read", () => {
+  it("cutLine says how many were read of how many there are (with thousands grouped), and which ones come first", () => {
+    expect(cutLine(300, 412)).toBe("Showing the first 300 of 412 lines. The ones that need you come first, then the newest; the rest are left out here.");
+    expect(cutLine(300, 12345)).toContain("of 12,345 lines");
+  });
+  it("attentionCutLine, dayCountWords and laneCountWords say 'first N' only when something is left out", () => {
+    expect(attentionCutLine(1000, 1010)).toBe("Showing the first 1,000 of 1,010 lines that need you. The lines above count only those.");
+    expect([dayCountWords(0, 0), dayCountWords(1, 1), dayCountWords(5, 5)]).toEqual(["No posts", "1 post", "5 posts"]);
+    expect(dayCountWords(310, 300)).toBe("310 posts. Showing the first 300.");
+    expect(laneCountWords(3, 3)).toBe("3");
+    expect(laneCountWords(10, 57)).toBe("showing the newest 10 of 57");
+  });
+  it("a cut week's empty day does not say 'Nothing on this day'; the sentence for the cut never claims emptiness", () => {
+    expect(DAY_CUT_WORDS).not.toMatch(/nothing/i);
+    expect(SECTION_CUT_WORDS).not.toMatch(/nothing/i);
+    const range = weekRange({ now: NOW, timeZone: "UTC" });
+    expect(buildWeekGrid({ rows: [], range, now: NOW, opts: { ...KOLKATA, timeZone: "UTC" }, cut: true }).cut).toBe(true);
+    expect(buildWeekGrid({ rows: [], range, now: NOW, opts: { ...KOLKATA, timeZone: "UTC" } }).cut).toBe(false);
   });
 });
 

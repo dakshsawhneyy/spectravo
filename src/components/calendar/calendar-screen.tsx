@@ -58,7 +58,12 @@ function FirstSteps() {
   );
 }
 
-function Footnotes({ later, laterHref, laterText, truncatedLine, moving }: { later: string | null; laterHref: string; laterText: string; truncatedLine: React.ReactNode; moving: boolean }) {
+/** "Showing the first 300 of 412 lines ..." at the TOP of a screen that did not read everything, so nobody reads the empty places below it as "nothing". */
+function CutNote({ children }: { children: React.ReactNode }) {
+  return children ? <p className="note-line cal-cut" role="status" data-testid="week-truncated">{children}</p> : null;
+}
+
+function Footnotes({ later, laterHref, laterText, moving }: { later: string | null; laterHref: string; laterText: string; moving: boolean }) {
   return (
     <>
       {later ? (
@@ -66,7 +71,6 @@ function Footnotes({ later, laterHref, laterText, truncatedLine, moving }: { lat
           {later} <Link className="link-btn" href={laterHref}>{laterText}</Link>
         </p>
       ) : null}
-      {truncatedLine ? <p className="note-line" role="status" data-testid="week-truncated">{truncatedLine}</p> : null}
       {moving ? <p className="note-line" data-testid="cal-refresh-note">A post is being sent or is being checked. This screen does not refresh by itself: reload it to see the latest.</p> : null}
       <p className="note-line cal-keys-tip">With the keyboard: Tab goes through everything. On a post, the arrow keys move to the next one and Enter opens it.</p>
       <p className="note-line wk-later">Drafts and cancelled posts are not on this screen: they are on <Link className="link-btn" href="/">Posts</Link>.</p>
@@ -98,12 +102,13 @@ export function WeekCalendar(props: {
         <CalSwitch view="week" targets={targets} now={nowKey} />
       </CalToolbar>
       {grid.now ? <p className="cal-jump"><a className="link-btn" href={`#day-${grid.now.day}`} data-testid="cal-jump">Go to today</a></p> : null}
+      <CutNote>{props.truncatedLine}</CutNote>
       <Attention lines={props.lines} listHref={props.listHref} />
       {empty && !props.hasAnyPost ? <FirstSteps /> : null}
       {empty && props.hasAnyPost ? <p className="empty cal-empty" data-testid="cal-empty">{emptyWords("week", range.tense)}</p> : null}
       <OutsideLane chips={grid.outside} unit="week" />
       {showGrid(grid.total, props.hasAnyPost, props.marker) ? <WeekGridView grid={grid} label={range.label} /> : null}
-      <Footnotes later={props.later} laterHref={hrefOf(range.next)} laterText="See next week" truncatedLine={props.truncatedLine} moving={props.moving} />
+      <Footnotes later={props.later} laterHref={hrefOf(range.next)} laterText="See next week" moving={props.moving} />
     </>
   );
 }
@@ -121,6 +126,8 @@ export function MonthCalendar(props: {
   moving: boolean;
   selected: string | null;
   selectedChips: readonly CalChip[];
+  /** How many lines the opened day really has (the panel lists up to a cap). */
+  selectedMatched: number;
   selectedMarker: LoginMarker | null;
   /** The address of the week that holds a day (for "See this week"). */
   weekOf: (ymd: string) => string;
@@ -135,16 +142,17 @@ export function MonthCalendar(props: {
         <CalSwitch view="month" targets={props.targets} now={nowKey} />
       </CalToolbar>
       <Attention lines={props.lines} listHref={props.listHref} />
+      <CutNote>{props.truncatedLine}</CutNote>
       {empty && !props.hasAnyPost ? <FirstSteps /> : null}
       {empty && props.hasAnyPost ? <p className="empty cal-empty" data-testid="cal-empty">{emptyWords("month", range.tense)}</p> : null}
-      <OutsideLane chips={grid.outside} unit="month" />
+      <OutsideLane chips={grid.outside} count={grid.outsideCount} unit="month" />
       <MonthGridView grid={grid} range={range} dayHrefs={dayHrefs} selected={props.selected} />
       {props.selected ? (
-        <DayPanel ymd={props.selected} chips={props.selectedChips} marker={props.selectedMarker} weekHref={props.weekOf(props.selected)} closeHref={monthHref(range.month)} emptyWords={DAY_EMPTY_WORDS} />
+        <DayPanel ymd={props.selected} chips={props.selectedChips} matched={props.selectedMatched} marker={props.selectedMarker} weekHref={props.weekOf(props.selected)} closeHref={monthHref(range.month)} emptyWords={DAY_EMPTY_WORDS} />
       ) : (
         <p className="note-line cal-tap-tip" data-testid="cal-tap-tip">Tap a day to see its posts.</p>
       )}
-      <Footnotes later={props.later} laterHref={monthHref(range.next)} laterText="See next month" truncatedLine={props.truncatedLine} moving={props.moving} />
+      <Footnotes later={props.later} laterHref={monthHref(range.next)} laterText="See next month" moving={props.moving} />
     </>
   );
 }

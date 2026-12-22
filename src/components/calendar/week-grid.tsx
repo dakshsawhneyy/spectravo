@@ -1,7 +1,7 @@
 import { CalKeys } from "@/components/calendar/cal-keys";
 import { CalChipView } from "@/components/calendar/chip";
 import { PIcon } from "@/components/sv/icons";
-import { DAY_EMPTY_WORDS, dayLong, type LoginMarker, type WeekColumn, type WeekGrid } from "@/lib/week-view-calendar";
+import { DAY_CUT_WORDS, DAY_EMPTY_WORDS, dayLong, type LoginMarker, type WeekColumn, type WeekGrid } from "@/lib/week-view-calendar";
 
 const hourWord = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
@@ -28,14 +28,14 @@ export function WeekGridView({ grid, label }: { grid: WeekGrid; label: string })
           ))}
         </div>
         {grid.columns.map((col, i) => (
-          <DayColumn key={col.ymd} col={col} index={i} hours={grid.hours} now={grid.now} />
+          <DayColumn key={col.ymd} col={col} index={i} hours={grid.hours} now={grid.now} cut={grid.cut} />
         ))}
       </div>
     </CalKeys>
   );
 }
 
-function DayColumn({ col, index, hours, now }: { col: WeekColumn; index: number; hours: number[]; now: WeekGrid["now"] }) {
+function DayColumn({ col, index, hours, now, cut }: { col: WeekColumn; index: number; hours: number[]; now: WeekGrid["now"]; cut: boolean }) {
   const empty = col.chips.length === 0 && !col.marker;
   return (
     <section className="cal-day" id={`day-${col.ymd}`} aria-labelledby={`day-${col.ymd}-h`} data-today={col.isToday ? "true" : undefined} data-weekend={index >= 5 ? "true" : undefined} data-empty={empty ? "true" : undefined} data-testid="cal-day" data-ymd={col.ymd}>
@@ -66,7 +66,7 @@ function DayColumn({ col, index, hours, now }: { col: WeekColumn; index: number;
           </div>
         );
       })}
-      <p className="cal-none">{DAY_EMPTY_WORDS}</p>
+      <p className="cal-none" data-testid={cut ? "cal-none-cut" : undefined}>{cut ? DAY_CUT_WORDS : DAY_EMPTY_WORDS}</p>
     </section>
   );
 }

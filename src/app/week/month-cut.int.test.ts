@@ -1,0 +1,265 @@
+// S-197 (Skeptic S-192 F1): the month must never say something false when it holds more lines than it can draw.
+// The Skeptic's probes H and H2 are pinned here, with the real page function, real loaders and Postgres. What they prove:
+//   * every day cell's number is the database's number, whatever the size of the month (no cap on the counts);
+//   * opening a day gives the same number the cell had, for EVERY day;
+//   * "+N more" is true above any cap, and a day that has posts never says "Nothing on this day" (cell, screen-reader label, opened day);
+//   * the "needs you" lines of the month count the whole window (old failures are never the rows that get cut);
+//   * where something is still cut (a week of more than 300 lines, a day of more than 300, a lane, more than 1,000 rows that need you) the screen says
+//     "showing the first N of M" in plain words, and the empty-state sentences ("Nothing failed", "Nothing on this day") are not used for what was not read.
+// Skipped when TEST_DATABASE_URL is not set (CI sets it).
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { randomUUID } from "node:crypto";
+
+let signedIn: { userId: string; workspaceId: string; email: string } | null = null;
+vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => signedIn }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+  notFound: () => {
+    throw new Error("notFound");
+  },
+  useRouter: () => ({ refresh: () => {} }),
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/components/sv/sv-shell", () => ({
+  SvShell: ({ children }: { children: ReactNode }) => createElement("div", { "data-testid": "shell" }, children),
+  whoIs: (email: string) => ({ name: email, initials: "T" }),
+}));
+
+import { setupPipeline, type Pipeline } from "@/test-support/pipeline";
+import WeekPage from "@/app/week/page";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-17T08:00:00Z"); // Thursday 13:30 in Kolkata; December's grid is Mon 30 Nov - Sun 3 Jan
+
+describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the Skeptic's probes H and H2)", () => {
+  let p: Pipeline;
+  const wss: string[] = [];
+  const conns: Record<string, { user: string; bluesky: string; x: string }> = {};
+
+  beforeAll(async () => {
+    for (const m of ["log", "warn", "info", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
+    p = await setupPipeline();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  }, 90_000);
+
+  afterAll(async () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    for (const ws of wss) await p.pool.query("delete from workspaces where id = $1", [ws]);
+    await p?.cleanup();
+  }, 90_000);
+
+  /** A throwaway workspace (user in Kolkata, a Bluesky and an X login) that the page is signed in as. */
+  async function newWs(name: string, tz = "Asia/Kolkata") {
+    const w = await p.pool.query("insert into workspaces (name) values ($1) returning id", [`s197 ${name}`]);
+    const ws = w.rows[0].id as string;
+    wss.push(ws);
+    const u = await p.pool.query("insert into users (workspace_id, email, timezone) values ($1, $2, $3) returning id", [ws, `s197-${randomUUID()}@example.test`, tz]);
+    const user = u.rows[0].id as string;
+    const mk = async (platform: string) =>
+      (await p.pool.query(
+        `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version, status)
+         values ($1, $2, $3, $4, $5, 'FIXTURE-NOT-A-TOKEN', 1, 'active') returning id`,
+        [ws, user, platform, `s197-${platform}`, `s197 ${platform}`],
+      )).rows[0].id as string;
+    conns[ws] = { user, bluesky: await mk("bluesky"), x: await mk("x") };
+    signedIn = { userId: user, workspaceId: ws, email: "s197@example.test" };
+    return { ws, ...conns[ws] };
+  }
+  /** `n` posts with a variant on each given platform, `step` minutes apart from `from` (UTC). One SQL statement. */
+  async function bulk(ws: string, o: { n: number; from: string; stepMinutes: number; status?: string; platforms?: Array<"bluesky" | "x">; label: string; attempt?: boolean }) {
+    const c = conns[ws];
+    const platforms = o.platforms ?? ["bluesky", "x"];
+    const r = await p.pool.query(
+      `with np as (insert into posts (workspace_id, user_id, client_request_id, body) select $1, $2, gen_random_uuid(), $6 || ' ' || g from generate_series(1, $3::int) g returning id, body),
+            n as (select id, body, row_number() over (order by body) as k from np),
+            ins as (
+              insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, scheduled_timezone, published_at)
+              select $1, n.id, c.id, n.body, $7, timestamptz '${o.from}+00' + ((n.k * $5::int) || ' minutes')::interval, 'Asia/Kolkata',
+                     case when $7 = 'published' then timestamptz '${o.from}+00' + ((n.k * $5::int) || ' minutes')::interval end
+                from n cross join (select unnest($4::uuid[]) as id) c
+              returning id)
+       select count(*)::int as n from ins`,
+      [ws, c.user, o.n, platforms.map((x) => c[x]), o.stepMinutes, o.label, o.status ?? "scheduled"],
+    );
+    if (o.attempt) {
+      await p.pool.query(
+        `insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_message)
+         select workspace_id, id, 1, id::text || ':1', 'failed', 'Bluesky is not answering. Nothing was posted.' from post_variants where workspace_id = $1 and body like $2 || '%'`,
+        [ws, o.label],
+      );
+    }
+    return r.rows[0].n as number;
+  }
+
+  const render = async (q: { view?: string; week?: string; month?: string; day?: string } = {}) => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve(q) }));
+  const strip = (html: string) => html.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const cellOf = (html: string, ymd: string) => new RegExp(`<div class="cal-mcell" id="day-${ymd}"[\\s\\S]*?<div class="cal-mchips">[\\s\\S]*?</div></div>`).exec(html)?.[0] ?? "";
+  const countOf = (html: string, ymd: string) => Number(new RegExp(`<div class="cal-mcell" id="day-${ymd}"[^>]*data-count="(\\d+)"`).exec(html)?.[1] ?? NaN);
+  const dayAria = (html: string, ymd: string) => new RegExp(`id="day-${ymd}"[\\s\\S]*?aria-label="([^"]*)"`).exec(html)?.[1] ?? "";
+  const panelOf = (html: string) => /data-testid="cal-day-panel"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+  const chipCount = (html: string) => (html.match(/data-testid="cal-chip"/g) ?? []).length;
+  const needsLine = (html: string) => (/data-testid="needs-you"[\s\S]*?<strong>([^<]*)<\/strong>/.exec(html)?.[1] ?? "").trim();
+  const daysOf = (html: string) => [...html.matchAll(/<div class="cal-mcell" id="day-([\d-]+)"/g)].map((m) => m[1]);
+
+  it("PROBE H: a FUTURE month with 330 lines (165 posts on 2 platforms): every day's number is the database's number, a day with posts never says 'nothing', and opening a day gives the same number", async () => {
+    const { ws } = await newWs("h");
+    await bulk(ws, { n: 165, from: "2027-01-01 03:00", stepMinutes: 270, label: "jan post" });
+    const db = (await p.pool.query(`select to_char(scheduled_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as d, count(*)::int as n from post_variants where workspace_id = $1 group by 1`, [ws])).rows;
+    const perDay = new Map<string, number>(db.map((r) => [r.d as string, r.n as number]));
+    const month = await render({ view: "month", month: "2027-01" });
+    const days = daysOf(month);
+    expect(days).toHaveLength(35); // 28 Dec - 31 Jan
+    let withPosts = 0;
+    for (const d of days) {
+      const truth = perDay.get(d) ?? 0;
+      expect(countOf(month, d), `cell ${d}`).toBe(truth);
+      if (truth > 0) {
+        withPosts++;
+        expect(dayAria(month, d), `label ${d}`).not.toContain("nothing planned");
+        expect(dayAria(month, d), `label ${d}`).toContain(`${truth} posts`);
+        const more = /\+(\d+) more/.exec(cellOf(month, d))?.[1];
+        expect(Number(more ?? 0), `+N more ${d}`).toBe(Math.max(0, truth - 3)); // true above any cap
+      }
+    }
+    expect(withPosts).toBeGreaterThanOrEqual(30);
+    // the Skeptic's days: 1, 2 and 3 Jan
+    expect([1, 2, 3].map((n) => countOf(month, `2027-01-0${n}`))).toEqual([1, 2, 3].map((n) => perDay.get(`2027-01-0${n}`)));
+    expect(month).not.toContain("left out"); // nothing is cut in the month: nothing to apologise for
+    // opening ANY day gives the number the cell had (every day of the grid)
+    for (const d of days) {
+      const panel = panelOf(await render({ view: "month", month: "2027-01", day: d }));
+      const truth = perDay.get(d) ?? 0;
+      expect(chipCount(panel), `opened ${d}`).toBe(truth);
+      expect(panel).toContain(truth === 0 ? "No posts" : `>${truth} posts<`);
+      if (truth > 0) expect(panel, d).not.toContain("Nothing on this day.");
+    }
+  }, 120_000);
+
+  it("PROBE H2: the CURRENT month with 3 old failures and 320 lines coming up: the 'needs you' line is there, with the list's own sentence; 1 and 2 Dec are not empty", async () => {
+    const { ws } = await newWs("h2");
+    expect(await bulk(ws, { n: 3, from: "2026-12-01 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "FAILED EARLY", attempt: true })).toBe(3);
+    await bulk(ws, { n: 160, from: "2026-12-17 09:00", stepMinutes: 120, label: "dec post" });
+    const month = await render({ view: "month" });
+    const list = await render({ view: "list" });
+    const week = await render();
+    expect(needsLine(list)).toBe("3 posts failed. Nothing was posted for them.");
+    expect(needsLine(week)).toBe("3 posts failed. Nothing was posted for them.");
+    expect(needsLine(month)).toBe("3 posts failed. Nothing was posted for them.");
+    expect(countOf(month, "2026-12-01")).toBe(3);
+    expect(dayAria(month, "2026-12-01")).toContain("3 posts");
+    const panel = panelOf(await render({ view: "month", day: "2026-12-01" }));
+    expect(panel).toContain(">3 posts<");
+    expect(panel).not.toContain("Nothing on this day.");
+    expect(strip(panel)).toContain("FAILED EARLY 1");
+    expect(month).not.toContain("left out");
+  }, 120_000);
+
+  it("the number on a day cell, the screen-reader label and the opened day agree for every day of a current month in another zone (Los Angeles, with a clock change in the grid)", async () => {
+    const { ws } = await newWs("la", "America/Los_Angeles");
+    // 900 lines over 1 Nov 2026 - 5 Dec 2026 (the clocks go back on Sunday 1 Nov): a different number on almost every day
+    await bulk(ws, { n: 450, from: "2026-10-31 20:00", stepMinutes: 105, label: "la post" });
+    const db = (await p.pool.query(`select to_char(scheduled_at at time zone 'America/Los_Angeles', 'YYYY-MM-DD') as d, count(*)::int as n from post_variants where workspace_id = $1 group by 1`, [ws])).rows;
+    const perDay = new Map<string, number>(db.map((r) => [r.d as string, r.n as number]));
+    for (const month of ["2026-11", "2026-12"]) {
+      const html = await render({ view: "month", month });
+      for (const d of daysOf(html)) {
+        const truth = perDay.get(d) ?? 0;
+        expect(countOf(html, d), `${month} cell ${d}`).toBe(truth);
+        const opened = panelOf(await render({ view: "month", month, day: d }));
+        expect(chipCount(opened), `${month} opened ${d}`).toBe(Math.min(truth, 300));
+      }
+    }
+  }, 240_000);
+
+  it("a day with more than 300 lines says so: 'showing the first 300' of the true number; the cell's number is still the true one", async () => {
+    const { ws } = await newWs("day310");
+    await bulk(ws, { n: 155, from: "2027-03-10 00:30", stepMinutes: 1, label: "busy" }); // 310 lines in 155 minutes: all on 10 Mar in Kolkata
+    const month = await render({ view: "month", month: "2027-03" });
+    expect(countOf(month, "2027-03-10")).toBe(310);
+    expect(/\+(\d+) more/.exec(cellOf(month, "2027-03-10"))?.[1]).toBe("307");
+    const opened = await render({ view: "month", month: "2027-03", day: "2027-03-10" });
+    const panel = panelOf(opened);
+    expect(chipCount(panel)).toBe(300);
+    expect(strip(panel)).toContain("310 posts");
+    expect(strip(panel)).toContain("Showing the first 300");
+    expect(panel).not.toContain("Nothing on this day.");
+  }, 120_000);
+
+  it("more than 1,000 lines that need you in one month: the top lines count the rows that were read and SAY so ('showing the first 1,000'); the cells still show every number", async () => {
+    const { ws } = await newWs("attn");
+    await bulk(ws, { n: 505, from: "2026-12-02 04:00", stepMinutes: 3, status: "failed", label: "ATTN", attempt: true }); // 1,010 failed lines, 2-3 Dec
+    const month = await render({ view: "month" });
+    expect(needsLine(month)).toMatch(/^\d+ posts failed\./);
+    expect(strip(month)).toContain("Showing the first 1,000 of 1,010 lines that need you");
+    expect(strip(month)).toContain("The lines above count only those");
+    const total = ["2026-12-02", "2026-12-03"].map((d) => countOf(month, d)).reduce((a, b) => a + b, 0);
+    expect(total).toBe(1010);
+  }, 120_000);
+
+  it("a week of more than 300 lines keeps what needs you first: the three old failures are in the week, the grid, the list and the lines at the top; and where the cut is, it is said", async () => {
+    const { ws } = await newWs("week310");
+    await bulk(ws, { n: 3, from: "2026-12-14 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "WEEK FAIL", attempt: true });
+    await bulk(ws, { n: 155, from: "2026-12-18 03:00", stepMinutes: 1, label: "wk post" }); // 310 lines on Fri 18 Dec
+    for (const q of [{}, { view: "list" }, { view: "week" }]) {
+      const html = await render(q);
+      expect(html, JSON.stringify(q)).toContain("WEEK FAIL 1");
+      expect(needsLine(html), JSON.stringify(q)).toBe("3 posts failed. Nothing was posted for them.");
+      expect(strip(html), JSON.stringify(q)).toContain("Showing the first 300 of 313 lines");
+    }
+    const list = await render({ view: "list" });
+    expect(list).toMatch(/data-testid="week-failed"[\s\S]*?WEEK FAIL 1/);
+    expect(strip(/data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0])).not.toContain("Nothing failed");
+    // every empty-looking place says "none shown", never "nothing": the grid's days and the list's sections that came up empty because of the cut
+    const grid = await render({});
+    for (const d of ["2026-12-15", "2026-12-16", "2026-12-17"]) {
+      const sec = new RegExp(`<section class="cal-day" id="day-${d}"[\\s\\S]*?</section>`).exec(grid)![0];
+      expect(strip(sec), d).not.toContain("Nothing on this day.");
+    }
+    expect(strip(/data-testid="week-live-empty"[\s\S]*?<\/p>/.exec(list)?.[0] ?? "")).not.toContain("Nothing has gone out yet");
+  }, 120_000);
+
+  it("'From other days' (carried failures) reads only the newest 10 but says how many there are; the lines at the top still count all of them", async () => {
+    const { ws } = await newWs("lane");
+    await bulk(ws, { n: 12, from: "2026-11-10 04:00", stepMinutes: 60, status: "failed", platforms: ["bluesky"], label: "CARRIED", attempt: true });
+    const month = await render({ view: "month" });
+    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(month)![0])).toContain("showing the newest 10 of 12");
+    expect(chipCount(/data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)![0])).toBe(10);
+    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)![0])).not.toContain("Nothing is hidden");
+    expect(needsLine(month)).toBe("12 posts failed. Nothing was posted for them.");
+  }, 120_000);
+
+  it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
+    const { ws, user, bluesky } = await newWs("retry");
+    await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata
+    const post = await p.pool.query("insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, $3, 'RETRYING LATE') returning id", [ws, user, randomUUID()]);
+    const v = await p.pool.query(
+      `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, scheduled_timezone, retry_at)
+       values ($1, $2, $3, 'RETRYING LATE', 'scheduled', timestamptz '2026-12-20 03:00+00', 'Asia/Kolkata', timestamptz '2026-12-20 10:00+00') returning id`,
+      [ws, post.rows[0].id, bluesky],
+    );
+    await p.pool.query("insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, error_message) values ($1, $2, 1, $3, 'failed', 'Bluesky is not answering.')", [ws, v.rows[0].id, `${v.rows[0].id}:1`]);
+    const month = await render({ view: "month" });
+    expect(countOf(month, "2026-12-20")).toBe(7);
+    expect(month).not.toContain("RETRYING LATE"); // it is the 7th of its day: not drawn
+    expect(strip(month)).toContain("This screen does not refresh by itself");
+  }, 120_000);
+
+  it("a week where the cut leaves a section empty does not claim the section is empty (310 live lines: 'Coming up' and 'Failed' were not read)", async () => {
+    const { ws } = await newWs("weekLive");
+    await bulk(ws, { n: 155, from: "2026-12-08 03:00", stepMinutes: 1, status: "published", label: "past live" }); // Tue 8 Dec: last week
+    const list = await render({ view: "list", week: "2026-12-07" });
+    expect(strip(list)).toContain("Showing the first 300 of 310 lines");
+    const coming = /data-testid="week-coming"[\s\S]*?<\/section>/.exec(list)![0];
+    expect(strip(coming)).not.toContain("Nothing was waiting to go out");
+    const failed = /data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0];
+    expect(strip(failed)).not.toContain("Nothing failed");
+    expect(strip(coming)).toContain("None shown here");
+  }, 120_000);
+});
