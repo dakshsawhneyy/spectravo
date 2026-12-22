@@ -496,9 +496,14 @@ export const SECTION_CUT_WORDS = "None shown here. This week has more lines than
 
 const grouped = (n: number) => n.toLocaleString("en-GB");
 
+/** What the week's cut says, in words: which lines are kept after the ones that need you (see CUT_ORDER_SQL in week-load.ts). */
+export function cutOrderWords(tense: "past" | "current" | "future"): string {
+  return tense === "current" ? "the ones nearest to now" : tense === "future" ? "the earliest" : "the newest";
+}
+
 /** "Showing the first 300 of 412 lines." for a week that holds more than the screen reads. The ones that need you are read first (src/lib/week-load.ts). */
-export function cutLine(shown: number, matched: number): string {
-  return `Showing the first ${grouped(shown)} of ${grouped(matched)} lines. The ones that need you come first, then the newest; the rest are left out here.`;
+export function cutLine(shown: number, matched: number, tense: "past" | "current" | "future" = "past"): string {
+  return `Showing the first ${grouped(shown)} of ${grouped(matched)} lines. The ones that need you come first, then ${cutOrderWords(tense)}; the rest are left out here.`;
 }
 
 /** The month's top lines are counted from at most this many rows that can need the person; when there are more, this says so. */

@@ -13,7 +13,7 @@ import { missedGraceSeconds } from "@/lib/schedule-policy";
 import { isValidTimeZone } from "@/lib/schedule-time";
 import { loadWeek, WEEK_ROW_LIMIT } from "@/lib/week-load";
 import { loadDay, loadMonth, monthWindow } from "@/lib/month-load";
-import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, mondayOf, visibleSections, weekRange, weekTopLines } from "@/lib/week-view";
+import { FIRST_STEPS, WEEK_SECTIONS, buildWeek, laterLine, mondayOf, visibleSections, weekRange, weekTopLines, type WeekRange } from "@/lib/week-view";
 import {
   attentionCutLine,
   attentionWeeks,
@@ -82,7 +82,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           lines={weekTopLines(buildWeek(data.rows, opts))}
           listHref={calHref(targets.list, nowKey)}
           later={laterLine(data.later)}
-          truncatedLine={data.truncated ? <CutWords data={data} /> : null}
+          truncatedLine={data.truncated ? <CutWords data={data} tense={range.tense} /> : null}
           attentionCut={data.attentionCut}
           hasAnyPost={data.hasAnyPost}
           moving={hasMovingChip(chips)}
@@ -169,7 +169,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
 
       {data.truncated ? (
         <p className="note-line cal-cut" role="status" data-testid="week-truncated" style={{ marginTop: 18 }}>
-          <CutWords data={data} />
+          <CutWords data={data} tense={range.tense} />
         </p>
       ) : null}
 
@@ -236,10 +236,10 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
 }
 
 /** What the week's cut says (the grid and the list share it): how many were read of how many there are, which ones come first, and where to get everything. */
-function CutWords({ data }: { data: { rows: unknown[]; matched: number; attentionCut: boolean } }) {
+function CutWords({ data, tense }: { data: { rows: unknown[]; matched: number; attentionCut: boolean }; tense: WeekRange["tense"] }) {
   return (
     <>
-      {cutLine(data.rows.length, data.matched)}
+      {cutLine(data.rows.length, data.matched, tense)}
       {data.attentionCut ? ` More than ${WEEK_ROW_LIMIT} lines need you, so the lines at the top count only the ones that were read.` : ""}{" "}
       <a className="link-btn" href={`#${EXPORT_CARD_ID}`}>Download everything</a> to see all of them.
     </>

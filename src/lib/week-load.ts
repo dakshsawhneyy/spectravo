@@ -13,6 +13,7 @@
 // S-197: the SQL below is shared with the month (src/lib/month-load.ts), so a week and a month use ONE definition of "which rows belong". The week is cut at
 // WEEK_ROW_LIMIT lines, and the cut keeps the rows that need the person first (failed, missed, paused, being sent, already due), then the newest: what is
 // left out is never the thing the top lines count. `matched` is the true number of lines, so the screen can say "showing the first 300 of 412".
+// After the rows that need you, the current week keeps the lines nearest to now, a future week the earliest, a past week the newest (CUT_ORDER_SQL, S-214 N3).
 import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
 import { getPool } from "@/lib/db";
 import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
@@ -57,6 +58,19 @@ export const attentionSql = (nowParam: string) =>
   `(status in ('failed', 'missed', 'paused', 'publishing') or (status = 'scheduled' and (at < ${nowParam}::timestamptz or retry_at is not null)))`;
 
 export type WeekRange = { start: Date; end: Date; isCurrent: boolean };
+
+/**
+ * Which lines are kept when a week has more than WEEK_ROW_LIMIT (S-214 N3, Skeptic S-200). The lines that need the person always come first, the newest of
+ * them first. After those:
+ *   * the CURRENT week keeps the lines nearest to now (today's), on either side of now;
+ *   * a FUTURE week keeps the earliest;
+ *   * a PAST week keeps the newest.
+ * $2 = first instant of the week, $4 = the current week, $7 = now. (`cutOrderWords` in week-view-calendar.ts says this in plain words; keep them together.)
+ */
+export const CUT_ORDER_SQL = `(case when needs_person then -extract(epoch from at)
+                                   when $4::boolean then abs(extract(epoch from at - $7::timestamptz))
+                                   when $2::timestamptz > $7::timestamptz then extract(epoch from at)
+                                   else -extract(epoch from at) end)`;
 
 /** The query parameters $1-$5 of the two SQL pieces above. */
 export const windowParams = (workspaceId: string, range: WeekRange): [string, Date, Date, boolean, Date] => [
@@ -127,7 +141,7 @@ export async function loadWeek(workspaceId: string, range: WeekRange, now: Date 
     `${VARIANT_ROWS_SQL}, w as (select v.*, ${attentionSql("$7")} as needs_person from v where ${IN_WINDOW_SQL})
      select w.*, count(*) over ()::int as matched, (count(*) filter (where needs_person) over ())::int as attention_matched
        from w
-      order by needs_person desc, at desc, variant_id
+      order by needs_person desc, ${CUT_ORDER_SQL}, variant_id
       limit $6`,
     [...windowParams(workspaceId, range), WEEK_ROW_LIMIT, now],
   );

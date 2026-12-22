@@ -363,6 +363,45 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(daysOf(month).reduce((n, d) => n + countOf(month, d), 0), "they belong to no day of the grid").toBe(0);
   }, 120_000);
 
+  it("N3 (S-200): a week with more than 300 lines keeps, after the ones that need you, the lines NEAREST to now on the current week, the EARLIEST on a future week and the NEWEST on a past week; each says so in its top line", async () => {
+    const has = (text: string, body: string) => new RegExp(`\\b${body}\\b`).test(text); // "FAR 1" is not "FAR 10"
+    const edge = async (ws: string, label: string, dir: "asc" | "desc") =>
+      (await p.pool.query(`select body from post_variants where workspace_id = $1 and body like $2 || '%' order by scheduled_at ${dir} limit 1`, [ws, label])).rows[0].body as string;
+    // CURRENT week (today Thu 17 Dec): 3 posts (6 lines) this afternoon, 310 lines far on Sat 19 Dec
+    const cur = await newWs("nearest");
+    await bulk(cur.ws, { n: 3, from: "2026-12-17 10:00", stepMinutes: 10, label: "TODAY" });
+    await bulk(cur.ws, { n: 155, from: "2026-12-19 03:00", stepMinutes: 1, label: "FAR" });
+    const week = strip(await render({}));
+    expect(week).toContain("Showing the first 300 of 316 lines. The ones that need you come first, then the ones nearest to now; the rest are left out here.");
+    for (const i of [1, 2, 3]) expect(week, `today's post ${i} is kept`).toContain(`TODAY ${i}`);
+    expect(has(week, await edge(cur.ws, "FAR", "asc")), "the nearest of the far ones is kept").toBe(true);
+    expect(has(week, await edge(cur.ws, "FAR", "desc")), "the furthest is the one left out").toBe(false);
+    const list = strip(await render({ view: "list" }));
+    expect(list).toContain("then the ones nearest to now");
+    expect(list).toContain("TODAY 1");
+    // FUTURE week (Mon 21 - Sun 27 Dec): 6 lines early on Monday, 310 lines on Sat 26 Dec
+    const fut = await newWs("earliest");
+    await bulk(fut.ws, { n: 3, from: "2026-12-21 04:00", stepMinutes: 10, label: "EARLY" });
+    await bulk(fut.ws, { n: 155, from: "2026-12-26 03:00", stepMinutes: 1, label: "LATE" });
+    const next = strip(await render({ week: "2026-12-21" }));
+    expect(next).toContain("Showing the first 300 of 316 lines. The ones that need you come first, then the earliest; the rest are left out here.");
+    for (const i of [1, 2, 3]) expect(next, `Monday's post ${i} is kept`).toContain(`EARLY ${i}`);
+    expect(has(next, await edge(fut.ws, "LATE", "asc"))).toBe(true);
+    expect(has(next, await edge(fut.ws, "LATE", "desc")), "the last of the week is the one left out").toBe(false);
+    // PAST week (Mon 7 Dec): the newest are kept
+    const past = await newWs("newest");
+    await bulk(past.ws, { n: 155, from: "2026-12-08 03:00", stepMinutes: 1, status: "published", label: "PASTLIVE" });
+    const old = strip(await render({ week: "2026-12-07" }));
+    expect(old).toContain("then the newest; the rest are left out here.");
+    expect(has(old, await edge(past.ws, "PASTLIVE", "desc"))).toBe(true);
+    expect(has(old, await edge(past.ws, "PASTLIVE", "asc")), "the first of the week is the one left out").toBe(false);
+    // the lines that need you still come before all of it, on every kind of week
+    const need = await newWs("needFirst");
+    await bulk(need.ws, { n: 3, from: "2026-12-14 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "NEEDFIRST", attempt: true });
+    await bulk(need.ws, { n: 155, from: "2026-12-17 10:00", stepMinutes: 1, label: "NEAR" });
+    expect(strip(await render({}))).toContain("NEEDFIRST 1");
+  }, 180_000);
+
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");
     await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata

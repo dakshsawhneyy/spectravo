@@ -469,6 +469,10 @@ describe("S-197 L2: the first steps on the grids", () => {
 describe("S-197: the words when something was not read", () => {
   it("cutLine says how many were read of how many there are (with thousands grouped), and which ones come first", () => {
     expect(cutLine(300, 412)).toBe("Showing the first 300 of 412 lines. The ones that need you come first, then the newest; the rest are left out here.");
+    // S-214 N3: the words follow what is kept (CUT_ORDER_SQL): nearest to now on the current week, the earliest on a future week
+    expect(cutLine(300, 412, "past")).toBe(cutLine(300, 412));
+    expect(cutLine(300, 412, "current")).toContain("then the ones nearest to now;");
+    expect(cutLine(300, 412, "future")).toContain("then the earliest;");
     expect(cutLine(300, 12345)).toContain("of 12,345 lines");
   });
   it("attentionCutLine, dayCountWords and laneCountWords say 'first N' only when something is left out", () => {
