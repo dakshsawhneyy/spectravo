@@ -49,6 +49,24 @@ export function expectedScheme(headers: HeaderBag, appBaseUrl: string | undefine
   return isHttpsRequest(headers, appBaseUrl) || requestProtocol?.toLowerCase() === "https:" ? "https:" : "http:";
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * S-185 F4: the owner who typed a wrong https APP_BASE_URL (a domain not set up yet) and opens the app on this machine, http://localhost:3000, must
+ * still be able to sign in: the host rule lets that page load, so its form must not then fail on the scheme. The scheme rule exists for a man in
+ * the middle on plain http in front of a public https address; nobody sits between a browser and its own loopback. So an `http:` Origin is accepted
+ * on an https-configured app ONLY when ALL of these hold: its host is localhost / 127.0.0.1 / [::1]; it is exactly the Host the request arrived with
+ * (so the request really came to that loopback address, and the Host allow-list has already accepted it); and nothing says the request is https
+ * (no X-Forwarded-Proto: https, the request itself is not https). APP_BASE_URL is deliberately NOT asked: that is the setting that may be wrong.
+ * A page on any other site cannot send such an Origin: it would have to BE this app, on this port.
+ */
+function isOwnPlainLoopbackOrigin(url: URL, headers: HeaderBag, requestProtocol?: string): boolean {
+  if (url.protocol !== "http:" || !LOOPBACK_HOSTNAMES.has(url.hostname.toLowerCase())) return false;
+  const host = headers.get("host")?.trim().toLowerCase();
+  if (!host || url.host.toLowerCase() !== host) return false;
+  return expectedScheme(headers, undefined, requestProtocol) === "http:";
+}
+
 export function checkRequestOrigin(input: { method: string; headers: HeaderBag; appBaseUrl?: string; requestProtocol?: string }): CsrfVerdict {
   if (READ_ONLY.has(input.method.toUpperCase())) return { ok: true };
   const h = input.headers;
@@ -70,7 +88,7 @@ export function checkRequestOrigin(input: { method: string; headers: HeaderBag; 
       return { ok: false, reason: "origin_mismatch" };
     }
     // Right host, but is it the right SCHEME? (Sec-Fetch-Site above already stops modern browsers; this is for the ones without it.)
-    if (url.protocol !== expectedScheme(h, input.appBaseUrl, input.requestProtocol)) return { ok: false, reason: "origin_scheme" };
+    if (url.protocol !== expectedScheme(h, input.appBaseUrl, input.requestProtocol) && !isOwnPlainLoopbackOrigin(url, h, input.requestProtocol)) return { ok: false, reason: "origin_scheme" };
     return { ok: true };
   }
 

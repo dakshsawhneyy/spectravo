@@ -120,8 +120,11 @@ The **scheme** of the `Origin` must be the app's own (S-137 F2): `https` when `A
 `X-Forwarded-Proto: https`, or the request arrived over https; otherwise `http`. So `http://app.example` is refused on an https app
 (a man in the middle on plain http), and `https://127.0.0.1:3000` on a plain-http app. **Behind an https proxy set
 `APP_BASE_URL=https://your.domain`** (nginx does not send `X-Forwarded-Proto` unless told to); without either, every form post is refused
-with the word `origin_scheme` in the `X-Spectravo-Refused` header. Opening an https-configured app through an http SSH tunnel
-(`http://localhost:3000`) is refused the same way: use the https address.
+with the word `origin_scheme` in the `X-Spectravo-Refused` header (the answer says in plain words: open the address in `APP_BASE_URL` or fix it).
+**One exception, on purpose (S-185 F4):** an `http://` `Origin` is accepted on an https-configured app when it is a loopback address (`localhost`,
+`127.0.0.1`, `[::1]`) AND exactly the `Host` the request arrived with AND the request is not https (no `X-Forwarded-Proto: https`). Nobody sits
+between a browser and its own loopback, and a page on another site cannot send such an `Origin` (it would have to be this app on this port), so
+the owner with a wrong `APP_BASE_URL`, or an SSH tunnel to `localhost:3000`, can still sign in. It does not apply to any other name.
 A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
 Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check, with ONE named exception:
 the OAuth callback (`api/oauth/[platform]/callback/route.ts#GET`) is a GET that saves a connection, because the platform redirects the
@@ -200,9 +203,14 @@ an empty port (`localhost:`) or a leading zero; a name that is not plain ASCII (
 `0.0.0.0`, `[::]`, other IP forms; bare `localhost` (port 80) unless `APP_BASE_URL` says so; and a request with no `Host` at all. Nothing from the
 request is repeated in the answer.
 
-**If you locked yourself out** (a typo in `APP_BASE_URL`, a new domain not set yet): open `http://localhost:3000` (or `127.0.0.1:3000`, on the
-machine itself or through an SSH tunnel). That form never depends on `APP_BASE_URL`, so the page that shows the 400 can always be left. Then
-fix `APP_BASE_URL` in `.env` and restart (`docker compose up -d`). The 400 page itself names the setting and the local addresses.
+**If you locked yourself out** (a typo in `APP_BASE_URL`, a new domain not set yet): open `http://localhost:3000` (or `127.0.0.1:3000`; use your
+`SPECTRAVO_PORT` if you changed it; on the machine itself or through an SSH tunnel). That form never depends on `APP_BASE_URL`, so the page that
+shows the 400 can always be left. **Signing in there works too, also when `APP_BASE_URL` starts with `https://`** (S-185 F4): the form's
+`Origin` is `http://localhost:<port>`, and the scheme rule below accepts that one case (the `Origin` is exactly the loopback `Host` the request came
+to, and nothing says the request is https). A public name over plain http stays refused. Tested with requests carrying the headers a browser sends, not in a real browser: a browser that does
+not store a `Secure` cookie on `http://localhost` (Safari is known for this; **not tested here**, UNKNOWN) would show the login page again after
+signing in: there, fix `APP_BASE_URL` first. Then fix `APP_BASE_URL` in `.env` and restart (`docker compose up -d`). The 400 page itself names the
+setting and the local address.
 `APP_BASE_URL` also decides where links in alerts and the connect pages point, so it has to be right anyway.
 
 What this does **not** do: it is not a login, it does not stop someone who can already send requests with any Host they like (that is a

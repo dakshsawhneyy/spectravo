@@ -177,6 +177,61 @@ describe("S-137 F2: the Origin's scheme must be the app's scheme", () => {
   });
 });
 
+// S-185 F4: a wrong https APP_BASE_URL must not lock the owner out. The page at http://localhost:3000 loads (Host rule), so its sign-in POST
+// (Origin http://localhost:3000) must pass the scheme rule too; the 403 that remains says what to fix.
+describe("S-185 F4: an https APP_BASE_URL and the owner at http://localhost", () => {
+  const HTTPS = "https://spectravo.example.test";
+  const v = (host: string, origin: string, extra: Record<string, string> = {}, o: { appBaseUrl?: string; requestProtocol?: string } = { appBaseUrl: HTTPS }) =>
+    checkRequestOrigin({ method: "POST", headers: h({ host, origin, cookie: "spectravo_session=x", ...extra }), ...o });
+
+  it("the owner's own loopback address (the Origin is exactly the Host the request came to) is accepted on an https-configured app", () => {
+    for (const a of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "localhost:3456"]) expect(v(a, `http://${a}`).ok, a).toBe(true);
+    expect(v("LOCALHOST:3000", "http://localhost:3000").ok).toBe(true);
+    expect(v("localhost:3000", "http://localhost:3000", { "sec-fetch-site": "same-origin" }).ok).toBe(true);
+    expect(v("localhost:3000", "http://localhost:3000", {}, { appBaseUrl: "https://" }).ok).toBe(true); // a broken value is not asked either
+    expect(v("localhost:3000", "http://localhost:3000", {}, {}).ok).toBe(true); // nothing configured: unchanged (http app)
+  });
+
+  it("everything else on the scheme rule stays refused: another name, another port, https flavours, a proxy that says https, and an Origin that is not the Host", () => {
+    const no = (r: ReturnType<typeof v>) => expect(r).toMatchObject({ ok: false });
+    no(v("spectravo.example.test", "http://spectravo.example.test")); // the public name over http: the man-in-the-middle case
+    no(v("evil.example:3000", "http://evil.example:3000"));
+    no(v("localhost.evil.example:3000", "http://localhost.evil.example:3000"));
+    no(v("localhost:3000", "http://localhost:3001")); // another port: not our Host (origin_mismatch)
+    no(v("web:3000", "http://localhost:3000", { "x-forwarded-host": "localhost:3000" })); // the Host is the proxy's upstream; the loopback name came from a header
+    no(v("localhost:3000", "http://127.0.0.1:3000")); // another loopback name than the Host: not the same origin
+    no(v("localhost:3000", "http://localhost:3000", { "x-forwarded-proto": "https" })); // a proxy says the browser used https
+    no(v("localhost:3000", "http://localhost:3000", {}, { appBaseUrl: HTTPS, requestProtocol: "https:" }));
+    no(v("localhost:3000", "https://localhost:3000", {}, { appBaseUrl: "http://localhost:3000" })); // the other way round is still refused
+    no(v("localhost:3000", "http://localhost:3000", { "sec-fetch-site": "cross-site" }));
+    expect(v("spectravo.example.test", "http://spectravo.example.test")).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v("localhost:3000", "http://localhost:3001")).toEqual({ ok: false, reason: "origin_mismatch" });
+  });
+
+  it("through the proxy: sign-in-shaped POST at http://localhost:3000 passes with an https APP_BASE_URL; the public name over http gets the 403 that says what to fix", async () => {
+    const saved = process.env.APP_BASE_URL;
+    process.env.APP_BASE_URL = HTTPS;
+    try {
+      const local = proxy(new NextRequest("http://localhost:3000/", { method: "POST", headers: { host: "localhost:3000", origin: "http://localhost:3000", cookie: "spectravo_session=x" } }));
+      expect(local.status).not.toBe(403);
+      expect(local.status).not.toBe(400);
+      expect(local.headers.get("x-middleware-next")).toBe("1");
+      const wrong = proxy(new NextRequest("http://spectravo.example.test/", { method: "POST", headers: { host: "spectravo.example.test", origin: "http://spectravo.example.test" } }));
+      expect(wrong.status).toBe(403);
+      expect(wrong.headers.get("x-spectravo-refused")).toBe("origin_scheme");
+      const body = await wrong.text();
+      expect(body).toContain("APP_BASE_URL");
+      expect(body).toContain("http and https");
+      expect(body).not.toContain("spectravo.example.test"); // nothing the request sent is echoed
+      const other = await proxy(new NextRequest("http://localhost:3000/", { method: "POST", headers: { host: "localhost:3000", origin: "https://evil.example" } })).text();
+      expect(other).toBe("Request refused: it did not come from this site."); // the other refusals keep the old fixed sentence
+    } finally {
+      if (saved === undefined) delete process.env.APP_BASE_URL;
+      else process.env.APP_BASE_URL = saved;
+    }
+  });
+});
+
 // S-137 F4 / K3: the proxy's matcher could skip /security (`(?!_next/static|_next/image|security)`) and no test failed. A Server Action can be
 // posted to ANY page path, so a page the proxy does not see loses the "cookie but no Origin" rule. The routes below are not typed in by hand:
 // they are found by scanning src/app, so a new page is covered the moment it exists.

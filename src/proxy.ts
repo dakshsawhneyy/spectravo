@@ -27,8 +27,13 @@ export function proxy(request: NextRequest) {
 
   const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL, requestProtocol: request.nextUrl.protocol });
   if (!verdict.ok) {
-    // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person.
-    return setHeaders(new NextResponse("Request refused: it did not come from this site.", { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
+    // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person...
+    // ...except the one refusal a real person can cause with a wrong setting: http/https disagreeing (S-185 F4). That one says what to fix.
+    const text =
+      verdict.reason === "origin_scheme"
+        ? "Request refused: this page and the app disagree about http and https. Open Spectravo at the address in APP_BASE_URL (in your .env file), or fix APP_BASE_URL there (https:// only when the address really is https) and restart."
+        : "Request refused: it did not come from this site.";
+    return setHeaders(new NextResponse(text, { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
   }
 
   // Next.js reads the policy from the REQUEST headers to find the nonce and stamps it on the scripts it writes.
