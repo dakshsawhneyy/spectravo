@@ -325,6 +325,29 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(panelOf(await render({ view: "month", day: "2026-12-16" }))).toContain(unsureIds[1]);
   }, 120_000);
 
+  it("T2 (S-200, kills mutant X3): a LONE failure at 00:30 on a Monday in a +05:30 zone: the month's link names THAT week (7 Dec), not the week of 30 Nov (the UTC Sunday), and that list shows the post", async () => {
+    const linksOf = (html: string) => [...(/data-testid="needs-you"[\s\S]*?<\/p>/.exec(html)?.[0] ?? "").matchAll(/<a href="([^"]+)">([^<]*)<\/a>/g)].map((m) => ({ href: m[1].replace(/&amp;/g, "&"), text: m[2] }));
+    const listFor = async (href: string) => {
+      const u = new URL(href, "http://x");
+      return render({ view: u.searchParams.get("view") ?? undefined, week: u.searchParams.get("week") ?? undefined });
+    };
+    for (const [label, from, week] of [
+      ["MONDAY LONE", "2026-12-06 18:30", "week of 7 Dec"], // 19:00 UTC Sunday = 00:30 Monday 7 Dec in Kolkata
+      ["SUNDAY LONE", "2026-12-06 17:30", "week of 30 Nov"], // 18:00 UTC Sunday = 23:30 Sunday 6 Dec in Kolkata: the week before
+    ] as const) {
+      const { ws } = await newWs(label);
+      await bulk(ws, { n: 1, from, stepMinutes: 30, status: "failed", platforms: ["bluesky"], label, attempt: true }); // the only row of this person
+      const month = await render({ view: "month" });
+      expect(needsLine(month), label).toBe("1 post failed. Nothing was posted for it.");
+      const links = linksOf(month);
+      expect(links.map((l) => l.text), label).toEqual([week]);
+      const list = await listFor(links[0].href);
+      expect(strip(list), `${label}: the linked list shows the post`).toContain(`${label} 1`);
+      expect(strip(list), label).not.toContain("Nothing failed");
+      expect(list, label).toMatch(/data-testid="week-failed-count">\(1/);
+    }
+  }, 120_000);
+
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");
     await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata
