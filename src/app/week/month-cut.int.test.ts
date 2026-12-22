@@ -290,6 +290,10 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(strip(lane)).toContain("Only the newest are listed here.");
     expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(week)![0])).toContain("showing the newest 300, there are more");
     expect(strip(week), "the top of the week already said it").toContain("More than 300 lines need you");
+    // the lane says 'the newest' and keeps them: the 2 lines of the OLDEST post (CARRIED 1, the earliest) are the ones left out (S-214 N3 mutant: oldest first survived without this)
+    const hasPost = (html: string, body: string) => new RegExp(`\\b${body}\\b`).test(html);
+    expect(hasPost(strip(lane), "CARRIED 99"), "the newest carried post is listed").toBe(true);
+    expect(hasPost(strip(lane), "CARRIED 1"), "the oldest carried post is the one left out").toBe(false);
     // exactly 300 lines in the lane is NOT a cut
     const exact = await newWs("lane300");
     await bulk(exact.ws, { n: 150, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", label: "EXACTLANE", attempt: true });
