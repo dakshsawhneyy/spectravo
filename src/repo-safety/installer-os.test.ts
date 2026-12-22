@@ -587,6 +587,16 @@ describe("S-172 G: the install docs only claim what has been run", () => {
     expect(readRepoFile("docs/security.md")).toMatch(/## Login rate limiting/); // so the pointer leads somewhere
   });
 
+  it("S-204 F9: ARM always says 64-bit (arm64): a 32-bit Pi system has no Next.js compiler in the lockfile", () => {
+    for (const [name, text] of [["README.md", readme], ["docs/install.md", doc]] as const) {
+      expect(text, name).not.toMatch(/Linux on ARM/);
+      expect(text, name).toMatch(/Linux on 64-bit ARM \(arm64/);
+    }
+    const lock = readRepoFile("package-lock.json");
+    expect(lock).toContain("@next/swc-linux-arm64-gnu");
+    expect(lock).not.toMatch(/@next\/swc-linux-arm-/); // 32-bit ARM: no such package, which is why the docs say 64-bit
+  });
+
   it("the README points to docs/install.md and says Windows means Ubuntu in WSL, not PowerShell or Git Bash", () => {
     expect(readme).toContain("docs/install.md");
     expect(readme).toMatch(/inside Ubuntu \(WSL2\)/);
@@ -602,7 +612,7 @@ describe("S-172 G: the install docs only claim what has been run", () => {
   });
 
   it("every computer that was not run says Untested or Not supported in the status table", () => {
-    const mustBeUntested = ["Docker Desktop", "Ubuntu (or another Linux)", "macOS", "Linux on ARM"];
+    const mustBeUntested = ["Docker Desktop", "Ubuntu (or another Linux)", "macOS", "64-bit ARM"];
     for (const name of mustBeUntested) {
       const row = statusRows.find(([c]) => c.includes(name));
       expect(row, `a row for ${name}`).toBeDefined();

@@ -17,7 +17,7 @@ Last run: 22 December 2026, on one PC. Windows 11 with WSL 2, Ubuntu 26.04 insid
 | Windows with Git Bash only, PowerShell or cmd | **Not supported** | There is no Docker in Git Bash on the test PC, so the installer stops at step 1 (the helper functions inside the script do run in Git Bash). If a Git Bash does have a `docker` (Docker Desktop adds one), the installer prints a NOTE ("not supported here, use Ubuntu (WSL)") and goes on; nobody has run it that way. PowerShell: not run |
 | Ubuntu (or another Linux) on a normal PC or server | **Untested** as a plain machine | Only Ubuntu inside WSL was run. Same Docker, same files, but nobody ran it on a plain Linux machine |
 | macOS (Apple Silicon or Intel), Docker Desktop | **Untested** | No Mac was available. The two base images Spectravo builds on (`node:22-alpine`, `postgres:17-alpine`) do exist for Apple's chip (checked in Docker's registry), but the build itself has not been run on a Mac |
-| Linux on ARM (Raspberry Pi, cloud ARM) | **Untested** | Same as macOS |
+| Linux on 64-bit ARM (arm64: a Raspberry Pi with a 64-bit system, cloud ARM) | **Untested** | Same as macOS. A 32-bit ARM system is not covered at all: the app's build tools have no 32-bit ARM version |
 | WSL 1, Windows containers | **Not supported / untested** | |
 
 ## Windows 11 (use WSL2)
@@ -123,12 +123,13 @@ The installer stops with a sentence that starts with `ERROR:` and one or more li
 ## Known limits (honest list)
 
 * **Windows only through WSL2.** No PowerShell or double-click installer exists today.
-* **The Docker-Desktop-with-WSL way, macOS, plain Linux, ARM and Docker Desktop in general are untested** (table above). The error messages for those computers are tested with a fake `docker`, which proves the sentences, not the installs.
+* **The Docker-Desktop-with-WSL way, macOS, plain Linux, 64-bit ARM (arm64) and Docker Desktop in general are untested** (table above). The error messages for those computers are tested with a fake `docker`, which proves the sentences, not the installs.
 * **Docker Engine inside WSL only runs while WSL runs.** WSL can stop itself when no Ubuntu window is open (it happened to our test runs here; how it behaves on your PC depends on your WSL settings). Open an Ubuntu window to start it again. The compose file asks Docker to restart Spectravo's containers by itself (`restart: unless-stopped`); that restart was not tested on its own. Docker Desktop behaves differently (untested).
 * **Slow on the Windows drive**, and `.env` is not protected there (above).
 * **Spectravo listens on `127.0.0.1` only**: you open it on the same computer. Phones or other computers cannot reach it (on purpose: the login is basic).
 * **A company or VPN proxy** is ignored for addresses on your own computer (the installer asks for `--noproxy '*'`), so it cannot make a free port look busy. Docker itself still needs to download images through your network.
 * **Times and sizes are from one fast PC.** A computer with 4 GB of memory: untested. Docker Desktop's own licence rules for companies are Docker's, not Spectravo's.
+* **For people who change the code:** `docker compose up --build` runs `next build`, and that also type-checks the test files under `src/` (the `.dockerignore` does not leave them out). A type mistake in a test file therefore breaks a fresh install, not only the tests. `npx tsc --noEmit` (CI runs it) catches it first. Leaving test files out of the image build is proposed, not done.
 * Compose versions other than 2.40.3 were not run; the installer accepts 2.24 or newer.
 
 ## Removing it
