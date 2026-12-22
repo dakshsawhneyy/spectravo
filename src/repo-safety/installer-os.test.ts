@@ -229,6 +229,18 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
     expect(r.stdout).not.toContain("Git Bash");
   });
 
+  // S-204 F5 (S-194 mutant X4 survived: dropping `MSYS*` from the Git Bash pattern broke no test). The Git Bash that ships with Git for Windows
+  // says MSYS_NT-... on current versions (executed here: MSYS_NT-10.0-26300), older ones MINGW64_NT-... / MINGW32_NT-...; Cygwin says CYGWIN_NT-....
+  it.each(["MSYS_NT-10.0-26300", "MINGW64_NT-10.0-26100", "MINGW32_NT-6.3-9600", "CYGWIN_NT-10.0-22631"])(
+    "S-204 F5: `uname -s` = %s is Git Bash / MSYS on Windows: it gets the Git Bash message, not the 'something else' one",
+    async (name) => {
+      const r = await runInstaller({ os: [name, "3.5.4.x86_64"], docker: null });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("This is Git Bash on Windows, and there is no Docker here.");
+      expect(r.stderr).not.toContain("macOS / Windows: Docker Desktop");
+    },
+  );
+
   it("S-204 F3: the Git Bash 'no Docker' message points to docs/install.md 'Windows 11 (use WSL2)' (the README has no Windows section), and that heading exists", async () => {
     const r = await runInstaller({ os: GITBASH, docker: null });
     expect(r.status).toBe(1);
@@ -377,6 +389,35 @@ describe("S-172 D: the port check sees Windows programs too, and each computer g
     expect(r.stdout).toContain(`WARNING: Spectravo runs inside WSL, but Windows did not answer at http://127.0.0.1:${port}.`);
     expect(r.stdout).toContain("another Windows program uses port");
     expect(r.stdout).toContain("localhostForwarding");
+  });
+
+  // S-204 F5 (S-194 mutant X1 survived all 106 tests: the tests only used curl exit 0 and 7). curl.exe exit codes seen with the REAL curl.exe in the
+  // S-194 review: 28 = a Windows program accepted the connection and stayed silent; 56 = it accepted and closed. Both mean "something listens".
+  it.each([
+    [28, "accepted the connection and stayed silent"],
+    [52, "answered with nothing"],
+    [56, "accepted and cut the connection"],
+  ])("S-204 F5: WSL, curl.exe exit %i (a Windows program %s) still counts as 'in use by a program on Windows'", async (rc) => {
+    const port = await freePort();
+    const r = await runInstaller({ os: WSL, docker: { up: "ok" }, curlExe: { probeRc: rc }, env: { SPECTRAVO_PORT: String(port) } });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`Port ${port} is already in use by a program on Windows.`);
+    expect(r.stdout).not.toContain("Spectravo is running");
+    expect(r.envText, "stopped before saving the port in .env").not.toContain(`SPECTRAVO_PORT=${port}`);
+  });
+
+  // The other way round: an exit code that does not say "something listens" must NOT block the install (we cannot tell, so we say nothing).
+  it.each([1, 2, 3, 6, 7, 35, 127])("S-204 F5: WSL, curl.exe exit %i is not taken as 'a Windows program holds the port'", async (rc) => {
+    const port = await freePort();
+    const r = await runInstaller({
+      os: WSL,
+      docker: { up: "app" },
+      curlExe: { probeRc: rc, healthBody: HEALTH },
+      env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Spectravo is running.");
   });
 
   it("WSL with no curl.exe at all (interop off): nothing extra is said, the run works as before", async () => {
