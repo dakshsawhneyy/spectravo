@@ -439,13 +439,35 @@ function callWithOs(osKind: string, call: string): { status: number | null; stdo
 }
 
 describe.skipIf(!shellWorks)("S-172 E: the Windows-drive note (the real note_if_windows_drive)", { timeout: 60_000 }, () => {
-  it.each(["/mnt/c/Users/me/spectravo", "/mnt/d", "/mnt/C/x"])("WSL, %s: one NOTE, 3 lines, exit 0, names the folder and the way out", (dir) => {
+  it.each(["/mnt/c/Users/me/spectravo", "/mnt/d", "/mnt/C/x"])("WSL, %s: one NOTE, names the folder and the way out", (dir) => {
     const r = callWithOs("wsl", `note_if_windows_drive '${dir}'`);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`NOTE: this folder is on the Windows drive (${dir}).`);
     expect(r.stdout).toContain("chmod 600");
     expect(r.stdout).toContain("cd ~");
-    expect(r.stdout.trim().split("\n")).toHaveLength(3);
+    expect(r.stdout.trim().split("\n")).toHaveLength(5);
+  });
+
+  // S-204 F4. The old note said "cd ~ then run it again". After the install had FINISHED on /mnt/c that ends in
+  // "ERROR: Spectravo is already installed in /mnt/c/..." (executed in S-194, a-r5-note-advice.log). The advice must be complete.
+  it("S-204 F4: the note says when to leave (before it finishes), warns that a second install in ~ stops, and points to the move steps", () => {
+    const r = callWithOs("wsl", `note_if_windows_drive '/mnt/c/Users/me/spectravo'`);
+    expect(r.stdout).toMatch(/stop now \(Ctrl-C: nothing has been started yet\), cd ~/);
+    expect(r.stdout).toMatch(/do NOT start another one in ~: it would stop, because this one is already installed here/);
+    expect(r.stdout).toContain('docs/install.md, section "Moving an install off the Windows drive"');
+    expect(r.stdout).toContain("https://github.com/dakshsawhneyy/spectravo/blob/main/docs/install.md");
+    expect(r.stdout, "the old, incomplete advice").not.toMatch(/then run it again/);
+  });
+
+  it("S-204 F4: the doc has that section, with the three steps (down without -v, same .env, install.sh from ~) and a warning against -v", () => {
+    const doc = readRepoFile("docs/install.md");
+    const sec = doc.slice(doc.indexOf("### Moving an install off the Windows drive"), doc.indexOf("## macOS"));
+    expect(sec.length).toBeGreaterThan(300);
+    expect(sec).toMatch(/docker compose down\s+#/);
+    expect(sec).not.toMatch(/docker compose down -v\s+#/); // the command lines never include -v
+    expect(sec).toMatch(/cp \/mnt\/c\/Users\/you\/spectravo\/\.env \.env && chmod 600 \.env/);
+    expect(sec).toMatch(/sh install\.sh/);
+    expect(sec).toMatch(/Never run `docker compose down -v`/);
   });
 
   it.each([

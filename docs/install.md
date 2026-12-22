@@ -36,9 +36,22 @@ Spectravo's installer is a Linux shell script and Spectravo runs in Linux contai
    ```
 4. **Open <http://127.0.0.1:3000>** in your normal Windows browser. (Windows' own `curl.exe` reached the app on the test PC; a real browser was not used.)
 
-**Keep the folder in your Linux home (`~`), not under `C:` (`/mnt/c/...`).** The installer works on the Windows drive too, but it is slower (sending the files to Docker took 2.3 seconds instead of 0.1 on the test PC) and the secret file `.env` is not protected there (it showed permissions `777` although the installer asked for `600`). The installer prints a note when it sees this. It does not stop.
+**Keep the folder in your Linux home (`~`), not under `C:` (`/mnt/c/...`).** The installer works on the Windows drive too, but it is slower (sending the files to Docker took 2.3 seconds instead of 0.1 on the test PC) and the secret file `.env` is not protected there (it showed permissions `777` although the installer asked for `600`). The installer prints a note when it sees this. It does not stop. If you read the note before the install has finished, you can press Ctrl-C and start again from `~`. **Once an install has finished on the Windows drive, do not just run the installer again from `~`:** it stops with "Spectravo is already installed in /mnt/c/...", because that install is a Docker project that remembers its folder. Move it as described in "Moving an install off the Windows drive" below.
 
 If Windows is the one holding the port (a program already listens on 3000), the installer notices: Linux cannot see Windows programs, so it asks Windows too, and stops **before starting anything** with: *"Port 3000 is already in use by a program on Windows."* Pick another port (see below).
+
+### Moving an install off the Windows drive
+
+Your data lives in a Docker volume, not in the folder, so moving is: stop it, copy the one secret file, start it from the new folder. The new folder must use the **same `.env`** (it carries the Docker project name, so the new copy finds the same database). Example for a folder `/mnt/c/Users/you/spectravo`:
+
+```bash
+cd /mnt/c/Users/you/spectravo && docker compose down        # stops it; "down" without -v keeps your data
+cd ~ && git clone https://github.com/dakshsawhneyy/spectravo.git && cd spectravo
+cp /mnt/c/Users/you/spectravo/.env .env && chmod 600 .env  # the same key, password and project name
+sh install.sh                                                # starts it from here; finds the old database
+```
+
+Afterwards you can delete the old folder on the Windows drive. **Never run `docker compose down -v`** in these steps: `-v` deletes the database. Executed on the test PC with a throw-away copy (22 December 2026): the data written before the move was still there after it.
 
 ## macOS (untested)
 

@@ -73,14 +73,17 @@ detect_os() {
 }
 
 # WSL only: a folder on the Windows drive (/mnt/c/...) works, but is slower, and Linux file permissions (chmod 600 on .env) do not
-# apply there (executed: .env showed mode 777). Say so once; never stop.
+# apply there (executed: .env showed mode 777). Say so once; never stop. The advice must not lead into a refusal (S-194 F4: "cd ~, then run
+# it again" AFTER this install had finished ends in "already installed in /mnt/c/...", because the install is a Docker project that remembers its folder).
 note_if_windows_drive() {
   [ "$os_kind" = wsl ] || return 0
   case "$1" in
     /mnt/[a-zA-Z] | /mnt/[a-zA-Z]/*)
       say "NOTE: this folder is on the Windows drive ($1)."
       say "It works, but it is slower, and file permissions such as 'chmod 600' for .env do not apply on the Windows drive."
-      say "For a faster install, run the installer from your Linux home folder instead:  cd ~   then run it again." ;;
+      say "For a faster install, stop now (Ctrl-C: nothing has been started yet), cd ~ and run the installer from your Linux home folder."
+      say "If this install finishes here, do NOT start another one in ~: it would stop, because this one is already installed here."
+      say "To move a finished install to your Linux home folder: docs/install.md, section \"Moving an install off the Windows drive\" ($DOCS_URL)." ;;
   esac
 }
 
