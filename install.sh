@@ -545,7 +545,8 @@ main() {
   fi
   if [ "$running_port" != "$port" ]; then
     rc=0
-    curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$port/" || rc=$?
+    # --noproxy '*': an address on THIS computer must never go through a company or VPN proxy (the proxy would answer for the port).
+    curl -s -o /dev/null --max-time 3 --noproxy '*' "http://127.0.0.1:$port/" || rc=$?
     if [ "$rc" -ne 7 ]; then
       next_port=$((port + 1))
       fail "Port $port is already in use by another program." \
@@ -577,7 +578,7 @@ main() {
   waited=0
   healthy=0
   while [ "$waited" -lt "$WAIT_SECONDS" ]; do
-    body=$(curl -fsS --max-time 5 "$url" 2>/dev/null || true)
+    body=$(curl -fsS --max-time 5 --noproxy '*' "$url" 2>/dev/null || true)
     case "$body" in
       *'"ok":true'*'"db":"up"'* | *'"ok": true'*'"db": "up"'*) healthy=1; break ;;
     esac

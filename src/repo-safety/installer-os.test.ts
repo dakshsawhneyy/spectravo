@@ -1,4 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import http from "node:http";
+import net from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -172,5 +174,82 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
     const r = await runInstaller({ os: LINUX, docker: { compose: "2.10.2" } });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Docker Compose 2.10.2 is too old. Spectravo needs 2.24 or newer.");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// C. A company or VPN proxy (http_proxy in the environment) must not decide whether Spectravo's own port is free or healthy.
+//    Without `curl --noproxy '*'` the installer called a FREE port "in use" and never saw its own app answer.
+
+/** A port nobody listens on right now. */
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address() as net.AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** A stand-in proxy that answers every request with a 502 and counts them. */
+async function startProxy(): Promise<{ url: string; hits: () => number; close: () => Promise<void> }> {
+  let hits = 0;
+  const srv = http.createServer((_q, r) => {
+    hits++;
+    r.statusCode = 502;
+    r.end('{"error":"this is the proxy"}');
+  });
+  await new Promise<void>((ok) => srv.listen(0, "127.0.0.1", ok));
+  const { port } = srv.address() as net.AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, hits: () => hits, close: () => new Promise((ok) => srv.close(() => ok())) };
+}
+
+describe("S-172 C: a proxy in the environment does not fool the port check or the health check", { timeout: 90_000 }, () => {
+  it("a FREE port is not called 'in use' when http_proxy answers for everything", async () => {
+    const proxy = await startProxy();
+    try {
+      const port = await freePort();
+      const r = await runInstaller({ os: LINUX, docker: { up: "ok" }, env: { http_proxy: proxy.url, SPECTRAVO_PORT: String(port) } });
+      expect(r.stderr).not.toContain("is already in use");
+      expect(r.stdout).toContain("4/5 Starting Spectravo"); // it went on to `compose up` (the fake ends by not answering: that is the next test's business)
+      expect(proxy.hits(), "the proxy must not be asked about 127.0.0.1").toBe(0);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it("the final health check also skips the proxy: the (fake) app answers on its port and the run succeeds", async () => {
+    const proxy = await startProxy();
+    try {
+      const port = await freePort();
+      const r = await runInstaller({
+        os: LINUX,
+        docker: { up: "app" },
+        env: { http_proxy: proxy.url, SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" },
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("Spectravo is running.");
+      expect(r.stdout).toContain(`Open Spectravo at http://127.0.0.1:${port}`);
+      expect(proxy.hits()).toBe(0);
+    } finally {
+      await proxy.close();
+    }
+  });
+
+  it("a port that IS taken is still caught (the guard did not get weaker)", async () => {
+    const taken = http.createServer((_q, r) => r.end("someone else"));
+    await new Promise<void>((ok) => taken.listen(0, "127.0.0.1", ok));
+    const port = (taken.address() as net.AddressInfo).port;
+    try {
+      const r = await runInstaller({ os: LINUX, docker: { up: "ok" }, env: { SPECTRAVO_PORT: String(port) } });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`Port ${port} is already in use by another program.`);
+      expect(r.stderr).toContain(`SPECTRAVO_PORT=${port + 1} sh install.sh`);
+    } finally {
+      await new Promise<void>((ok) => taken.close(() => ok()));
+    }
   });
 });
