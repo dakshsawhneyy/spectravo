@@ -244,7 +244,8 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
       { timeZone: "UTC", now: new Date(), graceMinutes: 15, maxAttempts: 4 },
     );
     expect(week).toMatchObject({ state: "unknown", label: "Not sure yet", when: "Not confirmed by LinkedIn" });
-    expect(week.detail).toBe(stored);
+    expect(week.detail).toBe(`${stored} Open the post and tell Spectravo what you found.`); // M5a A5: /week adds one line that leads to the post page (the sentence itself is the stored one, word for word)
+    expect(week.detail.startsWith(stored)).toBe(true);
     expect(week.detail).not.toMatch(FALSE_FOR_LINKEDIN);
   });
 
@@ -402,7 +403,9 @@ describe.skipIf(!url)("LinkedIn in the worker: published / failed / unknown, and
     }
 
     const liPostId = (await p.pool.query("select post_id from post_variants where id = $1", [liVariant])).rows[0].post_id;
-    const mine = messages.find((m) => m.body.includes("stuck for an hour (LinkedIn)"));
+    // M5a A5: the same post also has its own "please check" alert after five minutes (check_needed); this test is about the 1-hour one
+    const mine = messages.find((m) => m.body.includes("stuck for an hour (LinkedIn)") && m.title.startsWith("Please check LinkedIn"));
+    expect(messages.filter((m) => m.body.includes("stuck for an hour (LinkedIn)") && m.title === "LinkedIn did not confirm your post; please check")).toHaveLength(1);
     expect(mine, "the LinkedIn alert was sent").toBeDefined();
     expect(mine!.title).toBe("Please check LinkedIn: Spectravo cannot tell if a post went out");
     expect(mine!.body).toContain(`(to ${li.account.name})`);
