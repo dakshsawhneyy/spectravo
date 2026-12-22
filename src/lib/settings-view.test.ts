@@ -191,7 +191,8 @@ describe("the week page", () => {
   const list = readFileSync("src/components/sv/week-list.tsx", "utf8");
   it("checks the session, reads only this workspace's week, and shows the sections through the row component", () => {
     expect(page).toMatch(/if \(!user\) redirect\("\/"\)/);
-    expect(page).toContain("loadWeek(user.workspaceId, range)");
+    expect(page).toContain("loadWeek(user.workspaceId, range, now)");
+    expect(page).toContain("loadMonth(user.workspaceId, win, now)"); // the month reads the same workspace only, with its own loader (S-197 F1)
     expect(page).toContain("visibleSections(sections).map");
     expect(page).toContain("<WeekSectionView");
   });
