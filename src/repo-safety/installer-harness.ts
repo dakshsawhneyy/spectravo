@@ -31,8 +31,11 @@ export type Opts = {
   docker: FakeDocker | null;
   /** A separate old-style `docker-compose` command; its `--version` line. */
   oldCompose?: string;
-  /** A fake Windows `curl.exe` (what WSL sees through Windows interop): exit code, and optional body for the health URL. */
-  curlExe?: { rc: number; body?: string };
+  /**
+   * A fake Windows curl, installed as `win-curl` and selected with SPECTRAVO_WINDOWS_CURL (what curl.exe is for WSL through Windows interop). probeRc = its exit code for the "is the port taken?" request
+   * (7 = nobody listens, 0 = a Windows program answered); healthBody/healthRc = what it gets from /api/health after the start.
+   */
+  curlExe?: { probeRc: number; healthBody?: string; healthRc?: number };
   env?: Record<string, string>;
   /** Text of .env before the run (default: none, as a fresh clone). */
   envFile?: string;
@@ -102,8 +105,11 @@ export async function runInstaller(o: Opts): Promise<Result> {
   }
   if (o.oldCompose) stub("docker-compose", `#!/bin/sh\necho '${o.oldCompose}'\n`);
   if (o.curlExe) {
-    const body = (o.curlExe.body ?? "").replace(/'/g, "'\\''");
-    stub("curl.exe", `#!/bin/sh\nfor a in "$@"; do case "$a" in */api/health) printf '%s' '${body}'; break ;; esac; done\nexit ${o.curlExe.rc}\n`);
+    const body = (o.curlExe.healthBody ?? "").replace(/'/g, "'\\''");
+    stub(
+      "win-curl",
+      `#!/bin/sh\nfor a in "$@"; do case "$a" in */api/health) printf '%s' '${body}'; exit ${o.curlExe.healthRc ?? 0} ;; esac; done\nexit ${o.curlExe.probeRc}\n`,
+    );
   }
   for (const [name, text] of Object.entries(o.stubs ?? {})) stub(name, text);
 
@@ -133,6 +139,9 @@ exec "$REAL_SH" "$S172_INSTALL"
     S172_DIR: fwd(dir),
     S172_INSTALL: fwd(installPath),
     SPECTRAVO_WAIT_SECONDS: "3",
+    // A fake Windows curl called win-curl (a file called curl.exe would also answer to plain `curl` in Git Bash); with none, point at a name that does not exist
+    // so a REAL curl.exe on this machine is never asked.
+    SPECTRAVO_WINDOWS_CURL: o.curlExe ? "win-curl" : "s172-no-such-windows-curl",
     ...(o.docker ? {} : { S172_ISOLATED: "1" }),
     ...(o.env ?? {}),
   };

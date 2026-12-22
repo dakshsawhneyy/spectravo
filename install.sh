@@ -34,6 +34,8 @@ set -eu
 
 REPO_URL="${SPECTRAVO_REPO:-https://github.com/dakshsawhneyy/spectravo.git}"
 WAIT_SECONDS="${SPECTRAVO_WAIT_SECONDS:-180}"
+# WSL only: the Windows-side curl used to ask Windows about a port (see windows_side_answers). Set it if curl.exe is not on your PATH.
+WIN_CURL="${SPECTRAVO_WINDOWS_CURL:-curl.exe}"
 KEY_TMP=""
 
 # Remove the temporary .env copy if we stop half way through writing it.
@@ -64,6 +66,26 @@ detect_os() {
       esac ;;
     *) os_kind=other ;;
   esac
+}
+
+# One line telling the person how to find the program that holds a port (for the "port is already in use" message).
+port_lookup_hint() {
+  case "$os_kind" in
+    macos) printf '%s' "To see which program uses it:  lsof -nP -iTCP:$1 -sTCP:LISTEN" ;;
+    linux | wsl) printf '%s' "To see which program uses it:  ss -ltnp 'sport = :$1'   (add sudo to see other users' programs)" ;;
+    gitbash) printf '%s' "To see which program uses it:  netstat -ano | findstr :$1   (the last number is the program's id: Task Manager > Details)" ;;
+    *) printf '%s' "To see which program uses it, use netstat or lsof on your system." ;;
+  esac
+}
+
+# WSL only. True if a program on WINDOWS answers on 127.0.0.1:$1. curl.exe is the Windows curl, reached through WSL's Windows
+# interop; if it is not there (or interop is off) we cannot tell, and say nothing. curl exit 7 = nobody listens (free).
+# 0 = answered, 28 = connected but no answer in time, 52 = empty answer, 56 = connection cut: something is listening.
+windows_side_answers() {
+  command -v "$WIN_CURL" >/dev/null 2>&1 || return 1
+  wrc=0
+  "$WIN_CURL" -s --max-time 3 --noproxy '*' "http://127.0.0.1:$1/" >/dev/null 2>&1 </dev/null || wrc=$?
+  case "$wrc" in 0 | 28 | 52 | 56) return 0 ;; *) return 1 ;; esac
 }
 
 # fail "what went wrong" "how to fix it" ...   (every argument after the first is one line of advice)
@@ -550,7 +572,17 @@ main() {
     if [ "$rc" -ne 7 ]; then
       next_port=$((port + 1))
       fail "Port $port is already in use by another program." \
+        "$(port_lookup_hint "$port")" \
         "Stop whatever is using it, or pick another port and run this again:" \
+        "  cd $(quoted_dir "$dir") && SPECTRAVO_PORT=$next_port sh install.sh"
+    fi
+    # WSL: the check above only sees programs inside Linux. Your browser runs on Windows, so ask Windows too.
+    if [ "$os_kind" = wsl ] && windows_side_answers "$port"; then
+      next_port=$((port + 1))
+      fail "Port $port is already in use by a program on Windows." \
+        "Linux cannot see it, but Windows answers on 127.0.0.1:$port, so your browser would open THAT program, not Spectravo." \
+        "To see which one, in PowerShell or cmd:  netstat -ano | findstr :$port   (the last number is the program's id: Task Manager > Details)." \
+        "Close it, or pick another port and run this again:" \
         "  cd $(quoted_dir "$dir") && SPECTRAVO_PORT=$next_port sh install.sh"
     fi
   fi
@@ -603,6 +635,23 @@ main() {
   say "Back up .env (it holds your encryption key). Do not commit it or share it."
   say "Stop:               docker compose down      (your data is kept)"
   say "Stop and erase all: docker compose down -v   (deletes the database)"
+
+  # WSL: you will open this address in a Windows browser, and everything above ran inside Linux. Ask Windows (curl.exe runs on
+  # the Windows side) whether it really reaches Spectravo. A different program on that port, or WSL's localhost forwarding
+  # being off, would otherwise leave you looking at the wrong page after a message that said "running".
+  if [ "$os_kind" = wsl ] && command -v "$WIN_CURL" >/dev/null 2>&1; then
+    win_body=$("$WIN_CURL" -s --max-time 5 --noproxy '*' "$url" 2>/dev/null </dev/null | tr -d '\r' || true)
+    case "$win_body" in
+      *'"ok":true'*'"db":"up"'* | *'"ok": true'*'"db": "up"'*) ;;
+      *)
+        printf '\n'
+        say "WARNING: Spectravo runs inside WSL, but Windows did not answer at $shown."
+        say "Your Windows browser may show another program or nothing. The usual reasons:"
+        say "  - another Windows program uses port $port: close it, or run again with SPECTRAVO_PORT=<another number>"
+        say "  - WSL's localhost forwarding is off (localhostForwarding=true in .wslconfig in your Windows user folder, then: wsl --shutdown)"
+        say "Meanwhile you can open $shown in a browser inside WSL." ;;
+    esac
+  fi
 }
 
 main "$@"

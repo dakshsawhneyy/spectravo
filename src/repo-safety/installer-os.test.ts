@@ -253,3 +253,93 @@ describe("S-172 C: a proxy in the environment does not fool the port check or th
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// D. Ports. Inside WSL, a port held by a WINDOWS program looks free to Linux (executed on a real WSL 2: curl exit 7), so the
+//    installer used to start Spectravo and print "Open Spectravo at http://127.0.0.1:<port>": a Windows browser then shows the OTHER
+//    program. The installer now asks Windows too (curl.exe, reached through WSL's interop) before it starts and after it is healthy.
+
+const HEALTH = '{"ok":true,"db":"up"}';
+
+describe("S-172 D: the port check sees Windows programs too, and each computer gets its own 'who uses it' command", { timeout: 90_000 }, () => {
+  it("WSL, a Windows program answers on the port: stop BEFORE starting, say it is a Windows program, offer the next port", async () => {
+    const port = await freePort();
+    const r = await runInstaller({ os: WSL, docker: { up: "ok" }, curlExe: { probeRc: 0 }, env: { SPECTRAVO_PORT: String(port) } });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`Port ${port} is already in use by a program on Windows.`);
+    expect(r.stderr).toContain("THAT program, not Spectravo");
+    expect(r.stderr).toContain(`findstr :${port}`);
+    expect(r.stderr).toContain(`SPECTRAVO_PORT=${port + 1} sh install.sh`);
+    expect(r.stdout).not.toContain("Spectravo is running");
+  });
+
+  it("WSL, Windows says nobody listens (curl exit 7) and later reaches the app: no warning", async () => {
+    const port = await freePort();
+    const r = await runInstaller({
+      os: WSL,
+      docker: { up: "app" },
+      curlExe: { probeRc: 7, healthBody: HEALTH },
+      env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Spectravo is running.");
+    expect(r.stdout).not.toContain("WARNING");
+  });
+
+  it("WSL, Linux is healthy but Windows gets another answer: the run still ends 0, with a WARNING that names both usual reasons", async () => {
+    const port = await freePort();
+    const r = await runInstaller({
+      os: WSL,
+      docker: { up: "app" },
+      curlExe: { probeRc: 7, healthBody: "<html>another program</html>" },
+      env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" },
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Spectravo is running.");
+    expect(r.stdout).toContain(`WARNING: Spectravo runs inside WSL, but Windows did not answer at http://127.0.0.1:${port}.`);
+    expect(r.stdout).toContain("another Windows program uses port");
+    expect(r.stdout).toContain("localhostForwarding");
+  });
+
+  it("WSL with no curl.exe at all (interop off): nothing extra is said, the run works as before", async () => {
+    const port = await freePort();
+    const r = await runInstaller({ os: WSL, docker: { up: "app" }, env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" } });
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("WARNING");
+  });
+
+  it("not WSL: a curl.exe on the PATH is never asked", async () => {
+    const port = await freePort();
+    const r = await runInstaller({
+      os: LINUX,
+      docker: { up: "app" },
+      curlExe: { probeRc: 0, healthBody: "nope" },
+      env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" },
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("WARNING");
+  });
+
+  it.each([
+    ["macOS", MAC, "lsof -nP -iTCP:"],
+    ["Linux", LINUX, "ss -ltnp"],
+    ["WSL", WSL, "ss -ltnp"],
+    ["Git Bash", GITBASH, "netstat -ano | findstr :"],
+    ["something else", OTHER, "netstat or lsof"],
+  ] as const)("%s: a port held by a program inside this computer gets that computer's command", async (_n, os, expected) => {
+    const taken = http.createServer((_q, r) => r.end("someone else"));
+    await new Promise<void>((ok) => taken.listen(0, "127.0.0.1", ok));
+    const port = (taken.address() as net.AddressInfo).port;
+    try {
+      const r = await runInstaller({ os, docker: { up: "ok" }, env: { SPECTRAVO_PORT: String(port) } });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`Port ${port} is already in use by another program.`);
+      expect(r.stderr).toContain(`To see which program uses it`);
+      expect(r.stderr).toContain(expected);
+    } finally {
+      await new Promise<void>((ok) => taken.close(() => ok()));
+    }
+  });
+});
