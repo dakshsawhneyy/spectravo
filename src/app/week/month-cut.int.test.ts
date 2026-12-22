@@ -141,8 +141,10 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
       expect(panel).toContain(truth === 0 ? "No posts" : `>${truth} posts<`);
       expect(idsIn(cellOf(month, d)), `cell chips of ${d} are the first of the opened day`).toEqual(idsIn(panel).slice(0, 3));
       if (truth > 0) expect(panel, d).not.toContain("Nothing on this day.");
-      if (truth > 4) expect(new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0], `phone dots of ${d} end in a plus`).toContain("<b>+</b>");
-      if (truth > 0 && truth <= 4) expect(new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0], `phone dots of ${d}: one per post, no plus`).not.toContain("<b>+</b>");
+      const phone = new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0];
+      expect((phone.match(/<i /g) ?? []).length, `phone dots of ${d}: one per post, up to four`).toBe(Math.min(truth, 4));
+      if (truth > 4) expect(phone, `phone dots of ${d} end in a plus`).toContain("<b>+</b>");
+      if (truth <= 4) expect(phone, `phone dots of ${d}: no plus`).not.toContain("<b>+</b>");
     }
   }, 120_000);
 
@@ -219,6 +221,7 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     }
     const list = await render({ view: "list" });
     expect(list).toMatch(/data-testid="week-failed"[\s\S]*?WEEK FAIL 1/);
+    expect(strip(/data-testid="week-failed-count">([\s\S]*?)<\/span>/.exec(list)![1]).replace(/\s+/g, ""), "a count in a cut week says 'shown'").toBe("(3shown)");
     expect(strip(/data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0])).not.toContain("Nothing failed");
     // every empty-looking place says "none shown", never "nothing": the grid's days and the list's sections that came up empty because of the cut
     const grid = await render({});
@@ -341,5 +344,31 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     const failed = /data-testid="week-failed"[\s\S]*?<\/section>/.exec(list)![0];
     expect(strip(failed)).not.toContain("Nothing failed");
     expect(strip(coming)).toContain("None shown here");
+  }, 120_000);
+
+  it("exactly 1,000 lines that need you is not a cut (no note); 1,001 is, and says 'of 1,001'", async () => {
+    const { ws } = await newWs("attn1000");
+    await bulk(ws, { n: 500, from: "2026-12-02 04:00", stepMinutes: 1, status: "failed", label: "EXACT", attempt: true }); // 1,000 failed lines
+    expect(strip(await render({ view: "month" }))).not.toContain("Showing the first");
+    await bulk(ws, { n: 1, from: "2026-12-03 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "ONEMORE", attempt: true });
+    expect(strip(await render({ view: "month" }))).toContain("Showing the first 1,000 of 1,001 lines that need you");
+  }, 120_000);
+
+  it("L1: a count that spans several weeks names each week with its number of posts (and says how many more weeks there are past six); a count in one week is one plain link", async () => {
+    const { ws } = await newWs("weeks8");
+    const wednesdays = ["2026-10-07", "2026-10-14", "2026-10-21", "2026-10-28", "2026-11-04", "2026-11-11", "2026-11-18", "2026-11-25"];
+    for (const [i, d] of wednesdays.entries()) await bulk(ws, { n: 1, from: `${d} 06:00`, stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: `FAILWK ${"abcdefgh"[i]}`, attempt: true });
+    const block = strip(/data-testid="needs-you"[\s\S]*?<\/p>/.exec(await render({ view: "month" }))![0]);
+    expect(block).toContain("8 posts failed.");
+    expect(block).toContain("week of 5 Oct (1)");
+    expect(block).toContain("week of 9 Nov (1)");
+    expect(block).not.toContain("week of 16 Nov"); // the 7th and 8th weeks are said in words, not linked
+    expect(block).toContain("and 2 more weeks (use Earlier and Later in the list)");
+    const one = await newWs("weeks1");
+    await bulk(one.ws, { n: 1, from: "2026-12-15 06:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "FAILONE", attempt: true });
+    const single = strip(/data-testid="needs-you"[\s\S]*?<\/p>/.exec(await render({ view: "month" }))![0]);
+    expect(single).toContain("week of 14 Dec");
+    expect(single).not.toContain("week of 14 Dec (");
+    expect(single).not.toContain("more week");
   }, 120_000);
 });

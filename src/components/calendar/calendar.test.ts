@@ -224,6 +224,7 @@ describe("Label in Name: what is drawn on a chip or a day link is inside its acc
     const days = pairs(mhtml, "cal-mday");
     expect(days).toHaveLength(35);
     for (const d of days) expect(d.name, `name "${d.name}" must contain "${d.visible}"`).toContain(d.visible);
+    for (const d of days) expect(d.name.startsWith(d.visible), `name "${d.name}" must START with "${d.visible}" (the long date comes after)`).toBe(true);
     expect(days.some((d) => d.visible === "30 nov")).toBe(true); // the month word is drawn on the first cell and on the first of a month
     expect(days.some((d) => d.visible === "1 jan")).toBe(true);
     expect(days.some((d) => /^\d+$/.test(d.visible))).toBe(true);
