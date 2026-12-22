@@ -33,8 +33,10 @@ export type MonthWindow = WeekRange & {
 };
 
 export type MonthData = {
-  /** Lines per day on screen, from the database. A day without lines is 0. */
+  /** Lines per day on screen, from the database. A day without lines is 0. A line is one platform of a post. */
   counts: Record<string, number>;
+  /** The same days counted as distinct posts (a post on two platforms is two lines). */
+  postCounts: Record<string, number>;
   /** Lines that belong to no day on screen, from the database. */
   outsideCount: number;
   /** The first MONTH_CHIPS_PER_DAY lines of each day and the newest MONTH_LANE_LIMIT of the lane. Not everything. */
@@ -60,7 +62,7 @@ export async function loadMonth(workspaceId: string, w: MonthWindow, now: Date =
   const pool = getPool();
   const base = baseParams(workspaceId, w);
   const [counted, chipped, needing, tail] = await Promise.all([
-    pool.query(`${monthBase} select dk, count(*)::int as n from d group by dk`, [...base]),
+    pool.query(`${monthBase} select dk, count(*)::int as n, count(distinct post_id)::int as posts from d group by dk`, [...base]),
     pool.query(
       `${monthBase},
        r as (select d.*,
@@ -77,13 +79,18 @@ export async function loadMonth(workspaceId: string, w: MonthWindow, now: Date =
     loadLaterAndAny(workspaceId, w.end, w.isCurrent),
   ]);
   const counts: Record<string, number> = Object.fromEntries(w.days.map((day) => [day, 0]));
+  const postCounts: Record<string, number> = Object.fromEntries(w.days.map((day) => [day, 0]));
   let outsideCount = 0;
   for (const x of counted.rows) {
     if ((x.dk as number) === 0) outsideCount += x.n as number;
-    else counts[w.days[(x.dk as number) - 1]] = x.n as number;
+    else {
+      counts[w.days[(x.dk as number) - 1]] = x.n as number;
+      postCounts[w.days[(x.dk as number) - 1]] = x.posts as number;
+    }
   }
   return {
     counts,
+    postCounts,
     outsideCount,
     rows: chipped.rows.map(toRowInput),
     attention: needing.rows.map(toRowInput),
@@ -93,17 +100,18 @@ export async function loadMonth(workspaceId: string, w: MonthWindow, now: Date =
   };
 }
 
-export type DayData = { rows: WeekRowInput[]; /** The true number of lines on that day. */ matched: number };
+export type DayData = { rows: WeekRowInput[]; /** The true number of lines on that day. */ matched: number; /** How many distinct posts those lines are. */ postsMatched: number };
 
-/** One whole day of the month window (up to DAY_ROW_LIMIT lines, in time order), and how many lines the day really has. */
+/** One whole day of the month window (up to DAY_ROW_LIMIT lines, in time order), and how many lines (and posts) the day really has. */
 export async function loadDay(workspaceId: string, w: MonthWindow, ymd: string): Promise<DayData> {
   const idx = w.days.indexOf(ymd);
-  if (idx < 0) return { rows: [], matched: 0 };
+  if (idx < 0) return { rows: [], matched: 0, postsMatched: 0 };
   const r = await getPool().query(
-    `${monthBase} select d.*, count(*) over ()::int as matched from d where dk = $8::int order by at, ${platformRankSql}, variant_id limit $9::int`,
+    `${monthBase} select d.*, count(*) over ()::int as matched, (select count(distinct x.post_id)::int from d x where x.dk = $8::int) as posts_matched
+       from d where dk = $8::int order by at, ${platformRankSql}, variant_id limit $9::int`,
     [...baseParams(workspaceId, w), idx + 1, DAY_ROW_LIMIT],
   );
-  return { rows: r.rows.map(toRowInput), matched: (r.rows[0]?.matched as number | undefined) ?? 0 };
+  return { rows: r.rows.map(toRowInput), matched: (r.rows[0]?.matched as number | undefined) ?? 0, postsMatched: (r.rows[0]?.posts_matched as number | undefined) ?? 0 };
 }
 
 /** The window of a month screen: its days, and the instant each day starts (the page computes them with startOfDay, DST-correct). */

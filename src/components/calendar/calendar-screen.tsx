@@ -156,6 +156,8 @@ export function MonthCalendar(props: {
   selectedChips: readonly CalChip[];
   /** How many lines the opened day really has (the panel lists up to a cap). */
   selectedMatched: number;
+  /** How many posts those lines are (null = not known). */
+  selectedPosts: number | null;
   selectedMarker: LoginMarker | null;
   /** The weeks of the list that hold what each line at the top counted (S-197 L1). */
   weeks?: TopLineWeeks;
@@ -178,7 +180,7 @@ export function MonthCalendar(props: {
       <OutsideLane chips={grid.outside} count={grid.outsideCount} unit="month" />
       <MonthGridView grid={grid} range={range} dayHrefs={dayHrefs} selected={props.selected} />
       {props.selected ? (
-        <DayPanel ymd={props.selected} chips={props.selectedChips} matched={props.selectedMatched} marker={props.selectedMarker} weekHref={props.weekOf(props.selected)} closeHref={monthHref(range.month)} emptyWords={DAY_EMPTY_WORDS} />
+        <DayPanel ymd={props.selected} chips={props.selectedChips} matched={props.selectedMatched} posts={props.selectedPosts} marker={props.selectedMarker} weekHref={props.weekOf(props.selected)} closeHref={monthHref(range.month)} emptyWords={DAY_EMPTY_WORDS} />
       ) : (
         <p className="note-line cal-tap-tip" data-testid="cal-tap-tip">Tap a day to see its posts.</p>
       )}

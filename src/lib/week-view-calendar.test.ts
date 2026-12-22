@@ -18,6 +18,7 @@ import {
   calHref,
   cutLine,
   dayAndTime,
+  countWords,
   dayCountWords,
   emptyWords,
   firstLine,
@@ -388,6 +389,19 @@ describe("the month grid: three chips and '+N more'", () => {
     expect(selectedDayOf("2026-11-30", range)).toBe("2026-11-30"); // a leading day of the grid
     for (const bad of ["2026-12-32", "2026-10-01", "abc", undefined, ["2026-12-18"]]) expect(selectedDayOf(bad, range)).toBeNull();
   });
+  it("S-200 N2: a day's number of posts is the database's, else exact when every line was read, else UNKNOWN (null: the screen says 'lines') and never the number of lines", () => {
+    const dayRows = (n: number, post: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ ...day(18), variantId: `v${i}`, postId: post(i) }));
+    const posts = (g: ReturnType<typeof buildMonthGrid>, ymd: string) => g.weeks.flat().find((x) => x.ymd === ymd)!.posts;
+    // every line read: 3 lines of 2 posts
+    expect(posts(buildMonthGrid({ rows: dayRows(3, (i) => `p${i >> 1}`), range, opts: optsUtc }), "2026-12-18")).toBe(2);
+    expect(posts(buildMonthGrid({ rows: dayRows(3, (i) => `p${i >> 1}`), range, opts: optsUtc, counts: { "2026-12-18": 3 } }), "2026-12-18")).toBe(2);
+    // not every line read: the database's post count, or unknown
+    const four = dayRows(4, (i) => `p${i >> 1}`);
+    expect(posts(buildMonthGrid({ rows: four, range, opts: optsUtc, counts: { "2026-12-18": 330 }, postCounts: { "2026-12-18": 165 } }), "2026-12-18")).toBe(165);
+    expect(posts(buildMonthGrid({ rows: four, range, opts: optsUtc, counts: { "2026-12-18": 330 } }), "2026-12-18")).toBeNull();
+    expect(posts(buildMonthGrid({ rows: [], range, opts: optsUtc, counts: { "2026-12-19": 2 } }), "2026-12-19")).toBeNull();
+    expect(posts(buildMonthGrid({ rows: [], range, opts: optsUtc, counts: {}, postCounts: {} }), "2026-12-19")).toBe(0);
+  });
   it("S-197: with the database's counts, a day's number and its '+N more' are the true ones even when only a few chips were read", () => {
     const rows = Array.from({ length: 4 }, () => day(18)); // the loader reads four per day
     const g = buildMonthGrid({ rows, range, opts: optsUtc, counts: { "2026-12-18": 330, "2026-12-19": 2 }, outsideCount: 57 });
@@ -485,8 +499,20 @@ describe("S-197: the words when something was not read", () => {
   });
   it("attentionCutLine, dayCountWords and laneCountWords say 'first N' only when something is left out", () => {
     expect(attentionCutLine(1000, 1010)).toBe("Showing the first 1,000 of 1,010 lines that need you. The lines above count only those.");
-    expect([dayCountWords(0, 0), dayCountWords(1, 1), dayCountWords(5, 5)]).toEqual(["No posts", "1 post", "5 posts"]);
-    expect(dayCountWords(310, 300)).toBe("310 posts. Showing the first 300.");
+    expect([dayCountWords(0, 0, 0), dayCountWords(1, 1, 1), dayCountWords(5, 5, 5)]).toEqual(["No posts", "1 post", "5 posts"]);
+    expect(dayCountWords(310, 300, 310)).toBe("310 posts. Showing the first 300.");
+    // S-200 N2: lines are not posts. A post on two platforms is two lines; an unknown number of posts is never guessed
+    expect(dayCountWords(310, 300, 155)).toBe("155 posts, 310 lines. Showing the first 300.");
+    expect([countWords(7, 4), countWords(2, 1), countWords(1, 1), countWords(1, null), countWords(244, null), countWords(244, 122), countWords(0, 0), countWords(1234, 617)]).toEqual([
+      "4 posts, 7 lines",
+      "1 post, 2 lines",
+      "1 post",
+      "1 line",
+      "244 lines",
+      "122 posts, 244 lines",
+      "No posts",
+      "617 posts, 1,234 lines",
+    ]);
     expect(laneCountWords(3, 3)).toBe("3");
     expect(laneCountWords(10, 57)).toBe("showing the newest 10 of 57");
     // S-200 N1: the week does not count the lane, but it knows when it left some out

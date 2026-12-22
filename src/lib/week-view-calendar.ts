@@ -415,8 +415,10 @@ export type MonthCell = {
   /** The lines that were READ for this day (the first few). Not the number of lines the day has: that is `count`. */
   chips: CalChip[];
   shown: CalChip[];
-  /** How many lines the day has (from the database when the page gives the counts; else the lines that were read). */
+  /** How many lines the day has (from the database when the page gives the counts; else the lines that were read). A line is one platform of a post. */
   count: number;
+  /** How many posts those lines are (a post on two platforms is two lines). null = not known (counts were given without a post count): the screen then says only "lines". */
+  posts: number | null;
   /** How many lines are not drawn in the cell: the "+N more". True above any cap, because it is `count` minus what is drawn. */
   more: number;
   marker: LoginMarker | null;
@@ -439,6 +441,8 @@ export function buildMonthGrid(input: {
   marker?: LoginMarker | null;
   /** Lines per day and lines outside the days, from the database (src/lib/month-load.ts). Without them the rows given are taken to be all there is. */
   counts?: Readonly<Record<string, number>>;
+  /** The same days, counted as POSTS (distinct posts; a post on two platforms is two lines). Optional: without it a day's post count is unknown unless every line was read. */
+  postCounts?: Readonly<Record<string, number>>;
   outsideCount?: number;
 }): MonthGrid {
   const { range, opts } = input;
@@ -447,6 +451,9 @@ export function buildMonthGrid(input: {
   const cell = (ymd: string): MonthCell => {
     const list = byDay.get(ymd) ?? [];
     const count = input.counts ? Math.max(input.counts[ymd] ?? 0, list.length) : list.length;
+    const read = new Set(list.map((c) => c.postId)).size;
+    // exact when every line of the day was read; else the database's number; else unknown (never guessed)
+    const posts = count === list.length ? read : input.postCounts ? Math.max(input.postCounts[ymd] ?? 0, read) : null;
     const shown = list.slice(0, MONTH_CHIP_LIMIT);
     return {
       ymd,
@@ -457,6 +464,7 @@ export function buildMonthGrid(input: {
       chips: list,
       shown,
       count,
+      posts,
       more: Math.max(0, count - shown.length),
       marker: input.marker && input.marker.day === ymd ? input.marker : null,
     };
@@ -513,9 +521,20 @@ export function attentionCutLine(shown: number, matched: number): string {
   return `Showing the first ${grouped(shown)} of ${grouped(matched)} lines that need you. The lines above count only those.`;
 }
 
-/** The count in the opened day's header: "5 posts", or "310 posts. Showing the first 300." when the day has more lines than were read. */
-export function dayCountWords(matched: number, shown: number): string {
-  const base = matched === 0 ? "No posts" : matched === 1 ? "1 post" : `${grouped(matched)} posts`;
+/**
+ * What a day holds, in words: "5 posts" when every post has one line, "4 posts, 7 lines" when some posts are on several platforms (a line is one platform of
+ * a post), "7 lines" when the number of posts is not known. S-200 N2: the number of lines is never called posts.
+ */
+export function countWords(lines: number, posts: number | null): string {
+  const n = (k: number, one: string, many: string) => `${grouped(k)} ${k === 1 ? one : many}`;
+  if (lines <= 0) return "No posts";
+  if (posts === null) return n(lines, "line", "lines");
+  return posts === lines ? n(posts, "post", "posts") : `${n(posts, "post", "posts")}, ${n(lines, "line", "lines")}`;
+}
+
+/** The count in the opened day's header: "5 posts", "4 posts, 7 lines", or "155 posts, 310 lines. Showing the first 300." when the day has more lines than were read. */
+export function dayCountWords(matched: number, shown: number, posts: number | null): string {
+  const base = countWords(matched, posts);
   return shown < matched ? `${base}. Showing the first ${grouped(shown)}.` : base;
 }
 

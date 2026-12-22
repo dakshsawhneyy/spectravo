@@ -101,7 +101,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
     // need you for the lines at the top, and the whole opened day. It never depends on the week's 300-line cap (S-192 F1).
     const [data, opened, logins] = await Promise.all([loadMonth(user.workspaceId, win, now), selected ? loadDay(user.workspaceId, win, selected) : Promise.resolve(null), loadLoginEnds(user.workspaceId)]);
     const marker = loginMarker(logins.find((l) => l.platform === "linkedin") ?? null, now, timeZone);
-    const grid = buildMonthGrid({ rows: data.rows, range, opts, marker, counts: data.counts, outsideCount: data.outsideCount });
+    const grid = buildMonthGrid({ rows: data.rows, range, opts, marker, counts: data.counts, postCounts: data.postCounts, outsideCount: data.outsideCount });
     const cells = grid.weeks.flat();
     const needing = buildWeek(data.attention, opts);
     const chips: CalChip[] = [...cells.flatMap((c) => c.chips), ...grid.outside];
@@ -126,6 +126,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
           selected={selected}
           selectedChips={selectedChips}
           selectedMatched={opened?.matched ?? 0}
+          selectedPosts={opened?.postsMatched ?? 0}
           selectedMarker={selectedCell?.marker ?? null}
           weekOf={(ymd) => `${calHref({ view: "week", week: mondayOf(ymd) }, nowKey)}#day-${ymd}`}
         />

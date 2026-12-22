@@ -111,8 +111,16 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
   it("PROBE H: a FUTURE month with 330 lines (165 posts on 2 platforms): every day's number is the database's number, a day with posts never says 'nothing', and opening a day gives the same number", async () => {
     const { ws } = await newWs("h");
     await bulk(ws, { n: 165, from: "2027-01-01 03:00", stepMinutes: 270, label: "jan post" });
-    const db = (await p.pool.query(`select to_char(scheduled_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as d, count(*)::int as n from post_variants where workspace_id = $1 group by 1`, [ws])).rows;
+    const db = (await p.pool.query(`select to_char(scheduled_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as d, count(*)::int as n, count(distinct post_id)::int as posts from post_variants where workspace_id = $1 group by 1`, [ws])).rows;
     const perDay = new Map<string, number>(db.map((r) => [r.d as string, r.n as number]));
+    const postsPerDay = new Map<string, number>(db.map((r) => [r.d as string, r.posts as number]));
+    // what the screen must say about a day (S-200 N2): lines are not called posts; written out here on purpose, not imported
+    const said = (d: string) => {
+      const lines = perDay.get(d) ?? 0;
+      const posts = postsPerDay.get(d) ?? 0;
+      const noun = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      return lines === 0 ? "No posts" : posts === lines ? noun(posts, "post", "posts") : `${noun(posts, "post", "posts")}, ${noun(lines, "line", "lines")}`;
+    };
     const month = await render({ view: "month", month: "2027-01" });
     const days = daysOf(month);
     expect(days).toHaveLength(35); // 28 Dec - 31 Jan
@@ -123,7 +131,7 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
       if (truth > 0) {
         withPosts++;
         expect(dayAria(month, d), `label ${d}`).not.toContain("nothing planned");
-        expect(dayAria(month, d), `label ${d}`).toContain(`${truth} posts`);
+        expect(dayAria(month, d), `label ${d}`).toContain(`: ${said(d)}`);
         const more = /\+(\d+) more/.exec(cellOf(month, d))?.[1];
         expect(Number(more ?? 0), `+N more ${d}`).toBe(Math.max(0, truth - 3)); // true above any cap
       }
@@ -138,7 +146,7 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
       const panel = panelOf(await render({ view: "month", month: "2027-01", day: d }));
       const truth = perDay.get(d) ?? 0;
       expect(chipCount(panel), `opened ${d}`).toBe(truth);
-      expect(panel).toContain(truth === 0 ? "No posts" : `>${truth} posts<`);
+      expect(panel).toContain(truth === 0 ? "No posts" : `>${said(d)}<`);
       expect(idsIn(cellOf(month, d)), `cell chips of ${d} are the first of the opened day`).toEqual(idsIn(panel).slice(0, 3));
       if (truth > 0) expect(panel, d).not.toContain("Nothing on this day.");
       const phone = new RegExp(`id="day-${d}"[\\s\\S]*?</a>`).exec(month)![0];
@@ -189,11 +197,12 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     await bulk(ws, { n: 155, from: "2027-03-10 00:30", stepMinutes: 1, label: "busy" }); // 310 lines in 155 minutes: all on 10 Mar in Kolkata
     const month = await render({ view: "month", month: "2027-03" });
     expect(countOf(month, "2027-03-10")).toBe(310);
+    expect(dayAria(month, "2027-03-10")).toContain(": 155 posts, 310 lines");
     expect(/\+(\d+) more/.exec(cellOf(month, "2027-03-10"))?.[1]).toBe("307");
     const opened = await render({ view: "month", month: "2027-03", day: "2027-03-10" });
     const panel = panelOf(opened);
     expect(chipCount(panel)).toBe(300);
-    expect(strip(panel)).toContain("310 posts");
+    expect(strip(panel)).toContain("155 posts, 310 lines. Showing the first 300.");
     expect(strip(panel)).toContain("Showing the first 300");
     expect(panel).not.toContain("Nothing on this day.");
   }, 120_000);
@@ -404,6 +413,22 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     await bulk(need.ws, { n: 155, from: "2026-12-17 10:00", stepMinutes: 1, label: "NEAR" });
     expect(strip(await render({}))).toContain("NEEDFIRST 1");
   }, 180_000);
+
+  it("N2 (S-200): the month counts LINES (one per platform of a post) and says so: '4 posts, 7 lines' on a day with 3 posts on two platforms and 1 on one; a day where every post has one line says '2 posts'", async () => {
+    const { ws } = await newWs("lines");
+    await bulk(ws, { n: 3, from: "2026-12-21 04:00", stepMinutes: 5, label: "TWOPLAT" }); // 3 posts x Bluesky + X = 6 lines, Mon 21 Dec
+    await bulk(ws, { n: 1, from: "2026-12-21 06:00", stepMinutes: 5, platforms: ["bluesky"], label: "ONEPLAT" }); // + 1 post, 1 line: 4 posts, 7 lines
+    await bulk(ws, { n: 2, from: "2026-12-22 04:00", stepMinutes: 5, platforms: ["bluesky"], label: "SINGLE" }); // Tue 22 Dec: 2 posts, 2 lines
+    const month = await render({ view: "month" });
+    expect(dayAria(month, "2026-12-21")).toContain(": 4 posts, 7 lines");
+    expect(dayAria(month, "2026-12-21")).not.toContain("7 posts");
+    expect(dayAria(month, "2026-12-22")).toContain(": 2 posts");
+    expect(dayAria(month, "2026-12-22")).not.toContain("lines");
+    expect(dayAria(month, "2026-12-23")).toContain("nothing planned");
+    expect(strip(panelOf(await render({ view: "month", day: "2026-12-21" })))).toContain("4 posts, 7 lines");
+    expect(strip(panelOf(await render({ view: "month", day: "2026-12-22" })))).toContain("2 posts");
+    expect(strip(panelOf(await render({ view: "month", day: "2026-12-22" })))).not.toContain("lines");
+  }, 120_000);
 
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");

@@ -164,7 +164,7 @@ describe("the month grid, rendered", () => {
   it("the day under the grid: every post of that day, as links, in time order; an empty day says so", () => {
     const cells = mgrid.weeks.flat();
     const fri = cells.find((c) => c.ymd === "2026-12-18")!;
-    const panel = renderToStaticMarkup(h(DayPanel, { ymd: "2026-12-18", chips: fri.chips, matched: fri.count, marker: null, weekHref: "/week?week=2026-12-14#day-2026-12-18", closeHref: "/week?view=month", emptyWords: "Nothing on this day." }));
+    const panel = renderToStaticMarkup(h(DayPanel, { ymd: "2026-12-18", chips: fri.chips, matched: fri.count, posts: fri.posts, marker: null, weekHref: "/week?week=2026-12-14#day-2026-12-18", closeHref: "/week?view=month", emptyWords: "Nothing on this day." }));
     expect(panel).toContain('data-testid="cal-day-panel" data-ymd="2026-12-18"');
     expect(panel).toContain("Friday 18 December");
     expect(panel).toContain(">5 posts<");
@@ -172,7 +172,7 @@ describe("the month grid, rendered", () => {
     expect(chipsIn(panel).every((c) => !c.includes("data-cal-chip"))).toBe(true); // not part of the arrow keys of the grid
     expect(panel).toContain('href="/week?week=2026-12-14#day-2026-12-18"');
     expect(panel).toContain('href="/week?view=month"');
-    const none = renderToStaticMarkup(h(DayPanel, { ymd: "2026-12-24", chips: [], matched: 0, marker: null, weekHref: "/week", closeHref: "/week?view=month", emptyWords: "Nothing on this day." }));
+    const none = renderToStaticMarkup(h(DayPanel, { ymd: "2026-12-24", chips: [], matched: 0, posts: 0, marker: null, weekHref: "/week", closeHref: "/week?view=month", emptyWords: "Nothing on this day." }));
     expect(none).toContain("No posts");
     expect(none).toContain('<p class="empty">Nothing on this day.</p>');
   });
@@ -293,7 +293,7 @@ describe("the whole screens", () => {
   it("the month screen: tap-a-day line without a day, the day panel with one; 'this month' and 'See next month'", () => {
     const mrange = monthRange({ now: NOW, timeZone: "Asia/Kolkata" });
     const mgrid = buildMonthGrid({ rows, range: mrange, opts: OPTS, marker });
-    const noDay = renderToStaticMarkup(h(MonthCalendar, { ...base, range: mrange, grid: mgrid, selected: null, selectedChips: [], selectedMatched: 0, selectedMarker: null, weekOf: (d: string) => `/week#day-${d}`, later: "2 more posts are scheduled after this month." }));
+    const noDay = renderToStaticMarkup(h(MonthCalendar, { ...base, range: mrange, grid: mgrid, selected: null, selectedChips: [], selectedMatched: 0, selectedPosts: 0, selectedMarker: null, weekOf: (d: string) => `/week#day-${d}`, later: "2 more posts are scheduled after this month." }));
     expect(noDay).toContain("Tap a day to see its posts.");
     expect(noDay).not.toContain("cal-day-panel");
     expect(noDay).toContain("This month");
@@ -302,7 +302,7 @@ describe("the whole screens", () => {
     expect(noDay).toContain('href="/week?view=month&amp;month=2027-01"');
     expect(noDay).toContain('href="/week?view=month&amp;month=2026-11"');
     const sat = mgrid.weeks.flat().find((c) => c.ymd === "2026-12-19")!;
-    const withDay = renderToStaticMarkup(h(MonthCalendar, { ...base, range: mrange, grid: mgrid, selected: "2026-12-19", selectedChips: sat.chips, selectedMatched: sat.count, selectedMarker: sat.marker, weekOf: (d: string) => `/week#day-${d}` }));
+    const withDay = renderToStaticMarkup(h(MonthCalendar, { ...base, range: mrange, grid: mgrid, selected: "2026-12-19", selectedChips: sat.chips, selectedMatched: sat.count, selectedPosts: sat.posts, selectedMarker: sat.marker, weekOf: (d: string) => `/week#day-${d}` }));
     expect(withDay).toContain('data-testid="cal-day-panel"');
     expect(withDay).not.toContain("Tap a day");
     expect(withDay.match(/data-testid="login-ends"/g)).toHaveLength(2); // in its cell and in the opened day

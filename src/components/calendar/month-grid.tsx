@@ -3,16 +3,15 @@ import { CalKeys } from "@/components/calendar/cal-keys";
 import { CalChipView } from "@/components/calendar/chip";
 import { PIcon } from "@/components/sv/icons";
 import { LoginFlag } from "@/components/calendar/week-grid";
-import { dayCountWords, dayLong, dayVisible, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
-
-const plural = (n: number) => (n === 1 ? "1 post" : `${n} posts`);
+import { countWords, dayCountWords, dayLong, dayVisible, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
 
 /**
  * What a day link says to a screen reader: first what is drawn on it (the number, and the month word on the first of a month; WCAG 2.5.3 Label in Name, S-197 L3),
- * then the date, today, and how many posts (the day's true number, not the number of chips drawn).
+ * then the date, today, and how much is on it: the day's true number, not the number of chips drawn, and in LINES (one per platform of a post) where that is
+ * not the number of posts ("4 posts, 7 lines", S-200 N2).
  */
 function dayWords(cell: MonthCell): string {
-  return `${dayVisible(cell.num, cell.monthWord)}, ${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.count === 0 ? "nothing planned" : plural(cell.count)}`;
+  return `${dayVisible(cell.num, cell.monthWord)}, ${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.count === 0 ? "nothing planned" : countWords(cell.count, cell.posts)}`;
 }
 
 // The month: whole weeks, Monday first (S-188). A day shows up to three chips and "+N more", which opens that day below the grid (?day=). On a phone the chips
@@ -72,13 +71,13 @@ export function MonthGridView({ grid, range, dayHrefs, selected }: { grid: Month
   );
 }
 
-/** The day opened under the month grid: the posts of that day, in time order, as wide chips. `matched` is how many lines the day really has (up to the cap all of them are listed). */
-export function DayPanel({ ymd, chips, matched, marker, weekHref, closeHref, emptyWords }: { ymd: string; chips: readonly CalChip[]; matched: number; marker: MonthCell["marker"]; weekHref: string; closeHref: string; emptyWords: string }) {
+/** The day opened under the month grid: the posts of that day, in time order, as wide chips. `matched` is how many lines the day really has (up to the cap all of them are listed); `posts` how many posts those are (null = not known). */
+export function DayPanel({ ymd, chips, matched, posts, marker, weekHref, closeHref, emptyWords }: { ymd: string; chips: readonly CalChip[]; matched: number; posts: number | null; marker: MonthCell["marker"]; weekHref: string; closeHref: string; emptyWords: string }) {
   return (
     <section className="cal-panel" id="cal-day" aria-labelledby="cal-day-h" data-testid="cal-day-panel" data-ymd={ymd}>
       <div className="cal-panel-head">
         <h2 id="cal-day-h" className="cal-h">{dayLong(ymd)}</h2>
-        <span className="note-line" data-testid="cal-day-count">{dayCountWords(matched, chips.length)}</span>
+        <span className="note-line" data-testid="cal-day-count">{dayCountWords(matched, chips.length, posts)}</span>
         <span className="sp" />
         <Link className="link-btn" href={weekHref} prefetch={false}>See this week</Link>
         <Link className="link-btn" href={closeHref} prefetch={false} scroll={false}>Close</Link>
