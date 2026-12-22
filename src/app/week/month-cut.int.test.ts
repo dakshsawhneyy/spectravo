@@ -348,6 +348,21 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     }
   }, 120_000);
 
+  it("T3 (S-200, kills mutant X10): posts paused until AFTER the month's last grid day (current month) are counted: 'From other days (2)', 'are paused', and the lane's two chips", async () => {
+    const { ws } = await newWs("pausedLate");
+    // December's grid ends Sun 3 Jan 2027; these two wait for a reconnect, with their time long after that (20 Jan, 10 Feb)
+    await bulk(ws, { n: 1, from: "2027-01-20 04:00", stepMinutes: 1, status: "paused", platforms: ["bluesky"], label: "PAUSED JAN" });
+    await bulk(ws, { n: 1, from: "2027-02-10 04:00", stepMinutes: 1, status: "paused", platforms: ["bluesky"], label: "PAUSED FEB" });
+    const month = await render({ view: "month" });
+    expect(needsLine(month)).toBe("2 posts are paused. Nothing was posted for them.");
+    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(month)?.[0] ?? "")).toContain("(2)");
+    const lane = /data-testid="cal-outside"[\s\S]*?<\/section>/.exec(month)?.[0] ?? "";
+    expect(chipCount(lane)).toBe(2);
+    expect(strip(lane)).toContain("PAUSED JAN 1");
+    expect(strip(lane)).toContain("PAUSED FEB 1");
+    expect(daysOf(month).reduce((n, d) => n + countOf(month, d), 0), "they belong to no day of the grid").toBe(0);
+  }, 120_000);
+
   it("a retrying post that is not among the first chips of its day still brings the 'this screen does not refresh' line (it is read with the rows that can need you)", async () => {
     const { ws, user, bluesky } = await newWs("retry");
     await bulk(ws, { n: 6, from: "2026-12-20 03:00", stepMinutes: 10, platforms: ["bluesky"], label: "early" }); // six on Sun 20 Dec, 08:40-09:30 Kolkata
