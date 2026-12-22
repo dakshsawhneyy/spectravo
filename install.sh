@@ -38,6 +38,8 @@ REPO_URL="${SPECTRAVO_REPO:-https://github.com/dakshsawhneyy/spectravo.git}"
 WAIT_SECONDS="${SPECTRAVO_WAIT_SECONDS:-180}"
 # WSL only: the Windows-side curl used to ask Windows about a port (see windows_side_answers). Set it if curl.exe is not on your PATH.
 WIN_CURL="${SPECTRAVO_WINDOWS_CURL:-curl.exe}"
+# Where the Windows steps are written down (the installer may be running from a pipe, with no docs next to it).
+DOCS_URL="https://github.com/dakshsawhneyy/spectravo/blob/main/docs/install.md"
 KEY_TMP=""
 
 # Remove the temporary .env copy if we stop half way through writing it.
@@ -386,7 +388,7 @@ main() {
         fail "This is Git Bash on Windows, and there is no Docker here." \
           "Spectravo's installer is tested inside WSL (Ubuntu), not in Git Bash." \
           "Open the Ubuntu app (not there yet? type 'wsl --install' in PowerShell, then restart Windows)," \
-          "set up Docker for WSL (see the README, section Windows), and run the installer in that Ubuntu window." ;;
+          "set up Docker for WSL (docs/install.md, section \"Windows 11 (use WSL2)\": $DOCS_URL), and run the installer in that Ubuntu window." ;;
       linux)
         fail "Docker is not installed (no 'docker' command found)." \
           "Install Docker Engine and the Compose plugin: https://docs.docker.com/engine/install/" \
@@ -402,6 +404,14 @@ main() {
 
   command -v curl >/dev/null 2>&1 || fail "curl is not installed." \
     "Install it (Debian/Ubuntu: sudo apt install curl), then run this again."
+
+  # Git Bash with a `docker` on the PATH (Docker Desktop puts docker.exe there) gets past every check below. It has never been run that
+  # way (S-194 F3: even the "is this folder already installed?" check compares paths in a form that is UNKNOWN there). Say so, once, and go on.
+  if [ "$os_kind" = gitbash ]; then
+    say "NOTE: this is Git Bash on Windows. That is not supported here: the installer was tested only inside Ubuntu (WSL)."
+    say "Use Ubuntu (WSL) instead: docs/install.md, section \"Windows 11 (use WSL2)\" ($DOCS_URL)."
+    say "Going on anyway. If something fails, that is the likely reason."
+  fi
 
   if ! server_out=$(docker version --format '{{.Server.Version}}' 2>&1); then
     case "$server_out" in

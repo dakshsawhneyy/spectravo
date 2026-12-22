@@ -203,6 +203,42 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
     expect(r.stderr).toMatch(/docker-compose-v2 with Ubuntu's own docker\.io, docker-compose-plugin with Docker's own apt repository/);
   });
 
+  // S-204 F3. Git Bash is "not supported", but with a `docker` on the PATH (Docker Desktop adds docker.exe) the installer used to go through
+  // all five steps without a word (executed in the S-194 review). Now one NOTE says it, and where the Windows steps are. It does not stop:
+  // A4's installer tests run the real install.sh in Git Bash with a fake docker, and a stop would break them.
+  it("S-204 F3: Git Bash with a docker on the PATH: one NOTE (not supported, use Ubuntu (WSL), where to read how), and the run goes on", async () => {
+    const port = await freePort();
+    const r = await runInstaller({ os: GITBASH, docker: { up: "app" }, env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" } });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout.split("NOTE: this is Git Bash on Windows.")).toHaveLength(2); // exactly once
+    expect(r.stdout).toContain("not supported here");
+    expect(r.stdout).toContain("Use Ubuntu (WSL) instead");
+    expect(r.stdout).toContain('docs/install.md, section "Windows 11 (use WSL2)"');
+    expect(r.stdout).toContain("Spectravo is running.");
+  });
+
+  it.each([
+    ["macOS", MAC],
+    ["Linux", LINUX],
+    ["WSL", WSL],
+  ] as const)("S-204 F3: %s gets no Git Bash note", async (_n, os) => {
+    const port = await freePort();
+    const r = await runInstaller({ os, docker: { up: "app" }, env: { SPECTRAVO_PORT: String(port), SPECTRAVO_WAIT_SECONDS: "20" } });
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toContain("Git Bash");
+  });
+
+  it("S-204 F3: the Git Bash 'no Docker' message points to docs/install.md 'Windows 11 (use WSL2)' (the README has no Windows section), and that heading exists", async () => {
+    const r = await runInstaller({ os: GITBASH, docker: null });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('docs/install.md, section "Windows 11 (use WSL2)"');
+    expect(r.stderr).toContain("https://github.com/dakshsawhneyy/spectravo/blob/main/docs/install.md");
+    expect(r.stderr).not.toMatch(/README, section Windows/);
+    expect(readRepoFile("docs/install.md")).toMatch(/^## Windows 11 \(use WSL2\)$/m);
+    expect(readRepoFile("README.md")).not.toMatch(/^#+ .*Windows/m); // so a pointer to a README section would be wrong
+  });
+
   it("only the old `docker-compose` (dash) exists: names it, with its own version line, and says what Spectravo uses instead", async () => {
     const r = await runInstaller({ os: LINUX, docker: { compose: "none" }, oldCompose: "docker-compose version 1.29.2, build 5becea4c" });
     expect(r.status).toBe(1);

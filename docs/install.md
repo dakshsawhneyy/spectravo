@@ -14,7 +14,7 @@ Last run: 22 December 2026, on one PC. Windows 11 with WSL 2, Ubuntu 26.04 insid
 | The same, folder on the Windows drive (`/mnt/c/...`) | **Tested**, works, with two limits (below) | Fresh install and a second run |
 | Windows 11 + WSL2 + Docker Engine from **Docker's own apt repository** (`docker-ce` + `docker-compose-plugin`, the docs.docker.com route) | **Untested** | The test PC does not have that repository. Only the package names were checked (below) |
 | Windows 11 + WSL2 + **Docker Desktop** (WSL integration on) | **Untested** | Docker Desktop is not installed on the test PC |
-| Windows with Git Bash only, PowerShell or cmd | **Not supported** | There is no Docker in Git Bash on the test PC, so the installer stops at step 1 (the helper functions inside the script do run in Git Bash). PowerShell: not run |
+| Windows with Git Bash only, PowerShell or cmd | **Not supported** | There is no Docker in Git Bash on the test PC, so the installer stops at step 1 (the helper functions inside the script do run in Git Bash). If a Git Bash does have a `docker` (Docker Desktop adds one), the installer prints a NOTE ("not supported here, use Ubuntu (WSL)") and goes on; nobody has run it that way. PowerShell: not run |
 | Ubuntu (or another Linux) on a normal PC or server | **Untested** as a plain machine | Only Ubuntu inside WSL was run. Same Docker, same files, but nobody ran it on a plain Linux machine |
 | macOS (Apple Silicon or Intel), Docker Desktop | **Untested** | No Mac was available. The two base images Spectravo builds on (`node:22-alpine`, `postgres:17-alpine`) do exist for Apple's chip (checked in Docker's registry), but the build itself has not been run on a Mac |
 | Linux on ARM (Raspberry Pi, cloud ARM) | **Untested** | Same as macOS |
@@ -104,7 +104,8 @@ The installer stops with a sentence that starts with `ERROR:` and one or more li
 | `Docker Compose v2 is missing` | You have no `docker compose` (with a space). An old separate `docker-compose` is named in the message if you have it | Update Docker Desktop. On Ubuntu with its own packages (`docker.io`): `sudo apt-get install docker-compose-v2`. On Ubuntu with Docker's own apt repository (`docker-ce`): `sudo apt-get install docker-compose-plugin`. The installer's message lists both |
 | `Port 3000 is already in use by another program.` | Something on this computer uses the port | Run the command shown, or use the next port as the message says |
 | `Port 3000 is already in use by a program on Windows.` | WSL only: a Windows program holds the port | Close it, or use the next port |
-| `This is Git Bash on Windows, and there is no Docker here.` | You are in Git Bash | Open Ubuntu (WSL) instead |
+| `This is Git Bash on Windows, and there is no Docker here.` | You are in Git Bash | Open Ubuntu (WSL) instead: the section "Windows 11 (use WSL2)" above |
+| `NOTE: this is Git Bash on Windows.` | You are in Git Bash and it has a `docker`. The installer goes on, but this was never run | Use Ubuntu (WSL) instead: the section "Windows 11 (use WSL2)" above |
 
 ## Known limits (honest list)
 
