@@ -68,6 +68,18 @@ detect_os() {
   esac
 }
 
+# WSL only: a folder on the Windows drive (/mnt/c/...) works, but is slower, and Linux file permissions (chmod 600 on .env) do not
+# apply there (executed: .env showed mode 777). Say so once; never stop.
+note_if_windows_drive() {
+  [ "$os_kind" = wsl ] || return 0
+  case "$1" in
+    /mnt/[a-zA-Z] | /mnt/[a-zA-Z]/*)
+      say "NOTE: this folder is on the Windows drive ($1)."
+      say "It works, but it is slower, and file permissions such as 'chmod 600' for .env do not apply on the Windows drive."
+      say "For a faster install, run the installer from your Linux home folder instead:  cd ~   then run it again." ;;
+  esac
+}
+
 # One line telling the person how to find the program that holds a port (for the "port is already in use" message).
 port_lookup_hint() {
   case "$os_kind" in
@@ -485,6 +497,7 @@ main() {
     cd ./spectravo
   fi
   dir=$(pwd)
+  note_if_windows_drive "$(pwd -P)"
 
   # -------------------------------------------------------------------------------------------
   step "3/5 Setting up .env and the encryption key"

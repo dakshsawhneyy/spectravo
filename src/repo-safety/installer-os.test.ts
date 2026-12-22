@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { cleanupHarness, runInstaller } from "./installer-harness";
+import { cleanupHarness, installPath, runInstaller } from "./installer-harness";
 import { readRepoFile, repoRoot } from "./repo";
 
 // S-172 (cross-OS install). What a stranger on Windows, macOS or Linux meets before the app even starts.
@@ -341,5 +341,52 @@ describe("S-172 D: the port check sees Windows programs too, and each computer g
     } finally {
       await new Promise<void>((ok) => taken.close(() => ok()));
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// E. A folder on the Windows drive (/mnt/c/..., seen from WSL): works (executed), but slower and `chmod 600` does nothing there.
+//    The installer says so once and goes on. The real function note_if_windows_drive is sourced from install.sh (its last line cut off).
+
+const installText = readFileSync(installPath, "utf8");
+const installLines = installText.split("\n");
+const lastCodeLine = installLines.filter((l) => l.trim() !== "").at(-1);
+const libFile = path.join(work, "install-lib.sh");
+writeFileSync(libFile, installLines.slice(0, installLines.lastIndexOf(lastCodeLine!)).join("\n") + "\n");
+const shellWorks = spawnSync("sh", ["-c", "echo ok"], { encoding: "utf8" }).stdout?.trim() === "ok";
+
+function callWithOs(osKind: string, call: string): { status: number | null; stdout: string; stderr: string } {
+  const lib = libFile.split(path.sep).join("/");
+  const r = spawnSync("sh", ["-c", `set -eu; . "${lib}"; os_kind=${osKind}; ${call}`], { encoding: "utf8" });
+  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+describe.skipIf(!shellWorks)("S-172 E: the Windows-drive note (the real note_if_windows_drive)", { timeout: 60_000 }, () => {
+  it.each(["/mnt/c/Users/me/spectravo", "/mnt/d", "/mnt/C/x"])("WSL, %s: one NOTE, 3 lines, exit 0, names the folder and the way out", (dir) => {
+    const r = callWithOs("wsl", `note_if_windows_drive '${dir}'`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`NOTE: this folder is on the Windows drive (${dir}).`);
+    expect(r.stdout).toContain("chmod 600");
+    expect(r.stdout).toContain("cd ~");
+    expect(r.stdout.trim().split("\n")).toHaveLength(3);
+  });
+
+  it.each([
+    ["wsl", "/home/me/spectravo"],
+    ["wsl", "/mnt/wsl/x"],
+    ["wsl", "/mnt/cc/x"],
+    ["linux", "/mnt/c/spectravo"],
+    ["macos", "/mnt/c/spectravo"],
+  ])("%s, %s: silent", (kind, dir) => {
+    const r = callWithOs(kind, `note_if_windows_drive '${dir}'`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("");
+  });
+
+  it("main calls it right after the folder is known and before anything is written", () => {
+    const main = installText.slice(installText.indexOf("\nmain() {"));
+    const i = main.indexOf('note_if_windows_drive "$(pwd -P)"');
+    expect(i).toBeGreaterThan(main.indexOf("dir=$(pwd)"));
+    expect(i).toBeLessThan(main.indexOf("pick_project"));
   });
 });
