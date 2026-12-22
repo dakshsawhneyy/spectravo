@@ -31,3 +31,18 @@ export function moveFocus(root: ChipRoot, active: FocusableChip | null, key: str
   target.el.focus();
   return true;
 }
+
+/** What a key press on the calendar needs to know about the event (a plain slice of a React keyboard event, so a test can use a stand-in). */
+export type CalendarKeyEvent = { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; currentTarget: ChipRoot; preventDefault: () => void };
+
+/**
+ * One key press anywhere inside the calendar (S-197 L4: this used to sit untested inside the client component).
+ * A key with Alt, Ctrl, Meta or Shift is never ours: Alt+Left is the browser's Back, Ctrl+Arrow and Shift+Arrow belong to the browser and the screen reader. Only a
+ * plain arrow / Home / End on a chip moves the focus, and only then is the browser's own action (scrolling) cancelled.
+ */
+export function onCalendarKey(e: CalendarKeyEvent, active: FocusableChip | null): boolean {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
+  if (!moveFocus(e.currentTarget, active, e.key)) return false;
+  e.preventDefault();
+  return true;
+}
