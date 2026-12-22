@@ -1,11 +1,25 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// A route handler is imported and CALLED below (with no session), so the headers/cookies it reads must be an empty jar.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }), headers: async () => ({ get: () => null }) }));
 
 // S-136 step 2: the list of every state-changing entry point in docs/security.md must be the list the code really has.
 // Scans src/app for (a) the exported functions of every "use server" file, (b) every route.ts method. A new action or route that is not
 // in the table fails here; so does a row for something that no longer exists, a row that is not marked "covered", and an action that
-// says "yes" for a session check without calling getCurrentUser().
+// says "yes" for a session check without really calling getCurrentUser() and refusing when it answers nobody.
+//
+// WHAT THIS CAN AND CANNOT SEE (S-185 F2; docs/security.md repeats it):
+//   * route.ts: the scanner reads the source text for `export [async] function METHOD`, `export const METHOD =`; ANY other export shape
+//     (`export default`, `export { POST }`, `export * from`, a re-export) fails "the scanner sees every export" because its body could not be read.
+//     A second, independent check imports every route module and compares its real exports with what the text scan found, and CALLS every
+//     non-GET handler with no cookie: it must answer 401 or 403 (a handler that answers anything else, or throws, fails).
+//   * The session check in an action or a non-GET route must be `const x = await getCurrentUser(); if (!x) ...` (comments do not count).
+//   * NOT seen: whether the `if (!x)` branch really refuses (the call-with-no-cookie test only runs route handlers, not Server Actions: those are
+//     covered by their own int tests), and Server Actions exported in a shape other than `export async function` (Next requires that shape in a
+//     "use server" file, which is why the text scan is enough there). A handler that is wrapped (`export const POST = withAuth(...)`) is found, but
+//     its body is the wrapper call: the no-cookie call is what proves it.
 
 const root = path.resolve(__dirname, "../..");
 /** The one GET that writes (M5): the platform redirects the browser to it; the one-time `state` is its protection (see docs/security.md). */
@@ -22,22 +36,67 @@ const rel = (p: string) => path.relative(path.join(root, "src/app"), p).split(pa
 const files = walk(path.join(root, "src/app")).filter((f) => /\.(ts|tsx)$/.test(f));
 
 type Found = { key: string; body: string };
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/** Exports a route.ts may have besides its methods (Next's route segment config): they are not entry points. */
+const ROUTE_CONFIG = new Set(["dynamic", "runtime", "revalidate", "fetchCache", "maxDuration", "preferredRegion", "dynamicParams"]);
+
+type Mark = { name: string; index: number };
+/**
+ * The top-level exports of a source file that the scanner can READ: `export [async] function NAME`, `export const|let|var NAME`. `export type` and
+ * `export interface` are skipped (no runtime value). Every other `export ...` line (default, `{ ... }`, `* from`, class, enum) is returned in
+ * `unseen`: the scanner cannot tell where its body is, so a test fails on it instead of letting it pass unnoticed (S-185 F2).
+ */
+function exportMarks(src: string): { marks: Mark[]; unseen: string[] } {
+  const marks: Mark[] = [];
+  const unseen: string[] = [];
+  for (const m of src.matchAll(/^export\b(.*)$/gm)) {
+    const rest = m[1].trim();
+    if (/^(type|interface)\b/.test(rest)) continue;
+    const named = /^(?:async\s+)?function\s*\*?\s*(\w+)/.exec(rest) ?? /^(?:const|let|var)\s+(\w+)/.exec(rest);
+    if (named) marks.push({ name: named[1], index: m.index! });
+    else unseen.push(`export ${rest.slice(0, 60)}`);
+  }
+  return { marks, unseen };
+}
+const bodies = (src: string, marks: Mark[]) => marks.map((mk, i) => ({ name: mk.name, body: src.slice(mk.index, marks[i + 1]?.index ?? src.length) }));
+
+/** Shapes the text scan could not read, and exports a route.ts may not have: each one is a failure to fix (or to teach the scanner). */
+const unseenShapes: string[] = [];
+
 function scan(): Found[] {
   const out: Found[] = [];
   for (const f of files) {
     const src = readFileSync(f, "utf8");
     if (/^\s*["']use server["']/m.test(src.slice(0, 400))) {
-      const re = /^export async function (\w+)\(/gm;
-      const marks = [...src.matchAll(re)];
-      marks.forEach((m, i) => out.push({ key: `${rel(f)}#${m[1]}`, body: src.slice(m.index!, marks[i + 1]?.index ?? src.length) }));
+      const { marks, unseen } = exportMarks(src);
+      unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
+      for (const b of bodies(src, marks)) out.push({ key: `${rel(f)}#${b.name}`, body: b.body });
     }
     if (/(^|\/)route\.ts$/.test(rel(f))) {
-      const marks = [...src.matchAll(/^export async function (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\(/gm)];
-      marks.forEach((m, i) => out.push({ key: `${rel(f)}#${m[1]}`, body: src.slice(m.index!, marks[i + 1]?.index ?? src.length) }));
+      const { marks, unseen } = exportMarks(src);
+      unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
+      for (const b of bodies(src, marks)) {
+        if (METHODS.includes(b.name)) out.push({ key: `${rel(f)}#${b.name}`, body: b.body });
+        else if (!ROUTE_CONFIG.has(b.name)) unseenShapes.push(`${rel(f)}: export ${b.name} (a route.ts exports only methods and route config)`);
+      }
     }
   }
   return out;
 }
+
+/** Comments do not count as a check: a `// TODO: getCurrentUser() later` or a block comment that names the call is not code. */
+const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:'"`\w])\/\/.*$/gm, "$1");
+/**
+ * The shapes a real check has here, comments removed: the answer is bound AND refused on. (A) `const x = await getCurrentUser(); if (!x) ...` or
+ * (B) `const x = await getCurrentUser(); const s = x ? await context(x) : null; if (!s) ...` (security-actions.ts). `void getCurrentUser()`, a bound
+ * name that is never refused on, or a comment are not checks.
+ */
+const checksSession = (body: string) => {
+  const code = stripComments(body);
+  const a = /(?:const|let)\s+(\w+)\s*=\s*await\s+getCurrentUser\(\)\s*;?\s*if\s*\(\s*!\s*\1\s*\)/.test(code);
+  const b = /(?:const|let)\s+(\w+)\s*=\s*await\s+getCurrentUser\(\)\s*;?\s*(?:const|let)\s+(\w+)\s*=\s*\1\s*\?[^;]*:\s*null\s*;?\s*if\s*\(\s*!\s*\2\s*\)/.test(code);
+  return a || b;
+};
 
 type Row = { key: string; kind: string; session: string; csrf: string };
 function table(): Row[] {
@@ -92,23 +151,23 @@ describe("S-136 CSRF route inventory", () => {
     expect(found.some((f) => f.key === CALLBACK)).toBe(true);
   });
 
-  it("an action whose row says the session is checked really calls getCurrentUser()", () => {
+  it("an action whose row says the session is checked really checks it: `const x = await getCurrentUser(); if (!x) ...`, in code, not in a comment", () => {
     for (const r of rows.filter((x) => x.kind === "Server Action")) {
       const body = found.find((f) => f.key === r.key)!.body;
-      if (r.session.startsWith("yes")) expect(body, r.key).toContain("getCurrentUser()");
+      if (r.session.startsWith("yes")) expect(checksSession(body), r.key).toBe(true);
     }
   });
 
   // S-184 item 1 (S-136 F1): /api/hello was a POST route anybody who could reach the port could call (queued a job, read the log). The rule
   // that closes the class, not only that route: a route handler that is not a plain read must check the session.
-  it("every route handler that is not a GET calls getCurrentUser() (a write route with no session check cannot be added unnoticed)", () => {
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && !x.key.endsWith("#GET"))) expect(f.body, f.key).toContain("getCurrentUser()");
+  it("every route handler that is not a GET checks the session (a write route with no session check is found, in every export shape the scanner can read)", () => {
+    for (const f of found.filter((x) => x.key.includes("route.ts#") && !x.key.endsWith("#GET"))) expect(checksSession(f.body), f.key).toBe(true);
   });
 
   it("the only route handlers that skip the session are the public health check and the OAuth callback (which is protected by its one-time state): nothing else is open", () => {
     const open = rows.filter((r) => r.key.includes("route.ts#") && !r.session.startsWith("yes")).map((r) => r.key);
     expect(open).toEqual(["api/health/route.ts#GET"]);
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(f.body, f.key).toContain("getCurrentUser()");
+    for (const f of found.filter((x) => x.key.includes("route.ts#") && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
   });
 
   it("api/hello is gone: no folder, no row in docs/security.md, and nothing in the repo posts to it", () => {
@@ -119,8 +178,75 @@ describe("S-136 CSRF route inventory", () => {
   });
 
   it("every Server Action that does NOT check the session is one of the three account actions (nothing else may skip the check)", () => {
-    const withoutCheck = found.filter((f) => f.key.includes("actions.ts#") && !f.body.includes("getCurrentUser()")).map((f) => f.key.split("#")[1]);
+    const withoutCheck = found.filter((f) => f.key.includes("actions.ts#") && !checksSession(f.body)).map((f) => f.key.split("#")[1]);
     expect(withoutCheck.sort()).toEqual(["loginAction", "logoutAction", "setupAction"]);
+  });
+
+  // S-185 F2: the part of the class the text scan alone could not see.
+  it("the scanner sees every export: no `export default`, `export { X }`, `export * from` or other shape it cannot read in an action file or a route.ts, and a route.ts exports only methods and route config", () => {
+    expect(unseenShapes).toEqual([]);
+  });
+
+  const modules = import.meta.glob("../app/**/route.ts") as Record<string, () => Promise<Record<string, unknown>>>;
+  const routeRel = (k: string) => k.replace("../app/", "");
+
+  it("what each route module REALLY exports (it is imported) is exactly what the text scan found: nothing is hidden from the table", async () => {
+    expect(Object.keys(modules).length).toBe(files.filter((f) => /(^|\/)route\.ts$/.test(rel(f))).length);
+    for (const [k, load] of Object.entries(modules)) {
+      const real = Object.keys(await load()).filter((n) => METHODS.includes(n)).sort();
+      const text = found.filter((f) => f.key.startsWith(`${routeRel(k)}#`)).map((f) => f.key.split("#")[1]).sort();
+      expect(text, `${routeRel(k)}: methods the text scan found vs methods the module exports`).toEqual(real);
+    }
+  });
+
+  it("every route handler that is not a GET, called with no cookie at all, answers 401 or 403 (does not run, does not throw, does not answer 200)", async () => {
+    for (const [k, load] of Object.entries(modules)) {
+      const mod = await load();
+      for (const m of METHODS.filter((x) => x !== "GET" && x !== "HEAD" && typeof mod[x] === "function")) {
+        let status: number | string;
+        try {
+          const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m }), { params: Promise.resolve({ platform: "x" }) })) as Response;
+          status = res.status;
+        } catch (e) {
+          status = `threw: ${(e as Error).message.slice(0, 80)}`;
+        }
+        expect([401, 403], `${routeRel(k)}#${m} with no cookie answered ${status}`).toContain(status);
+      }
+    }
+  });
+
+  // The helpers themselves: each way the Skeptic (S-185 K1c, K1d, K2b, K2c) and others could add a route that the old scan did not see.
+  describe("the scanner's own helpers (fixtures: a route nobody can see by the old regex must be seen, a fake check must not pass)", () => {
+    const seen = (src: string) => {
+      const { marks, unseen } = exportMarks(src);
+      return { names: marks.map((m) => m.name), unseen };
+    };
+    it("sees every readable export shape and reports every unreadable one", () => {
+      expect(seen("export async function POST(r: Request) {}")).toEqual({ names: ["POST"], unseen: [] });
+      expect(seen("export function POST() {}").names).toEqual(["POST"]); // K1d: not async
+      expect(seen("export const POST = async () => {};").names).toEqual(["POST"]); // K1c: arrow function
+      expect(seen("export const POST = withAuth(async () => {});").names).toEqual(["POST"]);
+      expect(seen("export const dynamic = 'force-dynamic';\nexport async function GET() {}").names).toEqual(["dynamic", "GET"]);
+      expect(seen("export type Row = {};\nexport interface X {}").names).toEqual([]);
+      for (const bad of ["export default async function () {}", "export { POST } from './impl';", "export { POST };", "export * from './impl';", "export class X {}"]) {
+        expect(seen(bad).unseen, bad).toHaveLength(1);
+      }
+    });
+
+    it("a real check is `const x = await getCurrentUser(); if (!x) ...`; a result thrown away, a comment, or no refusal is not", () => {
+      const real = "export async function POST() {\n  const user = await getCurrentUser();\n  if (!user) return new Response('no', { status: 401 });\n  await write();\n}";
+      expect(checksSession(real)).toBe(true);
+      expect(checksSession(real.replace("const user", "let me").replace("!user", "!me"))).toBe(true);
+      expect(checksSession("export async function POST() {\n  void getCurrentUser();\n  await write();\n}")).toBe(false); // K2b: answer ignored
+      expect(checksSession("export async function POST() {\n  await getCurrentUser();\n  await write();\n}")).toBe(false);
+      expect(checksSession("export async function POST() {\n  // TODO: getCurrentUser() later\n  await write();\n}")).toBe(false); // K2c: only a comment
+      expect(checksSession("export async function POST() {\n  /* const user = await getCurrentUser(); if (!user) return; */\n  await write();\n}")).toBe(false);
+      expect(checksSession("export async function POST() {\n  const user = await getCurrentUser();\n  await write(user);\n}")).toBe(false); // bound but never refused on
+      expect(checksSession("export async function POST() {\n  const user = await getCurrentUser();\n  if (!other) return;\n}")).toBe(false); // refuses on something else
+      const viaContext = "export async function POST() {\n  const user = await getCurrentUser();\n  const s = user ? await context(user) : null;\n  if (!s) return say('signed_out');\n}";
+      expect(checksSession(viaContext)).toBe(true); // shape B, as security-actions.ts has it
+      expect(checksSession(viaContext.replace("if (!s) return say('signed_out');", "await write(s);"))).toBe(false);
+    });
   });
 
   it("no page or layout changes data while it is drawn (no write call in any page.tsx / layout.tsx / load.ts)", () => {

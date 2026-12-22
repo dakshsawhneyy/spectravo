@@ -132,6 +132,17 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 (One more thing a read does, S-184: a request that carries a valid session cookie moves that session's idle deadline forward, see "Sessions
 and the cookie". It is not a change a stranger can cause: it needs the cookie, and a request the proxy refused never gets that far.)
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
+**What that test can and cannot see (S-185 F2)** — it does not prove the class closed, it makes the common slips fail:
+* *Seen:* in every `"use server"` file and every `route.ts`, the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
+  and wrapped handlers included). *Not read, so it fails the build of the test instead of passing:* `export default`, `export { X }`, `export * from`
+  and re-exports, a class, and any export of a `route.ts` that is neither a method nor Next's route config. A second check **imports** every
+  `route.ts` and compares what it really exports with what the text scan found.
+* *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
+  `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
+  And every non-GET route handler is **called with no cookie** and must answer 401 or 403.
+* *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
+  or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
+  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`.
 
 | Entry | Kind | Changes data | Session check | CSRF |
 |---|---|---|---|---|
@@ -176,7 +187,8 @@ it or the test fails.
 each) and `GET` listed the last five, with no session check, so on a public server it was an open write path (it could not hurt posts or tokens).
 The only callers were `scripts/smoke.sh` and the CI compose-smoke job, which are `curl`s with no session, so "require the session" would have
 broken them for no gain. Removed instead; the smoke test now checks `/api/health` and that the worker container is healthy. The rule that keeps
-it from coming back is in `src/lib/csrf-routes.test.ts`: every route handler that is not a `GET` must call `getCurrentUser()`, and the only
+it from coming back is in `src/lib/csrf-routes.test.ts`: every route handler that is not a `GET` must check the session (as described above), is called
+with no cookie in the test and must answer 401/403, and the only
 route handlers without a session check are the public health check and the OAuth callback. (Left in place, unused: the worker's `hello` queue
 handler and the empty `hello_log` table; removing them needs a migration and is a separate decision.)
 
