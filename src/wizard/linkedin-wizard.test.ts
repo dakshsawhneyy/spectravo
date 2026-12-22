@@ -74,6 +74,11 @@ describe("the LinkedIn steps (design 8b, 8f)", () => {
     for (const line of step5.ifYouSee) {
       if (/remove/i.test(line)) expect(line).toMatch(/Advertising API|Community Management|Marketing/);
     }
+    // S-175 O3 (mutant N5): the remove line says in so many words that the two products step 4 asks for are NEVER removed
+    const removeLines = step5.ifYouSee.filter((l) => /remove/i.test(l));
+    expect(removeLines.length).toBeGreaterThan(0);
+    for (const line of removeLines) expect(line).toMatch(/remove that one only, never the two products from step 4/);
+    expect(text5).toContain("never the two products from step 4");
     // no other step talks about the list
     for (const s of LINKEDIN_STEPS) if (s.n !== 5) expect(JSON.stringify(s)).not.toMatch(/list of OAuth 2\.0 scopes/);
   });
