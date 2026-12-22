@@ -96,6 +96,30 @@ try {
   // WCAG 2.5.3 (label in name): a button whose accessible name is set by aria-label must contain the words it shows, or voice control users cannot say them.
   const mismatched = await chrome.eval(`[...document.querySelectorAll("button[aria-label], a[aria-label]")].filter((b) => { const v = b.innerText.trim().toLowerCase(); return v && !b.getAttribute("aria-label").toLowerCase().includes(v); }).map((b) => b.getAttribute("aria-label") + " (shows: " + b.innerText.trim() + ")")`);
   for (const m of [...new Set(mismatched)]) bad(`thread splitter: the accessible name does not contain the visible text: ${m}`);
+  // S-193 L2 (O2): what each Copy button really puts on the clipboard. The clipboard call is replaced by a recorder (nothing is copied on this
+  // machine), then every card's Copy and "Copy all" are pressed. Numbering is on by default, so each post must carry its "n/N" and "Copy all"
+  // must be the posts, numbered, one blank line apart.
+  await chrome.eval(`(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.__copied.push(t); } }, configurable: true }); })()`);
+  const copyRun = await chrome.eval(`(async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 40));
+    const cards = [...document.querySelectorAll("[data-card]")];
+    const n = cards.length;
+    const per = [];
+    for (const [i, c] of cards.entries()) {
+      window.__copied.length = 0;
+      c.querySelector('[data-ctl="copy"]').click();
+      await wait();
+      per.push({ i: i + 1, got: window.__copied[0] ?? null, want: c.querySelector('[data-ctl="text"]').value.trim() + " " + (i + 1) + "/" + n });
+    }
+    window.__copied.length = 0;
+    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Copy all" || b.textContent.trim() === "Copied all").click();
+    await wait();
+    return { n, per, all: { got: window.__copied[0] ?? null, want: per.map((p) => p.want).join("\\n\\n") } };
+  })()`);
+  if (copyRun.n < 2) bad(`thread splitter: copy check needs 2+ posts, found ${copyRun.n}`);
+  for (const p of copyRun.per) if (p.got !== p.want) bad(`thread splitter: Copy on post ${p.i} put ${JSON.stringify(String(p.got).slice(-30))} on the clipboard, wanted the post ending ${JSON.stringify(p.want.slice(-30))} (with its number)`);
+  if (copyRun.all.got !== copyRun.all.want) bad(`thread splitter: "Copy all" did not put the numbered posts, a blank line apart, on the clipboard`);
+  say(`copy buttons: ${copyRun.per.length} post(s) and "Copy all" put the numbered text on the clipboard`);
   await clickAll("button"); // copy each, copy all, anything else that is enabled
   await chrome.sleep(500);
 

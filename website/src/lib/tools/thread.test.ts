@@ -431,3 +431,25 @@ describe("Split at cursor never cuts inside what the other platform or an email 
     expect(Date.now() - t0).toBeLessThan(1500);
   });
 });
+
+// ---------- S-193 L2 (O5): a handle with dots is cut-protected to its end ----------
+describe("Split at cursor and @names with dots", () => {
+  it("a Bluesky handle (@alice.bsky.social) is refused at every position inside it", () => {
+    const text = "thanks @alice.bsky.social for the tip";
+    const a = text.indexOf("@alice");
+    const b = a + "@alice.bsky.social".length;
+    for (let at = a + 1; at < b; at++) expect(cutRefusal(text, at), `cut at ${at}`).toMatch(/inside a name/);
+    expect(cutRefusal(text, a)).toBeNull();
+    expect(cutRefusal(text, b)).toBeNull();
+  });
+  it("a name with a dot that Bluesky would not call a handle is still kept whole after the dot (the page's own @name rule, not Bluesky's)", () => {
+    const text = "thanks @alice.my_name for the tip";
+    const dot = text.indexOf(".");
+    expect(cutRefusal(text, dot + 1)).toMatch(/inside a name/); // right after the dot
+    expect(cutRefusal(text, dot)).toMatch(/inside a name/); // right before it
+  });
+  it("a full stop that ends the sentence after a name is not part of it", () => {
+    const text = "thanks @alice. Next sentence here";
+    expect(cutRefusal(text, text.indexOf(". ") + 2)).toBeNull();
+  });
+});
