@@ -2,16 +2,9 @@ import type { ReactNode } from "react";
 import { Footer } from "~/components/footer";
 import { Header } from "~/components/header";
 import { withBase } from "~/lib/site";
+import { PRIVACY_TEXT, TOOL_PAGE_POLICY } from "~/lib/tools/privacy";
 import type { ToolPage as ToolPageInfo } from "~/lib/tools/pages";
 import { SpectravoBand } from "./spectravo-band";
-
-/**
- * What the browser is told this page may do. connect-src 'self' means fetch, XMLHttpRequest, WebSocket, EventSource and beacons can only go to
- * this site itself, so even a bug (or a script someone adds later) could not send what you type to another address. form-action 'none': nothing
- * can be submitted. img-src: no image can be pulled from another site (a visit to it would show up there).
- * The page's own scripts run inline (Next puts its start-up code in the page), so script-src is left alone.
- */
-export const TOOL_PAGE_POLICY = "connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'self'; object-src 'none'";
 
 /**
  * The frame every free tool page shares: site header and footer, ONE H1, a short lead, the tool, the one honest Spectravo line, and the
@@ -35,7 +28,7 @@ export function ToolPage({ slug, h1, lead, children }: { slug: ToolPageInfo["slu
               What happens to your text
             </h2>
             <p className="mt-2 text-[15px] leading-relaxed text-muted">
-              Nothing. It stays in this tab. The page sends it nowhere, has no analytics, no ads and sets no cookies, and it tells your browser not to let it talk to any other site. Close the tab and your text is gone. No sign-up, ever.
+              {PRIVACY_TEXT}
             </p>
           </section>
         </div>
