@@ -4,7 +4,7 @@
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
 > worker with retries and alerts. The composer (one text, a version per platform) is on the main branch; X and LinkedIn are in progress.
-> The login is basic (no rate limiting yet), so keep it on your own machine.
+> Failed sign-ins are rate limited (see [docs/security.md](docs/security.md)); optional two-factor sign-in is built (off by default); a password reset is not, so keep it on your own machine.
 
 ## Run it
 
@@ -19,7 +19,7 @@ tested yet. git-bash on Windows is not tested either; on native Windows, use WSL
 
 It checks Docker, downloads Spectravo into `./spectravo`, creates `.env` with a fresh random `ENCRYPTION_KEY` (never
 printed, never overwritten), starts everything, waits until it is healthy, and then tells you to open
-<http://localhost:3000>. It is safe to run twice.
+<http://127.0.0.1:3000> (it also sets `APP_BASE_URL` to that address in `.env`). It is safe to run twice.
 **Back up `.env`**: if you lose the key, saved account tokens cannot be decrypted (you would reconnect your accounts).
 
 - **Port 3000 busy?** Run it again from the folder it printed, with another port:
@@ -38,6 +38,16 @@ printed, never overwritten), starts everything, waits until it is healthy, and t
 
   If you made a second copy with another name (such as `spectravo2`), use that name instead; `docker compose ls` shows it.
   Never leave the name out and let Docker guess: it would be the folder name, which means a new, empty database.
+- **Upgrading an install you made before the database password change?** Older versions used the public default
+  password `change-me` for the bundled database when `.env` had none. That default is gone: after `git pull`,
+  `docker compose` stops with "run sh install.sh - an existing install must NOT type a new password" until `.env` has a
+  `POSTGRES_PASSWORD`. **Run `sh install.sh` again in the same folder.** It sees your existing database volume
+  (`<name>_pgdata`), writes the password that database already has into your own `.env` (never into the repository) and
+  prints one line saying so. **Do not type a new password yourself:** Postgres only reads `POSTGRES_PASSWORD` when it creates
+  the database, so a new value would lock web and worker out of the data you already have. To move to a random password
+  later: `docker compose exec postgres psql -U spectravo -c "ALTER USER spectravo PASSWORD 'NEW'"` (`NEW` = letters and
+  digits only), then put the same `NEW` on the `POSTGRES_PASSWORD=` line of `.env` and run `docker compose up -d`.
+  A brand-new install gets a random 32-character password (letters and digits) from the installer, never shown on screen.
 
 Prefer to read the script before you run it? It is [`install.sh`](install.sh), plain shell, no Node. Read it top to bottom
 in a few minutes.
@@ -50,10 +60,11 @@ cd spectravo
 cp .env.example .env
 # set COMPOSE_PROJECT_NAME=spectravo on that line of .env (a second copy in another folder: another name, e.g. spectravo2)
 # put a key on the ENCRYPTION_KEY= line of .env:  openssl rand -base64 32   (or: npm run gen-key)
+# put a password of letters and digits ONLY on the POSTGRES_PASSWORD= line of .env (there is no default: docker compose stops without one)
 docker compose up --build
 ```
 
-Then open <http://localhost:3000>, or check `curl http://localhost:3000/api/health`.
+Then open <http://127.0.0.1:3000>, or check `curl http://127.0.0.1:3000/api/health`. Also put `APP_BASE_URL=http://127.0.0.1:3000` on the `APP_BASE_URL=` line of `.env`: the Connect pages need it, and they will not guess it.
 You should see `{"ok":true,"db":"up"}`.
 
 The app listens on `127.0.0.1` only, because the login is basic (no rate limiting yet). Postgres is not exposed outside Docker.
@@ -95,14 +106,27 @@ worker publishes it. Things worth knowing:
   # ntfy (phone push, free): pick a hard-to-guess topic, install the ntfy app, subscribe to it
   NTFY_TOPIC=my-hard-to-guess-spectravo-topic
   # NTFY_URL=https://ntfy.sh   NTFY_TOKEN=...   (only if you self-host ntfy / use a protected topic)
-  # Where the links inside alerts point (default http://localhost:3000)
-  APP_BASE_URL=http://localhost:3000
+  # Where the links inside alerts point, and the address the Connect pages use (the Connect pages have no default: the installer writes it)
+  APP_BASE_URL=http://127.0.0.1:3000
   ```
 
   You get one message when a post is live, and one when something went wrong (what happened, and what to do), with a link.
   If the alert service is down, the post still goes out exactly once; the alert is retried later.
 - If the **worker itself** is not running, nothing can alert you (the thing that sends alerts is the worker). The home page
   and the post page still show the truth when you open them.
+
+## See your week, and take your data with you
+
+- **Week** (top menu): one list per question, for one week (Monday to Sunday, in your time zone): *Coming up*, *Live* (with a
+  link to the real post), *Failed* (with the reason) and *Missed* (it was not sent late). One line per platform of each post.
+  Failures and misses from the 60 days before the current week stay on the current week until you deal with them.
+- **Settings** (top menu): your time zone, which alert channel is on (read from `.env`, never shown), and which accounts are
+  connected. Nothing else is configurable.
+- **Export**: the footer of every page says "Your data: Download everything (JSON) / Spreadsheet (CSV)", and the bottom of
+  the Week page has the same two buttons plus three smaller spreadsheets (schedule, every try to send, connected accounts).
+  Settings has no download. The files hold your posts, each platform's text, status, times and links, and your account names. They never hold a login, token, key or password hash.
+  In the CSV, a cell that starts with `=`, `+`, `-` or `@` gets a leading apostrophe so a spreadsheet cannot run it as a
+  formula; the JSON keeps your text exactly.
 
 ## Develop it
 

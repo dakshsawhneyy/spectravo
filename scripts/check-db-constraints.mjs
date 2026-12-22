@@ -102,7 +102,7 @@ try {
     );
 
   console.log("--- cross-workspace rows (F5 / A10): composite foreign keys ---");
-  await mustFail("connection owned by a user of ANOTHER workspace", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'x', 'z', 'z', 'c', 1)`, [wsA, userB], { code: "23503", constraint: "connections_user_fk" });
+  await mustFail("connection owned by a user of ANOTHER workspace", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'bluesky', 'z', 'z', 'c', 1)`, [wsA, userB], { code: "23503", constraint: "connections_user_fk" });
   await mustFail("post owned by a user of ANOTHER workspace", `insert into posts (workspace_id, user_id, client_request_id, body) values ($1, $2, gen_random_uuid(), 'hi')`, [wsA, userB], { code: "23503", constraint: "posts_user_fk" });
   await mustFail("variant in workspace A pointing at a post of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postB, connAx], { code: "23503", constraint: "post_variants_post_fk" });
   await mustFail("variant in workspace A pointing at a connection of workspace B", `insert into post_variants (workspace_id, post_id, connection_id, body) values ($1, $2, $3, 'hi')`, [wsA, postA, connBx], { code: "23503", constraint: "post_variants_connection_fk" });
@@ -210,6 +210,148 @@ try {
     await client.query("delete from post_variants where id = $1", [v]);
     const r = await one("select count(*)::int as n from alerts where post_variant_id = $1", [v]);
     if (r.n !== 0) throw new Error("alert rows survived");
+  });
+
+  console.log("--- M4 composer: drafts, pending tabs, thread positions (migration 0003) ---");
+  const insPending = (ws, post, platform, pos = 0, status = "draft", included = true) =>
+    client.query(
+      `insert into post_variants (workspace_id, post_id, connection_id, pending_platform, body, status, thread_position, included)
+       values ($1, $2, null, $3, 'hi', $4, $5, $6)`,
+      [ws, post, platform, status, pos, included],
+    );
+  await mustWork("a draft tab with no account yet (pending_platform) is accepted", async () => { await insPending(wsA, await insPost(wsA, userA), "x"); });
+  await mustFail("a tab with neither a connection nor a pending platform", `insert into post_variants (workspace_id, post_id, body) values ($1, $2, 'hi')`, [wsA, postA], { code: "23514", constraint: "post_variants_connection_xor_pending" });
+  await mustFail("a tab with BOTH a connection and a pending platform", `insert into post_variants (workspace_id, post_id, connection_id, pending_platform, body) values ($1, $2, $3, 'x', 'hi')`, [wsA, await insPost(wsA, userA), connAx], { code: "23514", constraint: "post_variants_connection_xor_pending" });
+  await mustFail("a pending tab for a made-up platform", `insert into post_variants (workspace_id, post_id, pending_platform, body) values ($1, $2, 'myspace', 'hi')`, [wsA, await insPost(wsA, userA)], { code: "23514", constraint: "post_variants_pending_platform_known" });
+  await mustFail("a pending tab that is not a draft ('scheduled')", `insert into post_variants (workspace_id, post_id, pending_platform, body, status, scheduled_at) values ($1, $2, 'x', 'hi', 'scheduled', now())`, [wsA, await insPost(wsA, userA)], { code: "23514", constraint: "post_variants_pending_only_draft" });
+  await mustFail("a tab that is left out (included=false) but not a draft", `insert into post_variants (workspace_id, post_id, connection_id, body, status, scheduled_at, included) values ($1, $2, $3, 'hi', 'scheduled', now(), false)`, [wsA, await insPost(wsA, userA), connAx], { code: "23514", constraint: "post_variants_included_or_draft" });
+  await mustWork("a draft tab that is left out (included=false) is accepted", async () => { await insPending(wsA, await insPost(wsA, userA), "linkedin", 0, "draft", false); });
+  await mustFail("a negative thread_position", `insert into post_variants (workspace_id, post_id, connection_id, body, thread_position) values ($1, $2, $3, 'hi', -1)`, [wsA, await insPost(wsA, userA), connAx], { code: "23514", constraint: "post_variants_thread_position_nonneg" });
+  await isolated(async () => {
+    const p = await insPost(wsA, userA);
+    await insVariant(wsA, p, connAx);
+    try {
+      await insVariant(wsA, p, connAx);
+      report(false, "the same connection twice on one post at the same thread position", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "post_variants_post_connection_position_unique", "the same connection twice on one post at the same thread position is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustWork("a SECOND row on the same connection at thread_position 1 (a chained thread) is accepted", async () => {
+    const p = await insPost(wsA, userA);
+    await insVariant(wsA, p, connAx);
+    await client.query(`insert into post_variants (workspace_id, post_id, connection_id, body, thread_position) values ($1, $2, $3, 'part 2', 1)`, [wsA, p, connAx]);
+  });
+  await isolated(async () => {
+    const p = await insPost(wsA, userA);
+    await insPending(wsA, p, "x");
+    try {
+      await insPending(wsA, p, "x");
+      report(false, "two pending X tabs on one post at the same thread position", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "post_variants_post_pending_position_unique", "two pending X tabs on one post at the same thread position are refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustWork("pending tabs of different platforms on one post, and X at position 1, are accepted", async () => {
+    const p = await insPost(wsA, userA);
+    await insPending(wsA, p, "x");
+    await insPending(wsA, p, "linkedin");
+    await insPending(wsA, p, "x", 1);
+  });
+  await mustWork("binding a pending tab to a connection (the 'connect X' step) is one UPDATE and keeps the text", async () => {
+    const p = await insPost(wsA, userA);
+    await insPending(wsA, p, "x");
+    const r = await client.query("update post_variants set connection_id = $2, pending_platform = null where post_id = $1 and pending_platform = 'x' returning body, status", [p, connAx]);
+    if (r.rowCount !== 1 || r.rows[0].body !== "hi" || r.rows[0].status !== "draft") throw new Error("bind failed");
+  });
+  await mustWork("new posts start at revision 1; new tabs start linked and included at thread_position 0", async () => {
+    const r = await one("select p.revision, v.linked, v.included, v.thread_position from posts p join post_variants v on v.post_id = p.id where v.id = $1", [variantA]);
+    if (r.revision !== 1 || r.linked !== true || r.included !== true || r.thread_position !== 0) throw new Error(JSON.stringify(r));
+  });
+  const sugg = (variant, status = "shown", source = "rules", hash = crypto.randomUUID()) =>
+    client.query(
+      `insert into variant_suggestions (workspace_id, post_variant_id, source, producer, base_text, suggested_text, status, content_hash) values ($1, $2, $3, 'fit@1', 'a', 'b', $4, $5)`,
+      [wsA, variant, source, status, hash],
+    );
+  await mustWork("a suggestion row is accepted", async () => { await sugg(variantA); });
+  await mustFail("a suggestion with a made-up source", `insert into variant_suggestions (workspace_id, post_variant_id, source, producer, base_text, suggested_text, content_hash) values ($1, $2, 'oracle', 'x', 'a', 'b', 'h1')`, [wsA, variantA], { code: "23514", constraint: "variant_suggestions_source_known" });
+  await mustFail("a suggestion with a made-up status", `insert into variant_suggestions (workspace_id, post_variant_id, source, producer, base_text, suggested_text, status, content_hash) values ($1, $2, 'rules', 'x', 'a', 'b', 'bogus', 'h2')`, [wsA, variantA], { code: "23514", constraint: "variant_suggestions_status_known" });
+  await mustFail("a suggestion in workspace A pointing at a tab of workspace B", `insert into variant_suggestions (workspace_id, post_variant_id, source, producer, base_text, suggested_text, content_hash) values ($1, $2, 'rules', 'x', 'a', 'b', 'h3')`, [wsA, variantB], { code: "23503", constraint: "variant_suggestions_variant_fk" });
+  await isolated(async () => {
+    await sugg(variantA, "shown", "rules", "same-hash");
+    try {
+      await sugg(variantA, "shown", "rules", "same-hash");
+      report(false, "the same suggestion twice on one tab", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "variant_suggestions_variant_hash_unique", "the same suggestion twice on one tab is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustFail("a 'copied' snapshot in workspace A pointing at a tab of workspace B", `insert into variant_copies (workspace_id, post_variant_id, text) values ($1, $2, 'copied text')`, [wsA, variantB], { code: "23503", constraint: "variant_copies_variant_fk" });
+  await mustWork("deleting a tab deletes its suggestions and copies (CASCADE)", async () => {
+    const p = await insPost(wsA, userA);
+    const v = await insVariant(wsA, p, connAx);
+    await sugg(v);
+    await client.query("insert into variant_copies (workspace_id, post_variant_id, text) values ($1, $2, 'c')", [wsA, v]);
+    await client.query("delete from posts where id = $1", [p]);
+    const r = await one("select (select count(*) from variant_suggestions where post_variant_id = $1)::int + (select count(*) from variant_copies where post_variant_id = $1)::int as n", [v]);
+    if (r.n !== 0) throw new Error("rows survived");
+  });
+
+  console.log("--- M5: platform apps, oauth states, one account per platform, account-level alerts (migration 0004) ---");
+  const insApp = (ws, platform, source = "user") =>
+    client.query(
+      `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source)
+       values ($1, $2, 'client-id', 'ciphertext', 1, 'http://127.0.0.1:3000/api/oauth/' || $2 || '/callback', $3)`,
+      [ws, platform, source],
+    );
+  await mustWork("a platform_apps row for X is accepted", async () => { await insApp(wsA, "x"); });
+  await mustFail("platform_apps with credential_source 'platform' (the CHECK is permanent: a self-host database cannot hold a platform-managed credential)", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source) values ($1, 'x', 'c', 'e', 1, 'http://127.0.0.1:3000/api/oauth/x/callback', 'platform')`, [wsA], { code: "23514", constraint: "platform_apps_credential_source_user_only" });
+  await mustFail("platform_apps with credential_source 'hosted'", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri, credential_source) values ($1, 'linkedin', 'c', 'e', 1, 'http://127.0.0.1:3000/api/oauth/linkedin/callback', 'hosted')`, [wsA], { code: "23514", constraint: "platform_apps_credential_source_user_only" });
+  await mustFail("platform_apps for a platform that has no OAuth (bluesky)", `insert into platform_apps (workspace_id, platform, client_id, client_secret_enc, key_version, redirect_uri) values ($1, 'bluesky', 'c', 'e', 1, 'http://127.0.0.1:3000/x')`, [wsA], { code: "23514", constraint: "platform_apps_platform_known" });
+  await isolated(async () => {
+    await insApp(wsA, "linkedin");
+    try {
+      await insApp(wsA, "linkedin");
+      report(false, "two platform_apps rows for the same workspace and platform", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "platform_apps_ws_platform_unique", "two platform_apps rows for the same workspace and platform are refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  const insState = (ws, user, platform = "x", purpose = "connect", extraCols = "", extraVals = []) =>
+    client.query(
+      `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at ${extraCols})
+       values ($1, $2, $3, 'hash-' || gen_random_uuid()::text, 'http://127.0.0.1:3000/api/oauth/x/callback', $4, now() + interval '10 minutes' ${extraVals.length ? ", " + extraVals.map((_, i) => `$${i + 5}`).join(", ") : ""})`,
+      [ws, user, platform, purpose, ...extraVals],
+    );
+  await mustWork("an oauth_states row is accepted", async () => { await insState(wsA, userA); });
+  await mustFail("oauth_states for a user of ANOTHER workspace", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'h-other', 'r', 'connect', now())`, [wsA, userB], { code: "23503", constraint: "oauth_states_user_fk" });
+  await mustFail("oauth_states with a made-up purpose", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'h-p', 'r', 'bogus', now())`, [wsA, userA], { code: "23514", constraint: "oauth_states_purpose_known" });
+  await mustFail("oauth_states with a verifier but no key version (a verifier nobody can decrypt)", `insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at, code_verifier_enc) values ($1, $2, 'x', 'h-v', 'r', 'connect', now(), 'c')`, [wsA, userA], { code: "23514", constraint: "oauth_states_verifier_has_key_version" });
+  await isolated(async () => {
+    await client.query(`insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'x', 'same-hash', 'r', 'connect', now())`, [wsA, userA]);
+    try {
+      await client.query(`insert into oauth_states (workspace_id, user_id, platform, state_hash, redirect_uri, purpose, expires_at) values ($1, $2, 'linkedin', 'same-hash', 'r', 'connect', now())`, [wsA, userA]);
+      report(false, "the same state hash twice", "was ACCEPTED");
+    } catch (e) {
+      report(e.code === "23505" && e.constraint === "oauth_states_state_hash_unique", "the same state hash twice is refused", `rejected: ${e.code} ${e.constraint}`);
+    }
+  });
+  await mustFail("a SECOND 'x' connection in the same workspace (different account) is refused by the unique index (test 40)", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) values ($1, $2, 'x', 'another-x-account', 'other', 'c', 1)`, [wsA, userA], { code: "23505", constraint: "connections_one_per_platform_m5" });
+  await mustFail("a second 'linkedin' connection in one workspace is refused", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version) select $1, $2, 'linkedin', 'li-' || n, 'li', 'c', 1 from generate_series(1, 2) n`, [wsA, userA], { code: "23505", constraint: "connections_one_per_platform_m5" });
+  await mustWork("several Bluesky connections in one workspace are still allowed (the index is partial)", async () => {
+    await insConn(wsA, userA, "bluesky", "bsky-1");
+    await insConn(wsA, userA, "bluesky", "bsky-2");
+  });
+  await mustFail("a connection with a made-up status", `insert into connections (workspace_id, user_id, platform, external_account_id, account_label, access_token_enc, key_version, status) values ($1, $2, 'bluesky', 'st', 'st', 'c', 1, 'bogus')`, [wsA, userA], { code: "23514", constraint: "connections_status_known" });
+  const insConnAlert = (ws, conn, kind, key) =>
+    client.query(`insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key) values ($1, $2, $3, 'discord', $4)`, [ws, conn, kind, key]);
+  await mustWork("an account-level alert (connection_expired, no post) is accepted", async () => { await insConnAlert(wsA, connAx, "connection_expired", "ce-1"); });
+  await mustFail("an alert about BOTH a post and an account", `insert into alerts (workspace_id, post_variant_id, connection_id, kind, channel, dedupe_key) values ($1, $2, $3, 'live', 'discord', 'both-1')`, [wsA, variantA, connAx], { code: "23514", constraint: "alerts_one_subject" });
+  await mustFail("an alert about NEITHER a post nor an account", `insert into alerts (workspace_id, kind, channel, dedupe_key) values ($1, 'live', 'discord', 'neither-1')`, [wsA], { code: "23514", constraint: "alerts_one_subject" });
+  await mustFail("an account-level alert in workspace A pointing at a connection of workspace B", `insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key) values ($1, $2, 'connection_expired', 'discord', 'xws-1')`, [wsA, connBx], { code: "23503", constraint: "alerts_connection_fk" });
+  await mustWork("the three new alert kinds are accepted", async () => {
+    await insConnAlert(wsA, connAx, "connection_expiring", "k-expiring");
+    await client.query(`insert into alerts (workspace_id, post_variant_id, kind, channel, dedupe_key) values ($1, $2, 'check_needed', 'ntfy', 'k-check')`, [wsA, variantA]);
   });
 
   console.log("--- deleting things (F2) ---");

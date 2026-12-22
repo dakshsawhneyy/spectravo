@@ -1,0 +1,33 @@
+{
+  "case": "post_422_unprocessable",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-08",
+    "LA-10"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 422,
+    "headers": {},
+    "body": {
+      "status": 422,
+      "code": "UNPROCESSABLE_ENTITY"
+    }
+  },
+  "bodyStatus": "UNKNOWN: LinkedIn's error body shape ({status, code}) is the documented one; A0 recorded no error body on POST. Classification uses the status only (LA-10).",
+  "unknown": [
+    "the response body (documented shape only)",
+    "that LinkedIn really answers this status for this case"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "failed",
+    "code": "unprocessable",
+    "retryable": false
+  }
+}

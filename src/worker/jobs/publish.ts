@@ -30,12 +30,17 @@ import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
 import { withDbRetry } from "@/lib/db-retry";
 import { credentialsFromRow, markConnectionExpired, saveRenewedCredentials, type ConnectionRow } from "@/lib/connections";
+import { expireConnection, LOGIN_REPLACED_CODE, type ExpiryReason } from "@/lib/connection-expiry";
 import type { PublishJobData } from "@/lib/queue";
+import { isHumanOnly } from "@/lib/human-only";
+import { cannotDecryptMessage, loginEndedPausedMessage, loginReplacedMessage, noProviderMessage, unexpectedErrorMessage } from "@/lib/platform-name";
 import { reuseKeyFrom } from "@/lib/retry-policy";
+import { costFor } from "@/platforms/rules/cost";
 import { dueWithinGraceSql, missedGraceSeconds } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
+import { capabilitiesOf } from "@/providers/capabilities";
 import type { Provider, PublishOutcome } from "@/providers/types";
-import { settleFailed, settleSucceeded } from "@/worker/jobs/settle";
+import { settleFailed, settlePaused, settleRetryNotCounted, settleSucceeded } from "@/worker/jobs/settle";
 
 type Claim = {
   variantId: string;
@@ -45,9 +50,25 @@ type Claim = {
   attemptId: string;
   attemptNumber: number;
   platformKey: string;
+  /** The connection's platform, so a sentence written after an unexpected error can say the true thing (S-159 F1). Null if the row is gone. */
+  platform: string | null;
 };
 
 export type PublishResult = "claimed-and-finished" | "skipped";
+
+/**
+ * What callProvider decided. Everything a provider can say, plus (M5a A3) one more thing only THIS file can decide: the login of a
+ * `pausesOnExpiry` provider has ended, nothing was sent, so the post is paused instead of failed. `expire` is set when this call is the
+ * one that learned of the ending (the platform said 401, or the login's own end date had passed) and the connection is still `active`;
+ * it is absent when the connection was already `expired` (the health job or another worker got there first).
+ */
+type Verdict = PublishOutcome & {
+  pause?: {
+    expire?: ExpiryReason;
+    /** S-165 F2: the login this verdict is about (connections.access_token_enc as read before any request). The expiry only applies to THIS login. Never logged. */
+    loginKey?: string;
+  };
+};
 
 /** Step 1. Returns null if somebody else already claimed this variant. */
 async function claim(variantId: string, providerFor: (platform: string) => Provider | null): Promise<Claim | null> {
@@ -104,6 +125,7 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
       attemptId: a.rows[0].id as string,
       attemptNumber,
       platformKey: platformKey ?? "",
+      platform: conn.rows[0]?.platform ?? null,
     };
   } catch (err) {
     await client.query("rollback").catch(() => {});
@@ -117,13 +139,13 @@ async function claim(variantId: string, providerFor: (platform: string) => Provi
 }
 
 /** Step 3. Attempt + variant (+ alert) move together, or not at all. */
-async function record(c: Claim, outcome: PublishOutcome): Promise<void> {
+async function record(c: Claim, outcome: Verdict): Promise<void> {
   // The platform has ALREADY answered; if Postgres blinks right now, wait and write again
   // (every statement is a compare-and-set, so repeating the transaction is harmless).
   await withDbRetry(() => recordOnce(c, outcome));
 }
 
-async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
+async function recordOnce(c: Claim, outcome: Verdict): Promise<void> {
   const client: PoolClient = await getPool().connect();
   try {
     await client.query("begin");
@@ -131,11 +153,16 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
     // the sweeper already flagged unknown (e.g. a very slow call).
     const where = "id = $1 and status in ('started', 'unknown')";
     if (outcome.outcome === "succeeded") {
+      // M5b (B3): the estimate is stored with the attempt at the moment it succeeds (prices change; an old row must keep the price of its day).
+      // The ONE price function, costFor; null for every platform that does not charge per post, so Bluesky rows are written exactly as before.
+      const plat = await client.query("select platform from connections where id = $1 and workspace_id = $2", [c.connectionId, c.workspaceId]);
+      const est = costFor(String(plat.rows[0]?.platform ?? ""), c.text);
       const r = await client.query(
         `update publish_attempts set status = 'succeeded', finished_at = now(),
-                external_post_id = $2, external_url = $3, error_code = null, error_message = null
+                external_post_id = $2, external_url = $3, error_code = null, error_message = null,
+                est_cost_micro_usd = $4, cost_basis = $5
           where ${where}`,
-        [c.attemptId, outcome.externalPostId, outcome.externalUrl],
+        [c.attemptId, outcome.externalPostId, outcome.externalUrl, est?.microUsd ?? null, est?.basis ?? null],
       );
       if (r.rowCount === 1) {
         await settleSucceeded(client, {
@@ -153,7 +180,24 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
           where ${where}`,
         [c.attemptId, outcome.code, outcome.message],
       );
-      if (r.rowCount === 1) {
+      if (r.rowCount === 1 && outcome.pause) {
+        // M5a A3: the login ended and nothing was sent. The attempt is `failed` (proven not sent), the post is HELD, not failed: no retry
+        // time, no "failed" alert, no retry budget used (the budget restarts when the person reconnects). The connection is flipped first
+        // when this call was the one that learned of it (lock order: connection, then posts), all in this ONE transaction.
+        // S-165 F2: the flip is bound to the login this call USED. If the person reconnected meanwhile, the answer was for the OLD login:
+        // the new one is left alone and this refusal is settled like any other refused post (a retry with the login that is saved now).
+        const ended = outcome.pause.expire
+          ? await expireConnection(client, { workspaceId: c.workspaceId, connectionId: c.connectionId, reason: outcome.pause.expire, onlyIfLoginKey: outcome.pause.loginKey })
+          : null;
+        if (ended?.loginChanged) {
+          await client.query("update publish_attempts set error_code = $2, error_message = $3 where id = $1", [c.attemptId, LOGIN_REPLACED_CODE, loginReplacedMessage(c.platform ?? "")]);
+          // S-168 G1: the sentence stored just above PROMISES "Spectravo will try again with the new login". settleFailed would make that false on the
+          // last attempt of the budget (the post would end Failed), so this refusal, which Spectravo itself caused, is not counted against the budget.
+          await settleRetryNotCounted(client, { workspaceId: c.workspaceId, variantId: c.variantId });
+        } else {
+          await settlePaused(client, { workspaceId: c.workspaceId, variantId: c.variantId });
+        }
+      } else if (r.rowCount === 1) {
         await settleFailed(client, {
           workspaceId: c.workspaceId,
           variantId: c.variantId,
@@ -179,35 +223,48 @@ async function recordOnce(c: Claim, outcome: PublishOutcome): Promise<void> {
   }
 }
 
-async function callProvider(c: Claim, providerFor: (platform: string) => Provider | null): Promise<PublishOutcome> {
+async function callProvider(c: Claim, providerFor: (platform: string) => Provider | null): Promise<Verdict> {
   const r = await getPool().query(
     `select id, workspace_id, platform, external_account_id, account_label,
-            access_token_enc, refresh_token_enc, key_version, status
+            access_token_enc, refresh_token_enc, key_version, status,
+            (hard_expires_at is not null and hard_expires_at <= now()) as end_date_passed
        from connections where id = $1 and workspace_id = $2`,
     [c.connectionId, c.workspaceId],
   );
-  const row = r.rows[0] as ConnectionRow | undefined;
+  const row = r.rows[0] as (ConnectionRow & { end_date_passed: boolean }) | undefined;
   // Everything below is refused BEFORE any request is sent, so it is a definite "not posted".
   if (!row) {
     return { outcome: "failed", code: "no_connection", retryable: false, message: "The connected account no longer exists. Nothing was posted." };
   }
   const provider = providerFor(row.platform);
   if (!provider || !c.platformKey) {
-    return { outcome: "failed", code: "no_provider", retryable: false, message: `Spectravo cannot post to "${row.platform}" yet. Nothing was posted.` };
+    return { outcome: "failed", code: "no_provider", retryable: false, message: noProviderMessage(row.platform) };
+  }
+  const pauses = capabilitiesOf(provider).pausesOnExpiry;
+  if (pauses && row.status !== "active") {
+    // M5a A3 (design 5c, "Claim races the health job"): the login ended after this post was claimed. Nothing is sent. Held, not failed.
+    return { outcome: "failed", code: "connection_expired", retryable: false, message: loginEndedPausedMessage(row.platform), pause: {} };
+  }
+  if (pauses && row.end_date_passed) {
+    // The login's own end date has passed but the health job has not run yet (it runs every 5 minutes): do not send a request that
+    // cannot work. This call is the one that learns of it, so it flips the connection (one alert, whoever is first).
+    return { outcome: "failed", code: "connection_expired", retryable: false, message: loginEndedPausedMessage(row.platform), pause: { expire: "token_expired", loginKey: row.access_token_enc } };
   }
   if (row.status !== "active") {
     return { outcome: "failed", code: "connection_inactive", retryable: false, message: "The account needs to be reconnected. Nothing was posted." };
   }
   let credentials;
   try {
-    credentials = credentialsFromRow(row);
+    // A login with no refresh token by design (LinkedIn: capabilities.refresh "none") is not a damaged row. Bluesky says "session", so for
+    // it a missing refresh token still throws exactly as before M5.
+    credentials = credentialsFromRow(row, { refreshTokenOptional: capabilitiesOf(provider).refresh === "none" });
   } catch {
     // Wrong/missing ENCRYPTION_KEY or a damaged row. The message says what to check (never the secret).
     return {
       outcome: "failed",
       code: "cannot_decrypt",
       retryable: false,
-      message: "Spectravo could not unlock the saved Bluesky login (is ENCRYPTION_KEY the one used when you connected?). Reconnect Bluesky. Nothing was posted.",
+      message: cannotDecryptMessage(row.platform),
     };
   }
   const outcome = await provider.publish({
@@ -216,8 +273,12 @@ async function callProvider(c: Claim, providerFor: (platform: string) => Provide
     platformKey: c.platformKey,
     onCredentialsRefreshed: (next) => saveRenewedCredentials(c.connectionId, c.workspaceId, next),
   });
-  if (outcome.outcome === "failed" && outcome.code === "reconnect_needed") {
-    await markConnectionExpired(c.connectionId, c.workspaceId);
+  if (outcome.outcome === "failed" && (outcome.code === "reconnect_needed" || outcome.code === "connection_expired")) {
+    if (pauses) {
+      // The platform itself says the login is dead (LinkedIn 401, LA-08). Same road as the claim race, plus the connection flip.
+      return { ...outcome, pause: { expire: "token_rejected", loginKey: row.access_token_enc } };
+    }
+    if (outcome.code === "reconnect_needed") await markConnectionExpired(c.connectionId, c.workspaceId); // Bluesky, exactly as before M5
   }
   return outcome;
 }
@@ -232,7 +293,7 @@ export async function publishVariant(
     console.log(`worker: variant ${variantId} already claimed or not due, skipping`);
     return "skipped";
   }
-  let outcome: PublishOutcome;
+  let outcome: Verdict;
   try {
     outcome = await callProvider(c, providerFor);
   } catch (err) {
@@ -242,7 +303,7 @@ export async function publishVariant(
     outcome = {
       outcome: "unknown",
       code: "internal_error",
-      message: "Spectravo hit an unexpected error while posting. The post may or may not have gone out. We are checking.",
+      message: unexpectedErrorMessage(c.platform, c.platform ? isHumanOnly(c.platform, providerFor) : false),
     };
   }
   await record(c, outcome);

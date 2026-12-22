@@ -32,6 +32,12 @@
       "@/providers/*": [
         "../src/providers/*"
       ],
+      "@/platforms/*": [
+        "../src/platforms/*"
+      ],
+      "twitter-text": [
+        "./node_modules/@types/twitter-text"
+      ],
       "@/db/*": [
         "../src/db/*"
       ]

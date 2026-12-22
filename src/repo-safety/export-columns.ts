@@ -1,0 +1,135 @@
+// The export's ALLOW-LIST (M6, S-155): every column of every table in src/db/schema.ts has one decision written down here.
+//
+//   exported  the export may read it AND write it into the file (a post's text, a status, a time, an account's name).
+//   filter    the export may read it to find or join rows (workspace_id, a foreign key), but it never goes into the file.
+//   left_out  harmless, but NOT in the export (today). Moving it to `exported` is a decision with a test, not an accident.
+//   secret    a credential, or something that lets another person act as you or read what is hidden: tokens and their key versions,
+//             password hash, two-factor secret and recovery codes, session and known-browser hashes, OAuth state, app secrets, the
+//             idempotency and platform keys, anything in a generic key/value store. NEVER read by the export, in any form.
+//
+// WHY AN ALLOW-LIST: a deny-list (a list of secret column names) is silent about a column added next month. src/repo-safety/export-columns.test.ts
+// compares this file with schema.ts and with the real database: a column that is not written down here FAILS the test, so whoever adds
+// it has to say which of the four it is. Over-classify when unsure: `secret` costs nothing, a leaked column cannot be taken back.
+// export.ts is checked against this file too: every column its queries name must be `exported` or `filter`, and no `secret` name may appear.
+
+export type ColumnClass = "exported" | "filter" | "left_out" | "secret";
+
+const list = (s: string): string[] => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+function table(c: { exported?: string; filter?: string; left_out?: string; secret?: string }): Record<string, ColumnClass> {
+  const out: Record<string, ColumnClass> = {};
+  for (const cls of ["exported", "filter", "left_out", "secret"] as const) {
+    for (const col of list(c[cls] ?? "")) {
+      if (out[col]) throw new Error(`export-columns: "${col}" is listed twice in one table`);
+      out[col] = cls;
+    }
+  }
+  return out;
+}
+
+export const EXPORT_COLUMNS: Record<string, Record<string, ColumnClass>> = {
+  posts: table({
+    exported: "id, body, created_at, updated_at",
+    filter: "workspace_id",
+    left_out: "user_id, client_request_id, revision",
+  }),
+  post_variants: table({
+    exported:
+      "id, post_id, pending_platform, body, linked, included, thread_position, status, scheduled_at, scheduled_timezone, retry_at, published_at, external_post_id, external_url, created_at, updated_at",
+    filter: "workspace_id, connection_id",
+    left_out: "attempts_at_schedule",
+  }),
+  connections: table({
+    exported: "platform, account_label, status, created_at, hard_expires_at",
+    filter: "id, workspace_id",
+    left_out: "user_id, external_account_id, status_reason, scopes, last_check, last_check_at, updated_at",
+    secret: "access_token_enc, refresh_token_enc, key_version, token_expires_at",
+  }),
+  publish_attempts: table({
+    exported: "post_variant_id, attempt_number, status, started_at, finished_at, error_code, error_message, external_url",
+    filter: "workspace_id",
+    // est_cost_micro_usd / cost_basis (migration 0008, M5b): the spend ESTIMATE. Not secret; not exported yet (see docs/export.md).
+    left_out: "id, external_post_id, est_cost_micro_usd, cost_basis, created_at",
+    secret: "idempotency_key, platform_key",
+  }),
+  variant_copies: table({
+    exported: "post_variant_id, text, copied_at",
+    filter: "id, workspace_id",
+  }),
+  variant_suggestions: table({
+    exported: "post_variant_id, source, producer, base_text, suggested_text, suggested_parts, status, created_at, resolved_at",
+    filter: "id, workspace_id",
+    left_out: "content_hash",
+  }),
+  users: table({
+    exported: "timezone",
+    filter: "id, workspace_id",
+    left_out: "email, display_name, created_at, updated_at",
+    secret: "password_hash, totp_secret_enc, totp_key_version, totp_enabled_at, totp_last_step",
+  }),
+  // ---- tables the export never reads ----
+  workspaces: table({ left_out: "id, name, created_at, updated_at" }),
+  alerts: table({
+    left_out: "id, workspace_id, post_variant_id, connection_id, kind, channel, status, tries, next_try_at, sent_at, created_at",
+    secret: "dedupe_key, last_error",
+  }),
+  hello_log: table({ left_out: "id, message, created_at" }),
+  sessions: table({ left_out: "workspace_id, user_id, expires_at, created_at", secret: "id, token_hash" }),
+  recovery_codes: table({ left_out: "id, workspace_id, user_id, used_at, created_at", secret: "code_hash" }),
+  login_attempts: table({ left_out: "id, bucket, at", secret: "key_hash" }),
+  known_browsers: table({ left_out: "id, workspace_id, user_id, expires_at, created_at", secret: "token_hash" }),
+  platform_apps: table({
+    left_out: "id, workspace_id, platform, client_id, redirect_uri, credential_source, created_at, updated_at",
+    secret: "client_secret_enc, key_version",
+  }),
+  oauth_states: table({
+    left_out: "id, workspace_id, user_id, platform, redirect_uri, purpose, expected_account_id, created_at, expires_at",
+    secret: "state_hash, code_verifier_enc, key_version",
+  }),
+  // A generic key/value store can hold anything, so both columns are secret until a key is promised to be harmless.
+  settings: table({ left_out: "id, workspace_id, created_at, updated_at", secret: "key, value" }),
+};
+
+/**
+ * What is wrong with the classification, given the columns the schema (or the database) really has: `real` maps table -> column names.
+ * Empty = fine. Pure, so a test can feed it a schema with one column added and watch it complain.
+ */
+export function classificationProblems(real: Record<string, string[]>, classes: Record<string, Record<string, ColumnClass>> = EXPORT_COLUMNS): string[] {
+  const out: string[] = [];
+  for (const [t, cols] of Object.entries(real)) {
+    const known = classes[t];
+    if (!known) {
+      out.push(`table "${t}" is not classified in export-columns.ts (say, for each column: exported, filter, left_out or secret)`);
+      continue;
+    }
+    for (const c of cols) {
+      if (!known[c]) out.push(`column "${t}.${c}" is not classified in export-columns.ts`);
+      else if (looksLikeCredential(c) && known[c] !== "secret" && !NOT_SECRET_DESPITE_NAME[`${t}.${c}`]) out.push(`column "${t}.${c}" looks like a credential but is classified "${known[c]}"`);
+    }
+    for (const c of Object.keys(known)) if (!cols.includes(c)) out.push(`export-columns.ts lists "${t}.${c}", which the schema does not have`);
+  }
+  for (const t of Object.keys(classes)) if (!real[t]) out.push(`export-columns.ts lists table "${t}", which the schema does not have`);
+  for (const k of Object.keys(NOT_SECRET_DESPITE_NAME)) {
+    const [t, c] = k.split(".");
+    if (!real[t]?.includes(c)) out.push(`NOT_SECRET_DESPITE_NAME names "${k}", which does not exist`);
+    else if (classes[t]?.[c] === "secret" || classes[t]?.[c] === "exported") out.push(`NOT_SECRET_DESPITE_NAME "${k}" should be left_out or filter, not ${classes[t]?.[c]}`);
+  }
+  return out;
+}
+
+/**
+ * Names that LOOK like a credential. A column with such a name must be `secret`, unless it is listed in NOT_SECRET_DESPITE_NAME with the reason.
+ * S-157 (S-156 finding 3): added bearer, jwt, auth, otp, pat, pin, salt, signature, private, passphrase. The three short ones (otp, pat, pin)
+ * only count as a whole word between underscores (`login_pat`, `pin`, `otp_code`), because as a substring they hit path, pattern, mapping,
+ * spinner and so on, and a guard that cries wolf gets switched off. Use looksLikeCredential(), which also skips the harmless words below.
+ */
+export const SECRET_LOOKING = /token|secret|password|hash|cipher|_enc$|key|session|cookie|totp|recovery|webhook|credential|verifier|state|bearer|jwt|auth|(?:^|_)(?:otp|pat|pin)(?:_|$)|salt|signature|private|passphrase/i;
+/** Ordinary words that contain a credential-looking piece (`author` contains `auth`). They are removed from a name before it is judged. */
+export const HARMLESS_WORDS = /author(?!i[sz])/gi; // `authorization` / `authorised` are not harmless
+export function looksLikeCredential(column: string): boolean {
+  return SECRET_LOOKING.test(column.replace(HARMLESS_WORDS, "x"));
+}
+export const NOT_SECRET_DESPITE_NAME: Record<string, string> = {
+  "variant_suggestions.content_hash": "a fingerprint of the suggested text, used to skip duplicates; not a credential and not exported",
+  "platform_apps.credential_source": "says where the app's keys came from (a label), holds no key",
+};

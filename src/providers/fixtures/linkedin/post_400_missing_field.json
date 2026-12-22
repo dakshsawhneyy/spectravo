@@ -1,0 +1,33 @@
+{
+  "case": "post_400_missing_field",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-08",
+    "LA-10"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 400,
+    "headers": {},
+    "body": {
+      "status": 400,
+      "code": "MISSING_FIELD"
+    }
+  },
+  "bodyStatus": "UNKNOWN: LinkedIn's error body shape ({status, code}) is the documented one; A0 recorded no error body on POST. Classification uses the status only (LA-10).",
+  "unknown": [
+    "the response body (documented shape only)",
+    "that LinkedIn really answers this status for this case"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "failed",
+    "code": "bad_request",
+    "retryable": false
+  }
+}

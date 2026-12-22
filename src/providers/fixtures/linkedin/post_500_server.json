@@ -1,0 +1,28 @@
+{
+  "case": "post_500_server",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-09"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/rest/posts",
+    "bodyShape": "as post_created_201"
+  },
+  "response": {
+    "status": 500,
+    "headers": {},
+    "body": null
+  },
+  "bodyStatus": "UNKNOWN: whether LinkedIn sends a body with this status was not recorded.",
+  "unknown": [
+    "the response body (documented shape only)",
+    "that LinkedIn really answers this status for this case"
+  ],
+  "expect": {
+    "kind": "post",
+    "outcome": "unknown",
+    "code": "http_500"
+  }
+}

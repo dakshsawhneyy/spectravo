@@ -15,15 +15,81 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+
+  # Dependency audit (design 17.4, test 67): a high or critical advisory in a shipped dependency fails the build, unless
+  # docs/security-exceptions.md holds an unexpired line for it. Fails closed if npm audit cannot run.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check:audit
+
+  # The real built app (tests 62f, 77b, 63): build with canary secrets and look for them in the browser bundle, start
+  # `npm start` and prove it listens on 127.0.0.1 only, and read the security headers off the running server.
+  built-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check:built-app
+
+  # M5 gates that need the real build or the real server process (S-135 F4; designs tests 58, 60, 64):
+  #   * test 60: a dummy src/hosted/x.ts must not reach .next, dist or the Docker image (real `npm run build`, `build:worker`, `docker build`),
+  #     and the same run with the dummy imported on purpose must FAIL (--canary: proves the search can see it);
+  #   * test 64: the built server prints nothing from the OAuth callback's query; `next dev` prints nothing either; a stub that does print
+  #     is caught (--canary);
+  #   * test 58: the built server exits with code 1 and a plain sentence on SPECTRAVO_MODE of the other mode, and on a typo.
+  # No secrets, no database. The gate script removes its dummy file again, even when it fails.
+  m5-built-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Hosted-code gate (test 60), real builds and the real Docker build
+        run: npm run check:hosted-gate -- --docker
+      - name: Hosted-code gate canary (the dummy is imported on purpose, so the search must find it)
+        run: npm run check:hosted-gate -- --canary
+      # The two gate runs above leave a build behind that may contain the dummy, so build clean before the server checks.
+      - run: npm run build
+      - name: Built server, callback logging (test 64) and refused mode (test 58)
+        run: npm run check:callback-logging
+      - name: Dev server prints nothing from the callback either
+        run: npm run check:callback-logging -- --dev
+      - name: Canary, the check can see a server that does print
+        run: npm run check:callback-logging -- --canary
 
   # The migration must apply to a brand-new, EMPTY Postgres, and the database must
   # then really refuse the bad states the schema promises to prevent. (This is the
@@ -47,21 +113,20 @@ jobs:
     env:
       DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
-      - name: schema.ts and the committed migration agree
-        run: |
-          npx drizzle-kit generate
-          if [ -n "$(git status --porcelain -- drizzle)" ]; then
-            echo "src/db/schema.ts changed but drizzle/ was not regenerated (npm run db:generate):"
-            git status --porcelain -- drizzle
-            exit 1
-          fi
+      # drizzle-kit does NOT fail on two snapshots with the same parent: it prints "collision", writes nothing and exits 0, so the old
+      # "generate, then git status" passed without checking (S-140 N3). The script also checks the journal order (a migration whose `when`
+      # is not later than the one before it is silently skipped on a database that already ran the earlier one: S-140 N1).
+      - name: schema.ts and the committed migrations agree, and the journal is in order
+        run: npm run check:drizzle
 
       - name: Apply the migration to the empty database
         run: npm run db:migrate
@@ -91,8 +156,13 @@ jobs:
     env:
       # docker-compose.yml has no default project name (see its top comment); a fresh CI checkout has no .env.
       COMPOSE_PROJECT_NAME: spectravo-ci
+      # ... and no default database password either (it stops with "run sh install.sh" without one). This one only lives
+      # for this job's throw-away database.
+      POSTGRES_PASSWORD: ci-only
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Start the stack (build image, wait until every healthcheck passes)
         run: docker compose up -d --build --wait --wait-timeout 180

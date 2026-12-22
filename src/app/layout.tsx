@@ -7,6 +7,10 @@ import "./globals.css";
 // We use the `geist` npm package (the font files ship inside it) instead of
 // next/font/google, so building the Docker image never has to reach Google.
 
+// Every page is drawn per request (S-136): the Content-Security-Policy carries a fresh nonce for each page view (src/proxy.ts), and a
+// page that was built ahead of time (the 404 page, for one) would have scripts without it, which the browser then refuses.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Spectravo",
   description: "Write once, post to X, LinkedIn and Bluesky. Run it yourself.",

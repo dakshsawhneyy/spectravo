@@ -1,0 +1,3 @@
+ALTER TABLE "publish_attempts" ADD COLUMN "est_cost_micro_usd" integer;--> statement-breakpoint
+ALTER TABLE "publish_attempts" ADD COLUMN "cost_basis" text;--> statement-breakpoint
+ALTER TABLE "publish_attempts" ADD CONSTRAINT "publish_attempts_cost_pair" CHECK (("publish_attempts"."est_cost_micro_usd" is null) = ("publish_attempts"."cost_basis" is null) and ("publish_attempts"."est_cost_micro_usd" is null or "publish_attempts"."est_cost_micro_usd" >= 0));

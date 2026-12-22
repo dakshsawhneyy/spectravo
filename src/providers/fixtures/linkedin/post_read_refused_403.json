@@ -1,0 +1,27 @@
+{
+  "case": "post_read_refused_403",
+  "source": "recorded",
+  "recordedOn": "2026-12-18",
+  "facts": [
+    "LA-03"
+  ],
+  "request": {
+    "method": "GET",
+    "path": "/rest/posts/{urn}",
+    "bodyShape": "none"
+  },
+  "response": {
+    "status": 403,
+    "headers": {},
+    "body": {
+      "code": "ACCESS_DENIED"
+    }
+  },
+  "bodyStatus": "recorded: the code word only",
+  "unknown": [
+    "the rest of the error body (message text, serviceErrorCode) was not recorded"
+  ],
+  "expect": {
+    "kind": "fake_matches"
+  }
+}

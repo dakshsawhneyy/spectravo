@@ -12,6 +12,10 @@
 #      COMPOSE_PROJECT_NAME, so every copy of the repo is its own Docker project: its own containers,
 #      database volume and image. Creates .env from .env.example if missing, and fills in ENCRYPTION_KEY
 #      if it is empty. The key is never printed and an existing key is never replaced.
+#      Also fills in POSTGRES_PASSWORD: a new install gets a random one (32 letters and digits, never printed); an
+#      existing install keeps the password its database already has (it never invents a new one for an old database).
+#      Also sets APP_BASE_URL=http://127.0.0.1:<port> (the one address the Connect pages and alert links use) on a new install; an
+#      older default (http://localhost:<port>) is changed only when you run this script again, and a value you chose is kept.
 #   4. `docker compose up -d --build`, then waits for /api/health to say {"ok":true,"db":"up"}.
 #
 # It needs no Node. Optional settings (environment variables):
@@ -106,17 +110,20 @@ pick_project() {
   esac
 }
 
-# set_env_var NAME VALUE: put NAME=VALUE in .env (replace the first NAME= line, or add one at the end).
+# set_env_var NAME VALUE: put NAME=VALUE in .env (replace the LAST NAME= line, or add one at the end).
+# LAST, because get_env_var reads the last line and Docker Compose lets the last line win: reading and writing must use the same line
+# (S-169 L1: with two APP_BASE_URL lines the first was rewritten, the last stayed, and every run said "Changed"). Lines that are not NAME= stay as they are.
 # The value goes to awk through the environment, not the command line, so it never shows up in `ps`.
 set_env_var() {
   KEY_TMP=".env.tmp.$$"
   ( umask 077
     SET_NAME="$1" SET_VALUE="$2" awk '
-      BEGIN { n = ENVIRON["SET_NAME"]; v = ENVIRON["SET_VALUE"]; done = 0 }
-      index($0, n "=") == 1 && !done { print n "=" v; done = 1; next }
+      BEGIN { n = ENVIRON["SET_NAME"]; v = ENVIRON["SET_VALUE"]; last = 0 }
+      NR == FNR { if (index($0, n "=") == 1) last = FNR; next }
+      FNR == last { print n "=" v; next }
       { print }
-      END { if (!done) print n "=" v }
-    ' .env > "$KEY_TMP" )
+      END { if (!last) print n "=" v }
+    ' .env .env > "$KEY_TMP" )
   chmod 600 "$KEY_TMP" 2>/dev/null || true
   mv "$KEY_TMP" .env
   KEY_TMP=""
@@ -126,6 +133,111 @@ set_env_var() {
 get_env_var() {
   [ -f .env ] || return 0
   sed -n "s/^$1=//p" .env | tr -d '\r \t"'"'" | tail -n 1
+}
+
+# ensure_app_base_url PORT OLD_PORT: the address Spectravo tells the platforms to send you back to (M5a, decision D11).
+# New installs get http://127.0.0.1:PORT: the connect pages need ONE address that both the page you sign in at and the
+# platform's callback share, and 127.0.0.1 is the one X documents for local use. Nothing is changed by itself on an update;
+# only when this script is run again, and then ONLY a value this script (or the .env.example default) wrote earlier:
+#   unset                                            -> written (a silent default would register the wrong callback)
+#   http://localhost:3000, http://localhost:3000/,
+#   http://localhost:<PORT or OLD_PORT>,
+#   http://127.0.0.1:3000/ , http://127.0.0.1:<OLD_PORT>   -> rewritten to http://127.0.0.1:PORT, with one line saying so
+#   anything else (a value you chose)                -> kept, untouched
+# OLD_PORT is SPECTRAVO_PORT as .env had it before this run (empty = the default, 3000: a run at the default port does not save it, so
+# `SPECTRAVO_PORT=3035 sh install.sh` after a first plain run must still move http://127.0.0.1:3000 to :3035).
+ensure_app_base_url() {
+  eab_port="$1"
+  eab_old="${2:-}"
+  eab_existing="${3:-no}" # "yes" when this .env already held an ENCRYPTION_KEY before this run: an install somebody has been using
+  eab_want="http://127.0.0.1:$eab_port"
+  eab_cur=$(get_env_var APP_BASE_URL)
+  if [ "$eab_cur" = "$eab_want" ]; then
+    return 0
+  fi
+  eab_ours=0
+  # A first run at the default port never saves SPECTRAVO_PORT (3000 is the default), so an empty OLD_PORT means the old port was 3000 (S-169 F2).
+  eab_prev="${eab_old:-3000}"
+  case "$eab_cur" in
+    http://localhost:3000 | http://localhost:3000/ | http://127.0.0.1:3000/ | "http://localhost:$eab_port") eab_ours=1 ;;
+    "http://localhost:$eab_prev" | "http://127.0.0.1:$eab_prev") eab_ours=1 ;;
+  esac
+  if [ -z "$eab_cur" ]; then
+    set_env_var APP_BASE_URL "$eab_want"
+    say "Set APP_BASE_URL=$eab_want in .env (the address the Connect pages and the alert links use)."
+    # An install somebody has been using was opened at http://localhost:<port> (the old README), and the sign-in belongs to one address (S-169 L5).
+    if [ "$eab_existing" = yes ]; then
+      say "This copy was set up before: open Spectravo at $eab_want from now on (not at localhost) and sign in once more."
+    fi
+  elif [ "$eab_ours" -eq 1 ]; then
+    set_env_var APP_BASE_URL "$eab_want"
+    say "Changed APP_BASE_URL from $eab_cur to $eab_want in .env. Open Spectravo at the new address and sign in once more."
+  else
+    say "APP_BASE_URL is already set in .env: keeping it."
+  fi
+}
+
+# Print 32 random characters, letters and digits ONLY (A-Za-z0-9), and nothing else. Never print it anywhere else.
+# Why only letters and digits: docker-compose.yml puts the password raw inside the database URLs (user, password, host),
+# so a "/", "+" or "=" (what base64 gives, as for ENCRYPTION_KEY) would break the connection of every new install.
+# 32 characters out of 62 is about 190 bits. The password is not guessable and is never in the repository.
+gen_db_password() {
+  attempts=0
+  while [ "$attempts" -lt 5 ]; do
+    attempts=$((attempts + 1))
+    pw=""
+    if [ -r /dev/urandom ]; then
+      # LC_ALL=C: tr must see bytes (macOS refuses random bytes in a UTF-8 locale). head closes the pipe once it has 32.
+      pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 32 || true)
+    fi
+    if [ "${#pw}" -ne 32 ] && command -v openssl >/dev/null 2>&1; then
+      pw=$(openssl rand -base64 96 2>/dev/null | LC_ALL=C tr -dc 'A-Za-z0-9' | head -c 32 || true)
+    fi
+    case "$pw" in
+      *[!A-Za-z0-9]*) pw="" ;;   # belt and braces: anything else is rejected
+    esac
+    if [ "${#pw}" -eq 32 ]; then
+      printf '%s' "$pw"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Make sure .env holds a database password that matches the database. Needs $project (set by pick_project).
+#   1. .env already has a real password: keep it. It is never replaced.
+#   2. .env has none (empty/missing), or still the old public default "change-me":
+#        a. this project's database volume ALREADY exists: that database was created with the old default
+#           (compose used "change-me" when .env had no password). Write that value into .env so it keeps working,
+#           and say so. NEVER invent a new password for an existing volume: Postgres only reads POSTGRES_PASSWORD
+#           when it creates the database, so a new one would lock web and worker out of the data.
+#        b. there is no volume yet (a fresh install): write a random password.
+ensure_db_password() {
+  current=$(get_env_var POSTGRES_PASSWORD)
+  volume_exists=no
+  # Ask Docker for the list and stop if it cannot answer: guessing "no volume" could lock an install out of its data.
+  volumes=$(docker volume ls -q </dev/null 2>/dev/null) || fail "Could not ask Docker which database volumes exist." \
+    "Nothing was changed. Check that Docker is running ('docker volume ls'), then run this again."
+  if printf '%s\n' "$volumes" | grep -qx "${project}_pgdata"; then volume_exists=yes; fi
+
+  case "$current" in
+    '' | change-me)
+      if [ "$volume_exists" = yes ]; then
+        [ "$current" = change-me ] || set_env_var POSTGRES_PASSWORD change-me
+        say "Your existing database (volume ${project}_pgdata) was created with the old public default password."
+        say "Kept it in .env so your data keeps working. Do not just type a new one: Postgres would refuse it."
+        say "To change it safely: docker compose exec postgres psql -U spectravo -c \"ALTER USER spectravo PASSWORD 'NEW'\""
+        say "(NEW = letters and digits only), then put the same NEW in POSTGRES_PASSWORD in .env and run: docker compose up -d"
+      else
+        new_pw=$(gen_db_password) || fail "Could not generate a random database password." \
+          "Neither /dev/urandom nor 'openssl rand' worked here." \
+          "Put a password of letters and digits only on the POSTGRES_PASSWORD= line of .env yourself, then run this again."
+        set_env_var POSTGRES_PASSWORD "$new_pw"
+        new_pw=""
+        say "Generated a random database password and saved it in .env (not shown here)."
+      fi ;;
+    *) say "POSTGRES_PASSWORD is already set in .env: keeping it (never replaced)." ;;
+  esac
 }
 
 # Print the folder in a form that can be pasted after `cd` (quoted only if it needs it).
@@ -317,6 +429,9 @@ main() {
     say "Lose it and those tokens cannot be read again (you would reconnect your accounts)."
   fi
 
+  # The database password. A new install gets a random one; an existing install keeps the one it has (see ensure_db_password).
+  ensure_db_password
+
   # -------------------------------------------------------------------------------------------
   step "4/5 Starting Spectravo (the first build takes a few minutes)"
 
@@ -357,25 +472,9 @@ main() {
     say "Saved SPECTRAVO_PORT=$port in .env so it sticks."
   fi
 
-  # Links inside alerts use APP_BASE_URL. Keep it pointing at the port we are really using, but ONLY when
-  # it is unset, still the default, or the address we wrote for the previous port: a value you chose is
-  # never touched. (This also runs when you go back to 3000, and writes nothing if nothing changes.)
-  want_base="http://localhost:$port"
-  current_base=$(get_env_var APP_BASE_URL)
-  if [ "$current_base" = "$want_base" ] || { [ "$port" = "3000" ] && [ "$current_base" = "http://localhost:3000/" ]; }; then
-    :   # already right
-  else
-    case "$current_base" in
-      '' | http://localhost:3000 | http://localhost:3000/ | "http://localhost:$env_port")
-        if [ -z "$current_base" ] && [ "$port" = "3000" ]; then
-          :   # unset at the default port: the app's default is already right
-        else
-          set_env_var APP_BASE_URL "$want_base"
-          say "Set APP_BASE_URL=$want_base in .env so links in alerts match your port."
-        fi ;;
-      *) say "APP_BASE_URL is already set in .env: keeping it." ;;
-    esac
-  fi
+  # APP_BASE_URL is the one address the Connect pages and the alert links use. A NEW install gets http://127.0.0.1:<port>;
+  # a value you chose is never touched (see ensure_app_base_url above).
+  ensure_app_base_url "$port" "$env_port" "$([ -n "$existing_key" ] && echo yes || echo no)"
 
   docker compose up -d --build </dev/null || fail "'docker compose up -d --build' failed." \
     "Read the error just above. Useful next steps:" \
@@ -406,7 +505,10 @@ main() {
   fi
 
   printf '\nSpectravo is running.\n'
-  printf '\n  Open http://localhost:%s\n\n' "$port"
+  # The address you opened Spectravo at must be the address in APP_BASE_URL (your sign-in belongs to one address; the Connect pages check it).
+  shown=$(get_env_var APP_BASE_URL)
+  [ -n "$shown" ] || shown="http://127.0.0.1:$port"
+  printf '\n  Open Spectravo at %s\n\n' "$shown"
   say "Health check: $(printf '%s' "$body")"
   say "Back up .env (it holds your encryption key). Do not commit it or share it."
   say "Stop:               docker compose down      (your data is kept)"

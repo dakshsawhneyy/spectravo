@@ -1,8 +1,8 @@
 // Post states rendered with the app's REAL wording code (runs at build time only).
-//   ../src/lib/status.ts               describeVariant(): label + explanation per state
+//   ../src/lib/status-words.ts         describeVariantPure(): label + explanation per state (the pure half of status.ts)
 //   ../src/providers/bluesky-errors.ts the plain-language Bluesky error texts
 //   ../src/lib/retry-policy.ts         how many tries a post gets
-import { describeVariant, type VariantView } from "@/lib/status";
+import { describeVariantPure as describeVariant, type VariantView } from "@/lib/status-words";
 import { explainRateLimited, explainRefusal } from "@/providers/bluesky-errors";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "@/lib/retry-policy";
 import type { BuddyKind } from "~/components/buddy-svg";

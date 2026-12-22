@@ -1,0 +1,31 @@
+{
+  "case": "token_ok",
+  "source": "doc-example",
+  "recordedOn": null,
+  "facts": [
+    "LA-12"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/oauth/v2/accessToken",
+    "bodyShape": "grant_type, code, redirect_uri, client_id, client_secret (form)"
+  },
+  "response": {
+    "status": 200,
+    "headers": {},
+    "body": {
+      "access_token": "REDACTED",
+      "expires_in": 5184000,
+      "scope": "openid,profile,w_member_social"
+    }
+  },
+  "bodyStatus": "UNKNOWN: the recorder never writes a token endpoint success body (design 9); written by hand from the documented shape. A0's token script saw access_token and a numeric expires_in; the `scope` field was not recorded.",
+  "unknown": [
+    "whether `scope` is present and how it is separated"
+  ],
+  "expect": {
+    "kind": "token",
+    "ok": true,
+    "expiresInSec": 5184000
+  }
+}

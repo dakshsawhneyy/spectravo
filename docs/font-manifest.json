@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "note": "Every font file in the repository. gitleaks never looks inside .woff2 files (its own built-in config skips them), so a font is covered here instead: sha256 + where it comes from + licence file + a sign-off by a PERSON (same rule as docs/image-manifest.json: a person and a date, PENDING fails). src/repo-safety/fonts.ts also checks that the file is a clean WOFF2 (no trailing bytes, no metadata or private-data block, only registered table tags). signedSha256 is the sha256 the person signed: change the font and it no longer matches, so the font is red until it is signed again. A person signs only after reading the licence file and checking where the font comes from, then sets BOTH signoff and signedSha256. The two Geist files must also be byte-identical to the npm package (sameBytesAs; geist is pinned by integrity hash in package-lock.json). A new or changed font fails test 62a until then. Only .woff2 can be listed: other font types stay forbidden.",
+  "fonts": {
+    "src/app/sv/fonts/Geist-Variable.woff2": {
+      "sha256": "3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e",
+      "source": "https://www.npmjs.com/package/geist/v/1.9.2 (Vercel Geist, dist/fonts/geist-sans/Geist-Variable.woff2). Same bytes as the npm tarball: checked by spectravo-builder S-122 2026-12-09.",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/GEIST-OFL-LICENSE.txt",
+      "signoff": "Skeptic S-127 2026-12-09",
+      "signedSha256": "3626eba547294501c8a4d662c7d9ea3b49734409a4c5a1ccf12fa86429b1687e",
+      "sameBytesAs": "node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2"
+    },
+    "src/app/sv/fonts/GeistMono-Variable.woff2": {
+      "sha256": "5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4",
+      "source": "https://www.npmjs.com/package/geist/v/1.9.2 (Vercel Geist Mono, dist/fonts/geist-mono/GeistMono-Variable.woff2). Same bytes as the npm tarball: checked by spectravo-builder S-122 2026-12-09.",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/GEIST-OFL-LICENSE.txt",
+      "signoff": "Skeptic S-127 2026-12-09",
+      "signedSha256": "5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4",
+      "sameBytesAs": "node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2"
+    },
+    "src/app/sv/fonts/BricolageGrotesque-Variable.woff2": {
+      "sha256": "85f55a58a31e61a2e19e8bb25fed503181bf2a6b4cab76c589992cfaac377447",
+      "source": "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..800 (Google Fonts' latin subset, opsz+wght axes, of ateliertriay/bricolage 1.001: https://github.com/ateliertriay/bricolage). Checked by the Skeptic S-127 2026-12-09 against the file Google serves today (fonts.gstatic.com/s/bricolagegrotesque/v10/…BMlGIInE.woff2, sha256 c85c2f55d133d943…): not the same bytes, but the same 268 glyphs and 226 code points, and the glyf, gvar, loca, hmtx, cmap, GSUB, MVAR, STAT, fvar, OS/2, post tables are byte-identical. The differences are packing (GDEF/GPOS/HVAR variation data), name IDs 3/4/6 (\"…-Regular\" naming), head checksum and no prep table: an older build of the same Google Fonts file. Licence text is identical to upstream OFL.txt.",
+      "licence": "OFL-1.1",
+      "licenceFile": "src/app/sv/fonts/BRICOLAGE-OFL-LICENSE.txt",
+      "signoff": "Skeptic S-127 2026-12-09",
+      "signedSha256": "85f55a58a31e61a2e19e8bb25fed503181bf2a6b4cab76c589992cfaac377447"
+    }
+  }
+}

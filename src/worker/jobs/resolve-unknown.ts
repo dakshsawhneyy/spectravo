@@ -19,6 +19,8 @@
 import { enqueueAlerts } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { RESOLVED_ABSENT_CODE } from "@/lib/retry-policy";
+import { canCheckByHand, humanCheckAfterMsOf, isHumanOnly } from "@/lib/human-only";
+import { interruptedMessage, noRecordMessage } from "@/lib/platform-name";
 import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
 import type { Provider } from "@/providers/types";
@@ -44,6 +46,8 @@ type Row = {
   platform_key: string | null;
   /** How old the attempt is, in ms, by the DATABASE's clock (see the query). */
   age_ms: number;
+  /** M5a A5: how long the attempt has been `unknown` (since it finished; since it started when it never finished), by the database clock. The human-check gate reads THIS. */
+  unknown_age_ms: number;
   platform: string;
   external_account_id: string;
   account_label: string;
@@ -58,15 +62,27 @@ export async function resolveUnknownAttempts(
   const summary: ResolveSummary = { markedUnknown: 0, succeeded: 0, failed: 0, stillUnknown: 0, escalated: 0 };
 
   // 1. 'started' rows nobody finished (worker died) are 'unknown' now.
-  const stale = await pool.query(
-    `update publish_attempts
-        set status = 'unknown', finished_at = now(),
-            error_code = 'interrupted',
-            error_message = 'Spectravo stopped before it heard back from the platform. The post may or may not have gone out. We are checking.'
-      where status = 'started' and started_at < now() - ($1 || ' milliseconds')::interval`,
+  // The sentence depends on the platform (S-159 F1): for one that is looked up every round it says "we are checking" (true); for one
+  // nobody can look up (LinkedIn) it says a person has to look. So the platform is read first, then each row is marked with its own words.
+  const staleRows = await pool.query(
+    `select a.id, c.platform
+       from publish_attempts a
+       left join post_variants v on v.workspace_id = a.workspace_id and v.id = a.post_variant_id
+       left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
+      where a.status = 'started' and a.started_at < now() - ($1 || ' milliseconds')::interval`,
     [String(STALE_STARTED_MS)],
   );
-  summary.markedUnknown = stale.rowCount ?? 0;
+  for (const s of staleRows.rows as Array<{ id: string; platform: string | null }>) {
+    const stale = await pool.query(
+      `update publish_attempts
+          set status = 'unknown', finished_at = now(),
+              error_code = 'interrupted',
+              error_message = $3
+        where id = $1 and status = 'started' and started_at < now() - ($2 || ' milliseconds')::interval`,
+      [s.id, String(STALE_STARTED_MS), interruptedMessage(s.platform, s.platform ? isHumanOnly(s.platform, providerFor) : false)],
+    );
+    summary.markedUnknown += stale.rowCount ?? 0;
+  }
 
   // 2. Ask the platform about every 'unknown' attempt.
   const rows = await pool.query(
@@ -75,6 +91,7 @@ export async function resolveUnknownAttempts(
             -- STALE_STARTED_MS above uses), never by this worker's own clock: a worker with a fast
             -- clock must not shorten the grace period.
             floor(extract(epoch from (now() - a.started_at)) * 1000)::bigint as age_ms,
+            floor(extract(epoch from (now() - coalesce(a.finished_at, a.started_at))) * 1000)::bigint as unknown_age_ms,
             c.platform, c.external_account_id, c.account_label
        from publish_attempts a
        join post_variants v on v.workspace_id = a.workspace_id and v.id = a.post_variant_id
@@ -110,6 +127,12 @@ export async function resolveUnknownAttempts(
       if (await finish(r, { kind: "failed" })) summary.failed += 1;
     } else {
       summary.stillUnknown += 1;
+      // M5a A5 (design 5d, 6b): a platform nobody can look up (LinkedIn) never settles by itself, so after its waiting time (5 minutes) the person
+      // is asked to look. ONE alert per stuck attempt (the key holds the attempt number, so the 30-second rounds cannot make a second one); a post
+      // that is lost again after a "Send again" is a new attempt and gets its own. Bluesky is looked up every round and is not asked.
+      if (canCheckByHand(r.platform, providerFor) && Number(r.unknown_age_ms) + extraAgeMs >= humanCheckAfterMsOf(r.platform, providerFor)) {
+        await enqueueAlerts(pool, { workspaceId: r.workspace_id, variantId: r.post_variant_id, kind: "check_needed", discriminator: r.attempt_number });
+      }
       // Still no answer after an hour: stop waiting silently. (The dedupe key contains the
       // attempt number, so this makes ONE alert however many rounds pass.)
       if (age >= UNKNOWN_ESCALATE_AFTER_MS) {
@@ -161,9 +184,9 @@ async function finish(
       const a = await client.query(
         `update publish_attempts set status = 'failed', finished_at = now(),
                 error_code = $2,
-                error_message = 'Bluesky has no record of this post. Nothing was posted.'
+                error_message = $3
           where id = $1 and status = 'unknown'`,
-        [r.attempt_id, RESOLVED_ABSENT_CODE],
+        [r.attempt_id, RESOLVED_ABSENT_CODE, noRecordMessage(r.platform)],
       );
       if (a.rowCount === 1) {
         settled = true;

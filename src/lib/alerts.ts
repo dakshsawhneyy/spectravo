@@ -12,6 +12,7 @@
 //   * All HTTP goes through providerFetch (IPv4, 12 s limit, redirects never followed).
 import { ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import type { AlertContext, AlertMessage } from "@/lib/alert-message";
+import { scrubShapes } from "@/lib/scrub-shapes";
 import type { AlertChannel, AlertKind } from "@/db/schema";
 import type { SqlClient } from "@/lib/queue";
 
@@ -113,7 +114,30 @@ export async function enqueueAlerts(
   return channels.length;
 }
 
+/**
+ * M5: the same, for an alert about an ACCOUNT (the login ended / ends soon), which has no post. The row carries `connection_id`
+ * instead of `post_variant_id` (the database allows exactly one of the two). `discriminator` is whatever makes the real-world
+ * event unique (e.g. the connection's hard_expires_at as epoch seconds), so a replay cannot make a second row.
+ */
+export async function enqueueConnectionAlerts(
+  client: SqlClient,
+  input: { workspaceId: string; connectionId: string; kind: Extract<AlertKind, "connection_expiring" | "connection_expired">; discriminator: string | number },
+  config: AlertConfig = readAlertConfig(),
+): Promise<number> {
+  const channels = configuredChannels(config);
+  for (const channel of channels) {
+    await client.query(
+      `insert into alerts (workspace_id, connection_id, kind, channel, dedupe_key)
+       values ($1, $2, $3, $4, $5)
+       on conflict (dedupe_key) do nothing`,
+      [input.workspaceId, input.connectionId, input.kind, channel, `${input.kind}:conn:${input.connectionId}:${input.discriminator}:${channel}`],
+    );
+  }
+  return channels.length;
+}
+
 // ---- the words ------------------------------------------------------------------------------
+
 // buildAlertMessage, excerpt and the AlertContext/AlertMessage types live in ./alert-message: a pure file,
 // so the website can render the real alert text without pulling in the network code above.
 export { buildAlertMessage, excerpt } from "@/lib/alert-message";
@@ -121,13 +145,9 @@ export type { AlertContext, AlertMessage } from "@/lib/alert-message";
 
 // ---- keeping secrets out ----------------------------------------------------------------------
 
-const JWT_RE = /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g;
-const DISCORD_HOOK_RE = /https?:\/\/(?:[a-z0-9-]+\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\S+/gi;
-const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
-
 /** Last line of defence: blank anything that looks like a login token or webhook, and any configured secret. */
 export function scrub(text: string, config: AlertConfig = readAlertConfig()): string {
-  let out = text.replace(JWT_RE, "[hidden]").replace(DISCORD_HOOK_RE, "[hidden]").replace(BEARER_RE, "[hidden]");
+  let out = scrubShapes(text);
   const secrets = [config.discordUrl, config.ntfy?.token, config.ntfy?.topic].filter((s): s is string => !!s && s.length >= 6);
   for (const s of secrets) out = out.split(s).join("[hidden]");
   return out;

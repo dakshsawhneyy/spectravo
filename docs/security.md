@@ -1,0 +1,293 @@
+# Spectravo security notes (what is built, how to check it, how to get out of a lockout)
+
+This file is for the person who runs Spectravo. It says what protects the login, in plain words, with the numbers, and how to
+recover when the protection locks **you** out. The code is public: nothing here depends on it being secret.
+Report a vulnerability as described in `docs/SECURITY.draft.md` (draft, not yet `SECURITY.md`).
+
+## Login rate limiting
+
+Every sign-in attempt is counted in three buckets (window: the last **15 minutes**) before the password is looked at:
+
+| Bucket | What it counts | Cap |
+|---|---|---|
+| pair | this email typed from this address | **5** |
+| account | this email typed from anywhere | **20** |
+| ip | this address, whatever email it types | **30** |
+| known | a browser that holds a valid known-browser cookie for the typed email (see below); instead of the three above | **10** |
+
+* A full bucket refuses the next attempt **without checking the password** (so a lockout cannot be used to test passwords, and
+  the right password is refused too while locked). The screen says "Too many sign-in attempts. Wait about N minutes".
+* A refused attempt is not counted, so hammering a locked login does not make the lock longer. The lock ends when the oldest counted
+  attempt is 15 minutes old.
+* A correct password forgets that email's pair and account failures.
+* Same answer for "no such email" and "wrong password", at the same attempt number, and the password hash is computed either way
+  (so the time does not tell them apart). Buckets are keyed by what was typed, never by whether the account exists.
+* State lives in the database table `login_attempts` (hashes only: no email and no address in plain text). A restart does not reset it.
+  Rows older than an hour are deleted on the next attempt.
+* **What it protects, exactly, with and without a proxy** (the numbers are the table above):
+  * **With a reverse proxy you control** (`TRUSTED_PROXY_HOPS=1` or more, see below) every visitor has his own address. A stranger typing your
+    email fills *his* pair bucket (5 tries from his address); he fills the *account* bucket (20) only when 20 wrong tries arrive from many
+    addresses together. You, from your usual address, keep your own 5 tries as long as the account bucket has room.
+  * **Without a proxy (the default)** every request has the same address, `unknown`. Then the pair bucket is simply *"this email, typed by
+    anybody"*: a stranger who sends **5 wrong guesses at your email** (one every 3 minutes is enough, the attack costs nothing) is refused his
+    6th, **and so is your next sign-in from a browser without the known-browser cookie, with the right password**. And 30 wrong guesses at *any*
+    emails refuse every such sign-in. **You do not keep 5 tries of your own without a proxy.** The wait ends by itself 15 minutes after the stranger stops.
+  * **The known browser** is the answer for your own browsers (next section): it works the same with and without a proxy.
+  * **The honest limit, with or without a proxy:** a browser that never signed in (a new device, a cleaned cookie jar) has no known-browser
+    cookie and **can be kept out by a stranger for as long as he keeps guessing**. Browsers that are already signed in keep working.
+    The ways out are in "Recovery from a lockout" below.
+
+### The known-browser cookie (answer to S-137 F1)
+
+* After every successful sign-in the browser is handed a second cookie, **`spectravo_known`**: 32 random bytes, `HttpOnly`, `SameSite=Lax`,
+  path `/`, **`Secure` by the same rule as the session cookie** (https from `APP_BASE_URL` or the proxy), valid **90 days**, renewed (and the old
+  one retired) at every sign-in. The database keeps only its SHA-256 (table `known_browsers`), like the session token.
+* A sign-in attempt that carries a **valid cookie for the email it types** is counted in its **own** bucket (10 per 15 minutes, keyed by that cookie)
+  and is **not** refused by the pair, account or ip buckets, and does not fill them. A stranger cannot fill that bucket: he has no cookie, and it is
+  `HttpOnly`. The same rule applies to the password check on the Security page (switching 2FA on or off).
+* **It is not a login.** The password is still checked, and so is the 2FA code when 2FA is on. A cookie that is unknown, expired or made for another
+  email is ignored (the attempt is counted in the shared buckets, like a new browser's). Wrong tries with the cookie are limited to 10 per 15 minutes.
+* It **ends** when you use **Sign out everywhere** on the Security page (every known browser of your account), when the **password hash changes**
+  (a database trigger, so a hand-made reset ends them too), after 90 days, or when the browser clears its cookies. An ordinary **Log out keeps it**
+  (the browser is still yours).
+* A thief who has your browser's cookie jar has the cookie too; it gives him only 10 password tries per 15 minutes for *your* email, and no more.
+
+### The address, and `TRUSTED_PROXY_HOPS`
+
+`X-Forwarded-For` is written by whoever sent the request, so the app **ignores it by default**. Without a proxy in front, all
+requests share one address (`unknown`) and the ip bucket works as a **global brake: 30 failed sign-ins per 15 minutes in total**.
+If you run Spectravo behind a reverse proxy you control (Caddy, nginx, Traefik), set `TRUSTED_PROXY_HOPS=1` in `.env` (the number of
+proxies in front). The address is then the last entry of `X-Forwarded-For`, the one your proxy appended. Your proxy must **append**
+the real client address (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`; Caddy does this by default).
+Set it too high and a client can pick its own address; set it to 0 behind a proxy and everybody shares one bucket.
+IPv6 addresses count as their `/64`.
+
+**A wrong `TRUSTED_PROXY_HOPS` silently voids the ip bucket** (S-137 F5). If it is 1 or more but the app port can ALSO be reached without
+the proxy, a client picks the address it is counted under by writing the header itself, and the ip
+bucket stops limiting anything: in the Skeptic's run 60 guesses at 60 different emails all reached the password check. What still holds: the
+**account bucket (20 per email)** and, for known browsers, their own bucket. So: the app port must be reachable **only** through your proxy
+(the compose file binds it to `127.0.0.1`; keep it that way), and the number must be the number of proxies you really run.
+
+**What the app can and cannot tell you about this** (S-141 R1; the Skeptic ran both cases against the built app). Next.js's own server fills in a missing
+`X-Forwarded-For` with the address of the connection before the app sees it, so a request always has at least one entry:
+* With `TRUSTED_PROXY_HOPS=1` **there is no warning, ever.** If your proxy does not add `X-Forwarded-For`, every visitor is counted under the
+  proxy's own address (one shared bucket), and the log says nothing. Check your proxy configuration; the app cannot see it.
+* With `TRUSTED_PROXY_HOPS=2` or more, a request that carries fewer entries than the number says gets the address `unknown`, and the app writes
+  one warning to its log (once per start, no addresses in it):
+  `login-limit: TRUSTED_PROXY_HOPS is N but a visitor arrived with fewer X-Forwarded-For entries than that`.
+
+**`X-Forwarded-Proto` is trusted by a different rule** (S-137 F6). It is read **whether or not** `TRUSTED_PROXY_HOPS` is set. It decides three
+things: the `Secure` flag on the cookies, `Strict-Transport-Security` / `upgrade-insecure-requests`, and the scheme the CSRF check expects
+(see "CSRF"). A client that sends `X-Forwarded-Proto: https` to a plain-http app only changes the answer to *its own request*: browsers ignore HSTS over
+http, a `Secure` cookie is not sent back over plain http (Chrome makes an exception for localhost), and a page on another site cannot add that header to a cross-site POST (it would need a
+CORS preflight, and the app sends no `Access-Control-*` headers, so the browser stops it). So it is harmless, but it is a different trust rule from `X-Forwarded-For`: do not read "hops = 0"
+as "forwarded headers are ignored". Behind an https proxy set `APP_BASE_URL=https://your.domain` and the header no longer matters.
+
+### Recovery from a lockout (you are the owner and locked yourself out)
+
+1. **Use a browser you signed in with before** (one that still has the known-browser cookie): it is not refused by the shared buckets. This is
+   the answer when a stranger is deliberately keeping new browsers out.
+2. **Wait.** The lock ends by itself, at most 15 minutes after the last counted attempt. Nothing is permanent.
+3. **Clear the counters now** (on the machine that runs Spectravo, from the folder with `docker-compose.yml`):
+
+   ```sh
+   docker compose exec postgres psql -U spectravo -d spectravo -c "truncate login_attempts"
+   ```
+
+   This only forgets failed attempts. It does not change your password or any data.
+4. If you **forgot the password**: there is no email reset in v1 and no reset command yet (planned, see "Forgot the password" at the
+   end of this file). Your posts are not touched by any of this.
+
+## Forgot the password
+
+Not built yet. There is no email service in Spectravo, so there is no "send me a reset link". The planned self-host answer is a command
+you run on the machine that hosts it (it needs access to the database, which is the same trust as owning the box). Until then the
+only way back in is to change the hash by hand in the database, which needs a hash made by `hashPassword` in `src/lib/auth.ts`.
+Changing the hash also ends every known-browser cookie of that account (a database trigger); it does **not** end the sessions, so after a
+reset because of a suspected break-in also use "Sign out everywhere" once you are back in.
+
+## CSRF: every route that can change something
+
+CSRF = a page on another site making your browser change something in Spectravo. Three layers, none the only one:
+(1) the session cookie is `SameSite=Lax`, so a browser does not send it on a cross-site POST; (2) Next.js compares `Origin` with
+`Host` on every Server Action, **but lets a request with no `Origin` through** and does nothing for plain route handlers;
+(3) `src/proxy.ts` (rules in `src/lib/csrf.ts`) runs on every non-read request, actions and route handlers alike, and refuses one that
+the browser says is cross-site (`Sec-Fetch-Site`), whose `Origin` is not this app's host (exact match, also the host of `APP_BASE_URL`
+and the first `X-Forwarded-Host`), whose `Origin` is `null`, or that carries a cookie but no `Origin`/`Sec-Fetch-Site` at all.
+The **scheme** of the `Origin` must be the app's own (S-137 F2): `https` when `APP_BASE_URL` starts with `https://`, or the proxy sent
+`X-Forwarded-Proto: https`, or the request arrived over https; otherwise `http`. So `http://app.example` is refused on an https app
+(a man in the middle on plain http), and `https://127.0.0.1:3000` on a plain-http app. **Behind an https proxy set
+`APP_BASE_URL=https://your.domain`** (nginx does not send `X-Forwarded-Proto` unless told to); without either, every form post is refused
+with the word `origin_scheme` in the `X-Spectravo-Refused` header. Opening an https-configured app through an http SSH tunnel
+(`http://localhost:3000`) is refused the same way: use the https address.
+A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
+Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check, with ONE named exception:
+the OAuth callback (`api/oauth/[platform]/callback/route.ts#GET`) is a GET that saves a connection, because the platform redirects the
+browser to it. Its protection is the one-time `state` (see its row), and the test names it, so no other GET can become a writer unnoticed.
+`src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
+
+| Entry | Kind | Changes data | Session check | CSRF |
+|---|---|---|---|---|
+| `actions.ts#setupAction` | Server Action | creates the first account | no (refuses once an account exists) | covered: proxy + Next Origin check |
+| `actions.ts#loginAction` | Server Action | session row, login_attempts | no (rate limited) | covered: proxy + Next Origin check (stops "login CSRF") |
+| `actions.ts#logoutAction` | Server Action | deletes the session | uses the cookie sent | covered: proxy + Next Origin check |
+| `actions.ts#connectBlueskyAction` | Server Action | saves a connection | yes | covered: proxy + Next Origin check |
+| `actions.ts#cancelAction` | Server Action | cancels a scheduled post | yes | covered: proxy + Next Origin check |
+| `actions.ts#rescheduleAction` | Server Action | schedules / reschedules | yes | covered: proxy + Next Origin check |
+| `actions.ts#postItNowAction` | Server Action | post now | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#markLiveAction` | Server Action | "It is live": settles ONE post whose answer was lost as published, "confirmed by you"; the optional link is kept only if it is a post link of that platform (exact https host, no credentials, a post path) | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#sendAgainAction` | Server Action | "It is not there: send it again": after the platform's waiting time (checked on the server) and an explicit confirm, settles that attempt and queues ONE new try | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#letMeEditAction` | Server Action | "It is not there: let me edit": settles that attempt, the post becomes Failed (nothing is sent) | yes | covered: proxy + Next Origin check |
+| `posts/[id]/check-actions.ts#saveEditedTextAction` | Server Action | changes the words of a Failed tab that a person settled by hand (still checked against the freeze rule inside the UPDATE) | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#saveDraftAction` | Server Action | autosave a draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#moveDraftAction` | Server Action | schedule / post now from the composer | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#switchSameAction` | Server Action | replaces tab texts | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#discardDraftAction` | Server Action | deletes a draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#copyIntoNewPostAction` | Server Action | new draft | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#recordSuggestionAction` | Server Action | suggestion log | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#recordCopyAction` | Server Action | "copied" log | yes | covered: proxy + Next Origin check |
+| `compose-actions.ts#resolveSuggestionAction` | Server Action | suggestion status | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#startTwoFactorAction` | Server Action | saves a pending 2FA secret (encrypted) | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#cancelTwoFactorSetupAction` | Server Action | drops a pending 2FA secret | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#confirmTwoFactorAction` | Server Action | switches 2FA on (needs the password), signs out the other browsers | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#disableTwoFactorAction` | Server Action | switches 2FA off (needs password and a code), signs out the other browsers | yes | covered: proxy + Next Origin check |
+| `security-actions.ts#signOutEverywhereAction` | Server Action | deletes every session and known-browser cookie of the account, this browser's too | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#saveAppKeysAction` | Server Action | saves the person's own X / LinkedIn app keys (the secret encrypted, bound to workspace + platform) | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#acknowledgeCallbackAction` | Server Action | records that the callback address was changed in the platform's portal | yes | covered: proxy + Next Origin check |
+| `connect/actions.ts#startOAuthAction` | Server Action | stores a one-time OAuth `state` (and an encrypted PKCE verifier), then redirects to the platform | yes | covered: proxy + Next Origin check; `startOAuth` also checks the page's `Origin` against `APP_BASE_URL` itself (`checkConnectAllowed`) |
+| `api/oauth/[platform]/callback/route.ts#GET` | route handler | **saves a connection** (the platform's redirect back, `?code=...&state=...`) | yes (no session: nothing is consumed or saved) | not needed: one-time `state`. It is a GET because the platform redirects the browser here, so the proxy cannot require an `Origin`; a forged callback is stopped by the `state`: random, single-use, bound to this person (user + workspace) and platform, and consumed before anything else happens (design 4d; `src/lib/oauth/callback.ts`) |
+| `settings-actions.ts#saveTimezoneAction` | Server Action | saves the signed-in person's time zone (validated `Area/Place` name; their own `users` row only) | yes | covered: proxy + Next Origin check |
+| `settings-actions.ts#adoptBrowserTimeZoneAction` | Server Action | first sign-in: takes the browser's time zone once, only while the account still has the default `UTC` and has never saved a zone (same name check as Settings; their own `users` row only; returns true only when it changed the row) | yes (no session: returns false, nothing is read or written) | covered: proxy + Next Origin check |
+| `api/export/route.ts#GET` | route handler | nothing (reads the signed-in workspace's posts, schedule, attempts and account labels in pages of 200 rows; the allow-list of columns is `src/repo-safety/export-columns.ts`, see `docs/export.md`) | yes (no session: 401, nothing is read) | not needed: read-only. A cross-site page cannot read the answer (`SameSite=Lax` cookie, `Content-Disposition: attachment`, `nosniff`, `no-store`, no CORS header), and a forced top-level download lands on the person's own machine |
+| `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
+| `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
+| `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
+
+The only settings write is the time zone (`saveTimezoneAction`; alert channels are environment variables, so there is no route for them).
+The connect page and the OAuth callback (M5) and the export download (M6) are in the table above; any new action or route must be added to
+it or the test fails.
+
+**Finding F1 (not fixed here, flagged):** `/api/hello` is the M1 smoke test ("delete in M2", still used by `scripts/smoke.sh` and the CI
+compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot
+hurt posts or tokens, and the compose file only publishes the port on `127.0.0.1`, but on a public server it is an open write path.
+Fix when the smoke test moves to `/api/health` plus a real flow: delete the route. Not done here because CI depends on it.
+
+## Sessions and the cookie
+
+* **Rotation (fixation):** every sign-in (and the first-account setup) creates a brand-new random 32-byte token. The session cookie the
+  browser sent along is never "upgraded": its row is deleted in the same transaction, so a cookie value planted by an attacker before
+  login is useless afterwards. Expired rows are swept at the same time. Other browsers' sessions of the same person stay valid.
+* **Cookie `spectravo_session`:** `HttpOnly` (scripts on the page cannot read it), `SameSite=Lax` (not sent on cross-site POSTs; Lax rather
+  than Strict so a link in an alert still opens you signed in), path `/`, 30 days. **`Secure`** is set when the app is served over https:
+  `APP_BASE_URL` starts with `https://`, or the proxy sends `X-Forwarded-Proto: https`. Over plain `http://localhost` it is off (it would
+  not work otherwise). Behind an https proxy, set `APP_BASE_URL=https://your.domain` so the flag never depends on a header.
+* **Storage:** the database keeps only the SHA-256 of the token. A copy of the database cannot sign anyone in.
+* **Logout** deletes the session row on the server, so a copied cookie value stops working at once (not only the browser's copy).
+* **Sign out everywhere** (button on `/security`, a Server Action covered by the CSRF check like every other): in one transaction it deletes **every**
+  session of the account (this browser's too) and every known-browser cookie of the account, and removes both cookies from this browser. Every
+  browser then signs in again with the password (and the 2FA code). No password is asked: it only makes the account safer. Switching 2FA on or off
+  does the same for every *other* session and keeps the browser you are in (see "Two-factor sign-in").
+
+## Security headers (production build)
+
+Set by `next.config.ts` (fixed values) and `src/proxy.ts` (per request); `npm run check:built-app` builds the real app, starts it and reads
+the headers off the wire in CI.
+
+| Header | Value | Why |
+|---|---|---|
+| `Content-Security-Policy` | `default-src 'self'`; `script-src 'self' 'nonce-<fresh per request>' 'strict-dynamic'`; `style-src 'self' 'nonce-…'`; `style-src-attr 'unsafe-inline'`; `img-src 'self' data: blob:`; `font-src 'self'`; `connect-src 'self'`; `object-src 'none'`; `base-uri 'self'`; `form-action 'self'`; `frame-ancestors 'none'` (+ `upgrade-insecure-requests` over https) | An injected `<script>` has no nonce and does not run. The one loosening: `style="…"` attributes (React inline styles in our screens) cannot carry a nonce, so only the attribute form is open; an injected `<style>` block is still refused. `'unsafe-eval'` only in `next dev`. |
+| `Strict-Transport-Security` | `max-age=15552000` (180 days), **only on https requests** | Browsers ignore it over http and the RFC says do not send it. No `includeSubDomains` / `preload`: those are decisions for the owner of the whole domain. Https is detected from `APP_BASE_URL` or `X-Forwarded-Proto`. |
+| `X-Content-Type-Options` | `nosniff` | no guessing file types |
+| `X-Frame-Options` / `frame-ancestors` | `DENY` / `'none'` | nobody can frame the app (clickjacking on "Post now") |
+| `Referrer-Policy` | `no-referrer` | an OAuth callback URL carries `code` and `state` |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, usb all off | nothing here needs them |
+| `Cache-Control: no-store` | on `/connect/*` and the OAuth callback | a code or token page is never cached |
+
+Because the nonce must be new for every page view, **every page is rendered per request** (`export const dynamic = "force-dynamic"` in
+`src/app/layout.tsx`) and Spectravo has its own `src/app/not-found.tsx` (Next's built-in 404 page has an un-nonced inline `<style>`).
+A reverse proxy in front may add headers of its own; if it also sends a CSP, the browser applies both (the stricter wins).
+
+## Dependency audit
+
+Checked 16 Dec 2026 on branch `m8-security` (lockfile as on `main` 0252f84, 756 packages):
+
+| Tool | Result |
+|---|---|
+| `npm run check:audit` (`npm audit --omit=dev`, the CI gate) | **0 vulnerabilities**, gate PASS |
+| `npm audit` (all dependencies, dev included) | 0 vulnerabilities |
+| `osv-scanner` 2.x (`ghcr.io/google/osv-scanner`, the OSV database), `package-lock.json` | **0 critical, 0 high, 1 medium, 0 low**: `GHSA-67mh-4wv8-2f99`, `esbuild 0.18.20` (CVSS 5.3) |
+
+The one OSV finding is **dev-only and not exploitable here**: it comes in through `drizzle-kit` -> `@esbuild-kit/core-utils` -> `esbuild 0.18.20`, a
+build-time tool that is not in the shipped app, and the advisory is about esbuild's **dev server** (`esbuild --serve`), which Spectravo never starts
+(`scripts/build-worker.mjs` uses esbuild's build API, from the separate top-level `esbuild 0.28`). No exception was written, because the gate does not
+fail on it (medium, dev). It goes away when `drizzle-kit` drops the old `@esbuild-kit` packages; Dependabot (weekly) will offer that.
+
+**Plan for a HIGH or CRITICAL advisory:**
+
+1. In a shipped dependency, CI fails (`audit` job). Update the package (or the one that depends on it) in the same pull request.
+2. No fix yet, or it does not affect how Spectravo uses the package: a row in `docs/security-exceptions.md` with the advisory id, a real reason and an expiry of at most 90 days.
+   When the date passes the build fails again until someone looks. **No exception has been added by this work** (the table is still empty).
+3. In a dev-only dependency the gate does not fail (it is not in the app), but it is still read: run the OSV scan below and treat a high/critical there as a
+   to-do for the next Dependabot round, written in the pull request.
+
+Run the OSV scan yourself (needs Docker; nothing is installed, the lockfile is mounted read-only):
+
+```sh
+docker run --name osv-scan -v "$PWD/package-lock.json:/work/package-lock.json:ro" ghcr.io/google/osv-scanner:latest scan source -L /work/package-lock.json
+docker rm osv-scan
+```
+
+## Secrets: encryption binding and "never logged" (re-verified 16 Dec 2026, after M3-M4)
+
+* **Encrypted at rest, bound to row and column.** Platform tokens are AES-256-GCM with the AAD `connection:<row id>:access` / `:refresh`
+  (`src/lib/connections.ts`, the only code that calls `encrypt`/`decrypt` on tokens). Tests against a real database
+  (`src/lib/secrets-reverify.int.test.ts`) check: no plaintext token anywhere in the row; a ciphertext moved to another row, or from the access
+  column to the refresh column, or decrypted with no context, a wrong context or a wrong key version, does not decrypt; one flipped bit is detected;
+  every `encrypt`/`decrypt` call site in the shipped code passes a context.
+* **Never logged.** Every `console.*` call in shipped code is listed with its reason in `src/repo-safety/log-scan.test.ts`; a new one fails the test
+  until it is reviewed. Real flows with fake credentials (connect with wrong/right passwords, publishing, platform errors that echo our tokens, a token
+  refresh, a lost answer, alerts, sign-in, lockout, session, logout) run with all output captured, and then **every table of the database**, the alert
+  bodies and the connect redirects are searched for every secret of the run (app password, tokens, session token, Spectravo password, `ENCRYPTION_KEY`,
+  database password, webhook token). The database driver's errors were checked to carry no credentials, because two places print a whole error object.
+* **Found and fixed:** the platform's own error text (up to 200 characters, quoted so the person sees *why* a post was refused) was stored unscrubbed in
+  `publish_attempts.error_message`. A platform answer that echoes a token we sent would have put the token in the database, on the post page and in alerts.
+  It is now scrubbed of token, Bearer and webhook shapes first (the same scrub the alerts use).
+
+## Two-factor sign-in (optional, off by default)
+
+Open **Security** in the top bar (`/security`) and switch it on. Nothing changes for you until you do.
+
+1. **Turn on:** the page shows a setup key (this is the only time it is shown in plain text). Add it to an authenticator app (1Password, Authy,
+   Google Authenticator, ...) with "enter a setup key". There is no QR code (that would need an extra library); the page also has an `otpauth://` link
+   that opens apps on the same device.
+2. **Confirm:** type your password and the 6-digit code the app shows. Only then is 2FA on, and you are shown **10 recovery codes, once**. Save them.
+3. **Signing in** then needs the password **and** the code (the sign-in form has an optional "2FA code" box; if you leave it empty for an account with
+   2FA you are told so, after the password was right). A **recovery code** works instead of the code, once each.
+4. **Turn off:** password and a code (or a recovery code) on the same page.
+
+What is built, and what protects it:
+
+* RFC 6238 (HMAC-SHA1, 6 digits, 30 seconds) written with `node:crypto`, no new dependency; tested against the RFC 4226 and RFC 6238 published vectors.
+  A code from the step before or after is accepted (a clock a little off). **A code works once** (the step of the last accepted code is remembered, and
+  two sign-ins with the same code at the same moment cannot both win).
+* The secret is **AES-256-GCM encrypted, bound to its own row and column** (`user:<id>:totp_secret`), the same rule as the platform tokens; moved to another
+  user or column it does not decrypt, and then sign-in refuses (it does not let anyone in). It is never logged and never shown again after setup.
+* Recovery codes carry 80 random bits; only their SHA-256 is stored; each is used up by the statement that accepts it.
+* Wrong codes are counted in the **same three buckets as wrong passwords** (also at the "turn off" form), so codes cannot be guessed for free.
+* Switching 2FA on or off needs the password again, so a stolen browser session alone cannot lock you out with its own authenticator or switch it off.
+* **Switching 2FA on or off signs out every other browser** (every other session of your account, in the same database transaction; the browser you
+  did it in stays signed in). Turning 2FA on after a suspected break-in therefore also ends a session somebody stole earlier. Abandoning a setup you
+  never confirmed signs nobody out.
+* "Your password is right, this account also needs a code" is said only after a **correct** password; an email that does not exist still gets the
+  ordinary "do not match".
+
+**Lost phone and lost recovery codes:** the sign-in cannot be completed from the browser. On the box, switch it off for your account (this forgets the
+secret and the codes; you can set it up again afterwards):
+
+```sh
+docker compose exec postgres psql -U spectravo -d spectravo -c "update users set totp_secret_enc = null, totp_key_version = null, totp_enabled_at = null, totp_last_step = null where email = 'you@example.com'"
+docker compose exec postgres psql -U spectravo -d spectravo -c "delete from recovery_codes where user_id in (select id from users where email = 'you@example.com')"
+```
+
+Not built: a QR code, "remember this device" in the sense of skipping the 2FA code (the known-browser cookie only changes which sign-in limit counts an attempt, never the password or the code), WebAuthn/passkeys, and 2FA that is on by default for a hosted plan (the checklist says "ideally on by default
+for the hosted plan"; hosted mode is out of scope here).

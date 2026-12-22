@@ -13,3 +13,4 @@ Dockerfile
 docker-compose.yml
 # The marketing site is not part of the self-host image.
 website
+src/hosted

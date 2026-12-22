@@ -1,0 +1,35 @@
+// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Two jobs:
+//   1. Refuse a request that could be cross-site request forgery (rules and reasons: src/lib/csrf.ts).
+//      Pages and assets are only READ (GET), so they pass untouched; the check bites on POST/PUT/PATCH/DELETE, which is every Server
+//      Action call and every route handler that changes something.
+//   2. Put the headers that cannot be fixed values on the answer: a Content-Security-Policy with a fresh nonce for this request, and
+//      Strict-Transport-Security when the request came in over https (src/lib/security-headers.ts).
+import { NextResponse, type NextRequest } from "next/server";
+import { checkRequestOrigin } from "@/lib/csrf";
+import { HSTS, buildCsp, isHttpsRequest, newNonce } from "@/lib/security-headers";
+
+export function proxy(request: NextRequest) {
+  const https = isHttpsRequest(request.headers, process.env.APP_BASE_URL);
+  const nonce = newNonce();
+  const csp = buildCsp({ nonce, dev: process.env.NODE_ENV === "development", https });
+  const setHeaders = (res: NextResponse) => {
+    res.headers.set("Content-Security-Policy", csp);
+    if (https) res.headers.set("Strict-Transport-Security", HSTS);
+    return res;
+  };
+
+  const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL, requestProtocol: request.nextUrl.protocol });
+  if (!verdict.ok) {
+    // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person.
+    return setHeaders(new NextResponse("Request refused: it did not come from this site.", { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
+  }
+
+  // Next.js reads the policy from the REQUEST headers to find the nonce and stamps it on the scripts it writes.
+  const forward = new Headers(request.headers);
+  forward.set("x-nonce", nonce);
+  forward.set("Content-Security-Policy", csp);
+  return setHeaders(NextResponse.next({ request: { headers: forward } }));
+}
+
+// Everything except the build's own static files (read-only, GET).
+export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };

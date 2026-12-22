@@ -1,0 +1,23 @@
+{
+  "case": "post_deleted_204",
+  "source": "recorded",
+  "recordedOn": "2026-12-18",
+  "facts": [
+    "LA-01"
+  ],
+  "request": {
+    "method": "DELETE",
+    "path": "/rest/posts/{urn}",
+    "bodyShape": "none"
+  },
+  "response": {
+    "status": 204,
+    "headers": {},
+    "body": null
+  },
+  "bodyStatus": "recorded: the body was empty",
+  "unknown": [],
+  "expect": {
+    "kind": "fake_matches"
+  }
+}

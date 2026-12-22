@@ -1,0 +1,94 @@
+// What the week screen reads (M6, S-146). One query for the rows, two tiny ones for the counts. Every query is limited to the signed-in workspace.
+//
+// Which variants belong to a week, by the moment each is "about":
+//   * live      -> when it was published, inside the week
+//   * coming up -> when it is due (the retry time if it is retrying), before the week ends; on the CURRENT week also anything that is
+//                  still waiting from earlier (a post that is overdue must not vanish from the screen just because the week turned)
+//   * failed / missed -> when it was due, inside the week; on the CURRENT week also the 60 days before it, so a failure from last
+//                  week does not disappear when the calendar turns
+//   * paused    -> when it was due, inside the week; on the CURRENT week every paused post, whatever its time (it is waiting for the
+//                  person to reconnect a login, so it must not vanish because its time is long past or still far away)
+// Drafts and cancelled posts are not on this screen (the Posts page has them).
+import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
+import { getPool } from "@/lib/db";
+import { LOGIN_ENDED_MISSED_SQL } from "@/lib/missed-cause";
+import { isPlatformId } from "@/platforms/rules";
+import type { WeekRowInput } from "@/lib/week-view";
+
+export const WEEK_ROW_LIMIT = 300;
+export const CARRY_OVER_DAYS = 60;
+
+export type WeekData = {
+  rows: WeekRowInput[];
+  /** More rows matched than WEEK_ROW_LIMIT: the oldest were left out. */
+  truncated: boolean;
+  /** Posts still waiting for a time after this week (only asked for on the current week). */
+  later: number;
+  /** Has this person ever written a post? (An empty week for someone with no posts says how to start.) */
+  hasAnyPost: boolean;
+};
+
+export async function loadWeek(workspaceId: string, range: { start: Date; end: Date; isCurrent: boolean }): Promise<WeekData> {
+  const pool = getPool();
+  const carryFrom = new Date(range.start.getTime() - CARRY_OVER_DAYS * 24 * 3600_000);
+  const r = await pool.query(
+    `with v as (
+       select v.id as variant_id, v.post_id, v.status, v.body, v.external_url, v.external_post_id, v.scheduled_at, v.scheduled_timezone, v.retry_at,
+              case when v.status = 'published' then coalesce(v.published_at, v.updated_at)
+                   when v.status = 'scheduled' then coalesce(v.retry_at, v.scheduled_at)
+                   else coalesce(v.scheduled_at, v.updated_at) end as at,
+              coalesce(c.platform, v.pending_platform) as platform,
+              a.status as attempt_status, a.error_message, a.error_code as attempt_code, a.n as attempt_count, v.attempts_at_schedule,
+              -- S-178 N2: has a person EVER settled an attempt of this tab with "It is not there" (not only the newest one)?
+              exists (select 1 from publish_attempts z where z.post_variant_id = v.id and z.error_code = '${ABSENT_BY_USER_CODE}') as any_look,
+              ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
+         from post_variants v
+         left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
+         left join lateral (
+           select status, error_message, error_code, attempt_number as n from publish_attempts
+            where post_variant_id = v.id order by attempt_number desc limit 1
+         ) a on true
+        where v.workspace_id = $1 and v.status in ('scheduled', 'publishing', 'published', 'failed', 'missed', 'paused'))
+     select * from v
+      where (status = 'published' and at >= $2::timestamptz and at < $3::timestamptz)
+         or (status in ('scheduled', 'publishing') and at < $3::timestamptz and ($4::boolean or at >= $2::timestamptz))
+         or (status = 'paused' and ($4::boolean or (at >= $2::timestamptz and at < $3::timestamptz)))
+         or (status in ('failed', 'missed') and at < $3::timestamptz and at >= (case when $4::boolean then $5::timestamptz else $2::timestamptz end))
+      order by at desc, variant_id
+      limit $6`,
+    [workspaceId, range.start, range.end, range.isCurrent, carryFrom, WEEK_ROW_LIMIT + 1],
+  );
+  const truncated = r.rows.length > WEEK_ROW_LIMIT;
+  const rows: WeekRowInput[] = r.rows.slice(0, WEEK_ROW_LIMIT).map((x) => ({
+    variantId: x.variant_id as string,
+    postId: x.post_id as string,
+    platform: isPlatformId(x.platform) ? x.platform : null,
+    status: x.status as string,
+    body: x.body as string,
+    at: new Date(x.at),
+    externalUrl: (x.external_url as string | null) ?? null,
+    scheduledAt: x.scheduled_at ? new Date(x.scheduled_at) : null,
+    scheduledTimezone: (x.scheduled_timezone as string | null) ?? null,
+    retryAt: x.retry_at ? new Date(x.retry_at) : null,
+    attemptStatus: (x.attempt_status as string | null) ?? null,
+    attemptError: (x.error_message as string | null) ?? null,
+    attemptCode: (x.attempt_code as string | null) ?? null,
+    attemptCount: Number(x.attempt_count ?? 0),
+    attemptsAtSchedule: Number(x.attempts_at_schedule ?? 0),
+    anyLookNotSeen: x.any_look === true,
+    missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
+    confirmedByYou: x.status === "published" && typeof x.external_post_id === "string" && x.external_post_id.startsWith("manual:"),
+  }));
+
+  let later = 0;
+  if (range.isCurrent) {
+    const l = await pool.query(
+      `select count(distinct post_id)::int as n from post_variants
+        where workspace_id = $1 and status = 'scheduled' and coalesce(retry_at, scheduled_at) >= $2::timestamptz`,
+      [workspaceId, range.end],
+    );
+    later = (l.rows[0]?.n as number) ?? 0;
+  }
+  const any = await pool.query("select exists(select 1 from posts where workspace_id = $1) as any", [workspaceId]);
+  return { rows, truncated, later, hasAnyPost: Boolean(any.rows[0]?.any) };
+}

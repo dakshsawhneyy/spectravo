@@ -9,9 +9,12 @@
 // into one file, dist/worker.mjs, and the same image runs it with `node`.
 import { writeFileSync } from "node:fs";
 import { configuredChannels } from "@/lib/alerts";
+import { bootOrExit } from "@/lib/boot-check";
 import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
+import { sweepExpiredStates } from "@/lib/oauth/state-store";
 import { handleHello } from "@/worker/jobs/hello";
+import { HEALTH_EVERY_MS, runHealth } from "@/worker/jobs/health";
 import { handlePublish } from "@/worker/jobs/publish";
 import { resolveUnknownAttempts } from "@/worker/jobs/resolve-unknown";
 import { ALERT_EVERY_MS, dispatchAlerts } from "@/worker/jobs/send-alerts";
@@ -24,6 +27,7 @@ const HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE ?? "/tmp/worker-alive";
 const HEARTBEAT_EVERY_MS = 10_000;
 // How often we ask the platform about posts whose outcome we do not know yet.
 const RESOLVE_EVERY_MS = 30_000;
+const OAUTH_SWEEP_EVERY_MS = 5 * 60_000;
 
 /**
  * Run `fn` now and then every `everyMs`, one run at a time, for as long as the worker lives.
@@ -63,6 +67,9 @@ function every(name: string, everyMs: number, fn: () => Promise<unknown>): { sta
 }
 
 async function main() {
+  // M5 (design 16a, test 58): refuse to start in a mode this build does not have, before anything else is touched.
+  // bootOrExit prints one sentence and exits 1 (test: src/worker/boot-refusal.test.ts starts this real file).
+  if (!bootOrExit()) return;
   const boss = createBoss("worker");
   await boss.start();
   await boss.createQueue(HELLO_QUEUE); // no-op if it already exists
@@ -84,9 +91,15 @@ async function main() {
   const resolver = every("resolving unknown attempts", RESOLVE_EVERY_MS, () => resolveUnknownAttempts());
   const sweeper = every("sweeping due posts", SWEEP_EVERY_MS, () => sweepDue());
   const alerter = every("sending alerts", ALERT_EVERY_MS, () => dispatchAlerts());
+  // M5: pending connects that nobody finished (the person closed the tab) are forgotten after their ten minutes.
+  const oauthSweeper = every("forgetting expired connects", OAUTH_SWEEP_EVERY_MS, () => sweepExpiredStates(getPool()));
+  // M5a A3: a login that has reached its end date pauses its posts (not lost), and a post paused for over 7 days becomes Missed.
+  const health = every("checking login health", HEALTH_EVERY_MS, () => runHealth());
   resolver.start();
   sweeper.start();
   alerter.start();
+  oauthSweeper.start();
+  health.start();
 
   async function heartbeat() {
     try {
@@ -110,6 +123,8 @@ async function main() {
     resolver.stop();
     sweeper.stop();
     alerter.stop();
+    oauthSweeper.stop();
+    health.stop();
     // Drain = how long we wait for the job in progress. Order of the clocks:
     // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
     // Docker's stop_grace_period (30 s, docker-compose.yml).
@@ -119,7 +134,7 @@ async function main() {
     // The sweeper publishes through the same code, so its in-flight round gets the same drain.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     await Promise.race([
-      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle()]),
+      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle(), health.idle()]),
       sleep(22_000),
     ]);
     await Promise.race([getPool().end(), sleep(2_000)]);

@@ -3,14 +3,13 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { formatUtc, isValidTimeZone, resolveLocalTime } from "@/lib/schedule-time";
 
-// The date/time + time zone part of the schedule forms.
+// The date/time + time zone part of the "change the time" / "schedule again" forms on the post page.
 //
 // The user types a wall-clock time ("22:00") in a zone; below the inputs we show what that means
 // in UTC, and warn about the two awkward DST cases. The SERVER recomputes everything with the same
 // function (src/lib/schedule-time.ts) and is the only authority: this is just a preview, so the
 // user can see what will be saved before pressing the button.
-const field =
-  "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+// (Styled by `.sf` in src/app/sv/sv-pages.css, the composer look.)
 
 // The browser's own zone and the list of zone names. A server render cannot know them, so they are
 // read with useSyncExternalStore: the server (and the first client render) gets the fallback, the
@@ -32,21 +31,13 @@ export function ScheduleFields({ defaultTimeZone, idPrefix = "s" }: { defaultTim
   const preview = useMemo(() => (local ? resolveLocalTime(local, timeZone) : null), [local, timeZone]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-muted-foreground" htmlFor={`${idPrefix}-when`}>
+    <div className="sf">
+      <div className="flex">
+        <label htmlFor={`${idPrefix}-when`}>
           Date and time
-          <input
-            id={`${idPrefix}-when`}
-            name="localDateTime"
-            type="datetime-local"
-            required
-            value={local}
-            onChange={(e) => setLocal(e.target.value)}
-            className={field}
-          />
+          <input id={`${idPrefix}-when`} name="localDateTime" type="datetime-local" required value={local} onChange={(e) => setLocal(e.target.value)} />
         </label>
-        <label className="flex min-w-48 flex-1 flex-col gap-1 text-xs text-muted-foreground" htmlFor={`${idPrefix}-zone`}>
+        <label htmlFor={`${idPrefix}-zone`}>
           Time zone
           <input
             id={`${idPrefix}-zone`}
@@ -57,7 +48,6 @@ export function ScheduleFields({ defaultTimeZone, idPrefix = "s" }: { defaultTim
             onChange={(e) => setTypedZone(e.target.value)}
             autoComplete="off"
             spellCheck={false}
-            className={field}
           />
           <datalist id={`${idPrefix}-zones`}>
             {zones.map((z) => (
@@ -66,12 +56,8 @@ export function ScheduleFields({ defaultTimeZone, idPrefix = "s" }: { defaultTim
           </datalist>
         </label>
       </div>
-      <p className="text-xs text-muted-foreground" aria-live="polite" data-testid="schedule-preview">
-        {preview === null
-          ? "Pick a date and time."
-          : preview.ok
-            ? `That is ${formatUtc(preview.utc)}.${preview.note ? ` ${preview.note}` : ""}`
-            : preview.message}
+      <p aria-live="polite" data-testid="schedule-preview">
+        {preview === null ? "Pick a date and time." : preview.ok ? `That is ${formatUtc(preview.utc)}.${preview.note ? ` ${preview.note}` : ""}` : preview.message}
       </p>
     </div>
   );
