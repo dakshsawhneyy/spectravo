@@ -6,7 +6,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { acknowledgeCallback, checkPastedKey, isOAuthPlatform, saveAppKeys } from "@/lib/platform-apps";
+import { acknowledgeCallback, checkPastedKey, getAppCredentials, isOAuthPlatform, saveAppKeys } from "@/lib/platform-apps";
+import { keyMix } from "@/wizard/wizard-model";
 import { parseAppBaseUrl, redirectUriFor } from "@/lib/oauth/origin";
 import { startOAuth } from "@/lib/oauth/start";
 import type { ConnectCode } from "@/lib/oauth/messages";
@@ -26,6 +27,16 @@ export async function saveAppKeysAction(form: FormData) {
   const clientId = text(form, "clientId");
   const clientSecret = text(form, "clientSecret");
   if (checkPastedKey(clientId) || checkPastedKey(clientSecret)) redirect(back(platform, "bad_keys"));
+  // S-169 L3: the same text in both boxes, or a box holding the OTHER saved key: refuse before anything is written. The saved keys are only compared in
+  // memory here (never logged, never put in the address); if they cannot be read (a changed ENCRYPTION_KEY) only the same-text check applies.
+  let saved: { clientId: string; clientSecret: string } | null = null;
+  try {
+    saved = await getAppCredentials(user.workspaceId, platform);
+  } catch {
+    saved = null;
+  }
+  const mix = keyMix({ clientId, clientSecret }, saved);
+  if (mix) redirect(`${back(platform, "bad_keys")}&why=${mix}`);
   const base = parseAppBaseUrl(process.env.APP_BASE_URL);
   if (!base.ok) redirect(back(platform, base.code));
   await saveAppKeys({ workspaceId: user.workspaceId, platform, clientId, clientSecret, redirectUri: redirectUriFor(base.url, platform) });

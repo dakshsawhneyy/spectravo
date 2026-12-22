@@ -15,7 +15,7 @@ import { CheckPasted } from "@/components/wizard/check-pasted";
 import { oldAddressBox } from "@/wizard/address-note";
 import { LINKEDIN_WIZARD } from "@/wizard/linkedin.steps";
 import { X_WIZARD } from "@/wizard/x.steps";
-import { linkedinChecklist, notReadyNote, xChecklist } from "@/wizard/wizard-model";
+import { keyMixText, linkedinChecklist, notReadyNote, savedIdHint, xChecklist } from "@/wizard/wizard-model";
 import { acknowledgeCallbackAction, saveAppKeysAction, startOAuthAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +23,12 @@ export const dynamic = "force-dynamic";
 // /connect/<x|linkedin>: the guided wizard (M5; X = B2, LinkedIn = A4): numbered steps with the platform's own clicks, the callback address with a Copy button,
 // the keys form with "Check what I pasted", the Connect button, and the "what was checked" list. The page shows no secret: the Client Secret box is
 // write-only and the page only ever says "saved". Every guard is computed here from APP_BASE_URL and the page's own origin (src/lib/oauth/origin.ts).
-export default async function ConnectPage({ params, searchParams }: { params: Promise<{ platform: string }>; searchParams: Promise<{ e?: string; done?: string }> }) {
+export default async function ConnectPage({ params, searchParams }: { params: Promise<{ platform: string }>; searchParams: Promise<{ e?: string; done?: string; why?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/");
   const { platform } = await params;
   if (!isOAuthPlatform(platform)) notFound();
-  const { e, done } = await searchParams;
+  const { e, done, why } = await searchParams;
   const name = platformName(platform);
 
   const h = await headers();
@@ -49,7 +49,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   const available = Boolean(getProvider(platform)?.oauth);
   const callbackChanged = Boolean(app && callback && app.redirectUri !== callback);
 
-  const notice = connectMessage(e, platform);
+  // S-169 L3: a doubled or swapped paste says WHY (only the two known words are ever read from the address; anything else is ignored)
+  const notice = (e === "bad_keys" ? keyMixText(why) : null) ?? connectMessage(e, platform);
   const block = guard.ok ? null : guard.block;
   const canPressConnect = guard.ok && available && Boolean(app) && !callbackChanged;
 
@@ -68,7 +69,7 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
       <form action={saveAppKeysAction} className="form-col">
         <input type="hidden" name="platform" value={platform} />
         <label className="sr-only" htmlFor="cid">Client ID</label>
-        <input id="cid" className="in" name="clientId" required placeholder="Client ID" autoComplete="off" defaultValue={app?.clientId ?? ""} />
+        <input id="cid" className="in" name="clientId" required placeholder={app ? `Client ID (saved: ${savedIdHint(app.clientId)}; paste it again to replace it)` : "Client ID"} autoComplete="off" />
         <label className="sr-only" htmlFor="csec">Client Secret</label>
         <input id="csec" className="in" name="clientSecret" type="password" required placeholder={app ? "Client Secret (saved; paste a new one to replace it)" : "Client Secret"} autoComplete="off" />
         <div><button type="submit" className="btn btn-primary">{app ? "Replace keys" : "Save keys"}</button></div>

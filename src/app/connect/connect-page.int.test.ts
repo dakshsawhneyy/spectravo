@@ -90,7 +90,7 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
     await auth.startSession(userId, workspaceId);
     return { workspaceId, userId };
   }
-  const render = async (platform = "linkedin", q: { e?: string; done?: string } = {}) => renderToStaticMarkup((await Page({ params: Promise.resolve({ platform }), searchParams: Promise.resolve(q) })) as ReactNode as never);
+  const render = async (platform = "linkedin", q: { e?: string; done?: string; why?: string } = {}) => renderToStaticMarkup((await Page({ params: Promise.resolve({ platform }), searchParams: Promise.resolve(q) })) as ReactNode as never);
   const saveKeys = (workspaceId: string, over: { clientId?: string; redirectUri?: string } = {}) =>
     apps.saveAppKeys({ workspaceId, platform: "linkedin", clientId: over.clientId ?? "86abcdEFGH1234", clientSecret: SECRET, redirectUri: over.redirectUri ?? CB });
   const connect = (workspaceId: string, userId: string, o: { label?: string; hardExpiresAt?: Date | null; scopes?: string | null; status?: string } = {}) =>
@@ -315,7 +315,8 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
       expect(html).not.toContain("<img");
       expect(html).not.toContain("<script>alert");
       expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
-      expect(html).toContain("&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt;");
+      // the Client ID is never shown in full any more (L3); the four characters it may start with are still escaped
+      expect(html).toContain("starts &quot;&gt;&lt;s, 27 characters");
     });
     it("the saved Client Secret and the saved login are not in the HTML (the secret box is write-only)", async () => {
       const { workspaceId, userId } = await person();
@@ -332,6 +333,107 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
   it("no session: the page sends the person home", async () => {
     jar.cookies.clear();
     await expect(render()).rejects.toMatchObject({ to: "/" });
+  });
+
+  // S-169 L3: pasting the Client Secret into BOTH boxes (or swapping the two boxes) used to be saved, and the Client ID box then showed the secret back on
+  // every visit. Spectravo does not know what a real LinkedIn or X key looks like (a0-facts: not recorded), so it refuses only what it can PROVE from the two
+  // boxes and from the keys already saved: the same text twice, or a box that holds the OTHER saved key. And it never shows a saved Client ID back in full.
+  describe("L3: a doubled or swapped paste is refused with a plain sentence; a saved Client ID is never shown back in full", () => {
+    const ID = "86abcdEFGH1234";
+    const keysForm = (clientId: string, clientSecret: string, platform = "linkedin") => {
+      const f = new FormData();
+      f.set("platform", platform);
+      f.set("clientId", clientId);
+      f.set("clientSecret", clientSecret);
+      return f;
+    };
+    const where = async (f: FormData) => {
+      try {
+        await actions.saveAppKeysAction(f);
+      } catch (e) {
+        if (e instanceof Redirected) return e.to;
+        throw e;
+      }
+      throw new Error("the action returned without redirecting");
+    };
+    const row = async (workspaceId: string) => (await pool.query("select client_id from platform_apps where workspace_id = $1 and platform = 'linkedin'", [workspaceId])).rows[0] as { client_id: string } | undefined;
+
+    it("the secret pasted into BOTH boxes (any spacing) is refused: nothing is saved, and the page says why in plain words without repeating the text", async () => {
+      const { workspaceId } = await person();
+      for (const [a, b] of [[SECRET, SECRET], [`  ${SECRET}`, `${SECRET}\n`]]) {
+        expect(await where(keysForm(a, b))).toBe("/connect/linkedin?e=bad_keys&why=same");
+      }
+      expect(await row(workspaceId)).toBeUndefined();
+      const html = await render("linkedin", { e: "bad_keys", why: "same" });
+      expect(html).toContain("The Client ID and the Client Secret you pasted are the same text, so nothing was saved.");
+      expect(html).not.toContain(SECRET);
+    });
+    it("two different keys are saved as before (control)", async () => {
+      const { workspaceId } = await person();
+      expect(await where(keysForm(ID, SECRET))).toBe("/connect/linkedin?e=keys_saved");
+      expect((await row(workspaceId))?.client_id).toBe(ID);
+    });
+    it("the keys swapped against the SAVED ones (the secret in the Client ID box, or the Client ID in the secret box) are refused and the saved keys stay", async () => {
+      const { workspaceId } = await person();
+      await saveKeys(workspaceId);
+      const NEWSECRET = [SECRET, "-new"].join("");
+      expect(await where(keysForm(SECRET, ID))).toBe("/connect/linkedin?e=bad_keys&why=swapped"); // both swapped
+      expect(await where(keysForm(SECRET, NEWSECRET))).toBe("/connect/linkedin?e=bad_keys&why=swapped"); // the saved secret in the ID box
+      expect(await where(keysForm("86zzzzNEWID99", ID))).toBe("/connect/linkedin?e=bad_keys&why=swapped"); // the saved ID in the secret box
+      expect((await row(workspaceId))?.client_id).toBe(ID);
+      const html = await render("linkedin", { e: "bad_keys", why: "swapped" });
+      expect(html).toContain("looks like the Client Secret was pasted in the Client ID box");
+      expect(html).not.toContain(SECRET);
+    });
+    it("replacing the keys with really new ones still works", async () => {
+      const { workspaceId } = await person();
+      await saveKeys(workspaceId);
+      expect(await where(keysForm("86newIDnewID99", [SECRET, "-new"].join("")))).toBe("/connect/linkedin?e=keys_saved");
+      expect((await row(workspaceId))?.client_id).toBe("86newIDnewID99");
+      // the same keys again (a re-save of what is already there) also works: the ID is not the secret
+      expect(await where(keysForm("86newIDnewID99", [SECRET, "-new"].join("")))).toBe("/connect/linkedin?e=keys_saved");
+    });
+    it("a ?why= word without ?e=bad_keys says nothing (a stale or edited address cannot make the page claim that nothing was saved)", async () => {
+      await person();
+      for (const q of [{ why: "same" }, { e: "keys_saved", why: "same" }, { e: "origin_mismatch", why: "swapped" }]) {
+        expect(await render("linkedin", q)).not.toContain("so nothing was saved");
+      }
+    });
+    it("only the two known reasons are ever shown: anything else in ?why= is ignored and never echoed", async () => {
+      await person();
+      const html = await render("linkedin", { e: "bad_keys", why: "<script>alert(1)</script>" });
+      expect(html).not.toContain("<script>alert");
+      expect(html).not.toContain("alert(1)");
+      expect(html).not.toContain("so nothing was saved");
+      expect(html).toContain("does not look right");
+    });
+    it("a saved Client ID is NEVER in the page in full: the page says how many characters it has and, for a long one, how it starts; nothing is pre-filled", async () => {
+      const { workspaceId } = await person();
+      await saveKeys(workspaceId);
+      const html = await render();
+      expect(html).not.toContain(ID);
+      expect(html).not.toContain("86abcdEFGH");
+      expect(html).toContain("Client ID (saved: starts 86ab, 14 characters; paste it again to replace it)");
+      expect(html).not.toMatch(/<input[^>]*id="cid"[^>]*value=/);
+    });
+    it("an old save that put the SECRET in the Client ID box (the S-169 L3 state) is not shown back in full either, and a short saved ID gives only its length", async () => {
+      const a = await person();
+      await saveKeys(a.workspaceId, { clientId: SECRET });
+      const html = await render();
+      expect(html).not.toContain(SECRET);
+      expect(html).not.toContain(SECRET.slice(0, 8));
+      expect(html).toContain("20 characters");
+      const b = await person();
+      await saveKeys(b.workspaceId, { clientId: "short-id-7" });
+      const html2 = await render();
+      expect(html2).not.toContain("short-id-7");
+      expect(html2).toContain("Client ID (saved: 10 characters; paste it again to replace it)");
+    });
+    it("with no keys saved the box just says 'Client ID' (the X page too)", async () => {
+      await person();
+      expect(await render()).toContain('placeholder="Client ID"');
+      expect(await render("x")).toContain('placeholder="Client ID"');
+    });
   });
   it("the X page still shows its own wizard (11 steps) and X's sentences", async () => {
     await person();

@@ -58,6 +58,42 @@ export function checkPasted(name: string, input: { clientId: unknown; clientSecr
   return { ok: lines.every((l) => l.ok), lines };
 }
 
+// ---- a doubled or swapped paste, and showing a saved Client ID back (S-169 L3) ---------------------------------------------------------
+
+export type KeyMix = "same" | "swapped";
+
+/**
+ * What Spectravo can PROVE is a mistake in what was pasted, without knowing what a real key looks like (a0-facts did not record the shape of a LinkedIn
+ * or X key, so no shape is guessed):
+ *  - "same": the two boxes hold the same text (the secret pasted twice);
+ *  - "swapped": a box holds the OTHER key that is already saved (the saved secret in the Client ID box, or the saved Client ID in the secret box).
+ * Pure: the caller (the Server Action) decrypts the saved keys, this function only compares and returns a word, never a key.
+ */
+export function keyMix(input: { clientId: unknown; clientSecret: unknown }, saved: { clientId: string; clientSecret: string } | null): KeyMix | null {
+  const a = typeof input.clientId === "string" ? input.clientId.trim() : "";
+  const b = typeof input.clientSecret === "string" ? input.clientSecret.trim() : "";
+  if (!a || !b) return null;
+  if (a === b) return "same";
+  if (saved && (a === saved.clientSecret.trim() || b === saved.clientId.trim())) return "swapped";
+  return null;
+}
+
+/** The plain sentence for a `?why=` word on the connect page. Any other word (it comes from the address bar) gives null: never echoed. */
+export function keyMixText(why: unknown): string | null {
+  if (why === "same") return "The Client ID and the Client Secret you pasted are the same text, so nothing was saved. They are two different keys: copy each one from its own line.";
+  if (why === "swapped") return "Nothing was saved: it looks like the Client Secret was pasted in the Client ID box (or the Client ID in the Client Secret box). The Client ID goes in the first box and the Client Secret in the second.";
+  return null;
+}
+
+/**
+ * How the page names a saved Client ID. It is never shown in full, whatever it holds: an old save may have put the Client SECRET in that box
+ * (S-169 L3) and the page must not show it back. A long one says how it starts and how long it is; a short one only its length.
+ */
+export function savedIdHint(clientId: string): string {
+  const n = clientId.length;
+  return n >= 12 ? `starts ${clientId.slice(0, 4)}, ${n} characters` : `${n} characters`;
+}
+
 // ---- the checklist after Connect (design 8c) -------------------------------------------------------------------------------------------
 
 /** What the connect step and the read-only calls would have saved. NOTHING WRITES THIS YET: the X callback (slice B1) is not built. The reader is built to this shape. */

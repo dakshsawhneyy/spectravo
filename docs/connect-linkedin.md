@@ -38,6 +38,11 @@ each step says so on screen until a person has clicked through it and the step's
   get rid of it: without it LinkedIn refuses the connect. What the Auth tab really lists has **not** been recorded in a live check (UNKNOWN).
 - **Check what I pasted** only looks at what you typed (empty, spaces, quotes, very short, the same text in both boxes). It never contacts LinkedIn
   and never repeats your secret. Your keys are only tried when you press Connect.
+- **Save keys / Replace keys** refuses what it can prove is a mix-up: the same text in both boxes, or (when keys are already saved) the saved secret in
+  the Client ID box or the saved Client ID in the secret box. It says so in a plain sentence and saves nothing. It cannot tell a first-time swap,
+  because what a real LinkedIn or X key looks like is **not recorded (UNKNOWN)**: the first real connect will show it.
+- The saved **Client ID is never shown back in full**: the box says how many characters it has and, for a long one, how it starts ("saved: starts 86ab,
+  14 characters"). The Client Secret is never shown at all.
 - Screenshot slots (`public/wizard/li-01-company-page.png` ... `li-06-client-id-secret.png`) show a grey box with a description until a file exists.
   No real screenshot is in the repo. Rules for adding one: no key, no secret, no email and no name in the frame; the key page is a redrawn mock-up, never a real capture.
 
