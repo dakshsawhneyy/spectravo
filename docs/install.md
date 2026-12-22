@@ -97,7 +97,7 @@ The installer stops with a sentence that starts with `ERROR:` and one or more li
 |---|---|---|
 | `Docker is not installed (no 'docker' command found).` / `Docker is not available inside WSL` | No Docker where the installer runs | Follow step 2 of your computer above |
 | `Docker Desktop is on this PC, but its WSL integration is off for this Linux.` | Docker Desktop is installed but not connected to this Ubuntu | Docker Desktop > Settings > Resources > WSL integration: switch on Ubuntu, Apply & restart, open a NEW Ubuntu window |
-| `Docker is installed, but its daemon is not running.` | Docker is installed but stopped | Open Docker Desktop and wait for "running" (macOS, Windows); `sudo systemctl start docker` (Linux); `sudo service docker start` (Docker Engine inside WSL) |
+| `Docker is installed but not running.` | Docker is installed but stopped | Open Docker Desktop and wait for "running" (macOS, Windows); `sudo systemctl start docker` (Linux); `sudo service docker start` (Docker Engine inside WSL) |
 | `Docker is installed, but your user is not allowed to talk to it.` | Linux permission | `sudo usermod -aG docker "$USER"`, log out and in |
 | `Docker Compose v2 is missing` | You have no `docker compose` (with a space). An old separate `docker-compose` is named in the message if you have it | Update Docker Desktop, or on Ubuntu `sudo apt-get install docker-compose-plugin` |
 | `Port 3000 is already in use by another program.` | Something on this computer uses the port | Run the command shown, or use the next port as the message says |

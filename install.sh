@@ -416,24 +416,24 @@ main() {
       *)
         case "$os_kind" in
           macos)
-            fail "Docker is installed, but its daemon is not running." \
+            fail "Docker is installed but not running." \
               "Open Docker Desktop and wait until it says it is running." \
               "Then run this again." ;;
           wsl)
-            fail "Docker is installed, but its daemon is not running." \
+            fail "Docker is installed but not running." \
               "Docker Desktop: open it on Windows and wait until it says it is running." \
               "Docker Engine inside this Linux:  sudo service docker start   (or: sudo systemctl start docker)" \
               "Then run this again." ;;
           gitbash)
-            fail "Docker is installed, but its daemon is not running." \
+            fail "Docker is installed but not running." \
               "Open Docker Desktop and wait until it says it is running. Then run this again." \
               "(Spectravo's installer is tested inside WSL (Ubuntu), not in Git Bash.)" ;;
           linux)
-            fail "Docker is installed, but its daemon is not running." \
+            fail "Docker is installed but not running." \
               "Linux:  sudo systemctl start docker" \
               "Then run this again." ;;
           *)
-            fail "Docker is installed, but its daemon is not running." \
+            fail "Docker is installed but not running." \
               "macOS / Windows: open Docker Desktop and wait until it says it is running." \
               "Linux:           sudo systemctl start docker" \
               "Then run this again." ;;

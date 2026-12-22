@@ -114,7 +114,8 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
     it("Docker is installed but stopped: tells where to start it on THIS computer", async () => {
       const r = await runInstaller({ os, docker: { versionError: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" } });
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("Docker is installed, but its daemon is not running.");
+      expect(r.stderr).toContain("Docker is installed but not running.");
+      expect(r.stderr, "plain words: no 'daemon'").not.toMatch(/daemon/i);
       const advice: Record<string, RegExp> = {
         macOS: /Open Docker Desktop and wait/,
         WSL: /sudo service docker start[\s\S]*Then run this again/,
@@ -136,6 +137,15 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
     expect(r.stderr).toContain("WSL integration is off for this Linux");
     expect(r.stderr).toContain("Settings > Resources > WSL integration");
     expect(r.stderr).not.toContain("daemon is not running");
+  });
+
+  it("S-204 F6: nowhere a stranger reads (installer messages, README, docs/install.md) says 'daemon'", () => {
+    const codeAndMessages = installLines.filter((l) => !l.trim().startsWith("#")).join("\n");
+    expect(codeAndMessages).not.toMatch(/daemon/i);
+    expect(readRepoFile("README.md")).not.toMatch(/daemon/i);
+    expect(readRepoFile("docs/install.md")).not.toMatch(/daemon/i);
+    // and the plain sentence is the one the docs quote
+    expect(readRepoFile("docs/install.md")).toContain("`Docker is installed but not running.`");
   });
 
   it.each([
