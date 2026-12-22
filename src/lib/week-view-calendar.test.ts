@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { describeVariant } from "@/lib/status";
 import { MONTH_CHIPS_PER_DAY } from "@/lib/month-load";
 import { weekRange, buildWeek, toWeekRow, FIRST_STEPS, type WeekOptions, type WeekRowInput } from "@/lib/week-view";
@@ -28,6 +28,7 @@ import {
   laterAfterMonth,
   loginMarker,
   monthRange,
+  monthShort,
   parseView,
   selectedDayOf,
   startOfDay,
@@ -427,6 +428,32 @@ describe("S-197 L1: which weeks of the list hold what a line at the top counted"
   it("weekStartWords names the Monday the link opens", () => {
     expect(weekStartWords("2026-11-30")).toBe("30 Nov");
     expect(weekStartWords("2026-12-07")).toBe("7 Dec");
+  });
+});
+
+describe("S-197 L5: the day formatters are made once", () => {
+  it("naming a day 500 times builds no new Intl.DateTimeFormat after the first (it cost about 60 microseconds a call before: two or three per chip)", () => {
+    const days = ["2026-12-18", "2027-01-01", "2026-03-08"];
+    for (const d of days) {
+      weekdayShort(d); // the first call of each shape makes its formatter
+      dayLong(d);
+      monthShort(d);
+    }
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      for (let i = 0; i < 500; i++) {
+        const d = days[i % 3];
+        weekdayShort(d);
+        dayLong(d);
+        monthShort(d);
+      }
+      expect(made).not.toHaveBeenCalled();
+    } finally {
+      made.mockRestore();
+    }
+    expect(dayLong("2026-12-18")).toBe("Friday 18 December");
+    expect(weekdayShort("2026-12-18")).toBe("Fri");
+    expect(monthShort("2026-12-18")).toBe("Dec");
   });
 });
 

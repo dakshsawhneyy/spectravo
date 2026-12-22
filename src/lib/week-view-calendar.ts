@@ -52,7 +52,17 @@ export function startOfDay(ymd: string, timeZone: string): Date {
   return r.utc;
 }
 
-const dayFmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts });
+// One formatter per set of options, made once: `new Intl.DateTimeFormat` costs about 60 microseconds, and a chip asked for two or three of them (S-197 L5, measured).
+const dayFmtCache = new Map<string, Intl.DateTimeFormat>();
+const dayFmt = (opts: Intl.DateTimeFormatOptions) => {
+  const key = JSON.stringify(opts);
+  let f = dayFmtCache.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts });
+    dayFmtCache.set(key, f);
+  }
+  return f;
+};
 const atNoon = (ymd: string) => new Date(`${ymd}T12:00:00Z`);
 
 /** "Mon", "Fri" */
