@@ -448,20 +448,31 @@ main() {
     if command -v docker-compose >/dev/null 2>&1; then
       old_compose=$(docker-compose --version 2>/dev/null </dev/null | head -n 1 || true)
     fi
+    # The package that holds `docker compose` has a DIFFERENT name depending on where Docker came from (S-204 F2, executed on Ubuntu 26.04 in WSL):
+    #   Ubuntu's own packages (docker.io):             docker-compose-v2      (`apt-get install docker-compose-plugin` there says "Unable to locate package")
+    #   Docker's own apt repository (docker-ce):       docker-compose-plugin  (only exists after that repository is added)
     case "$os_kind" in
-      macos | gitbash) how_to_fix="Update Docker Desktop: it comes with the Compose plugin." ;;
-      wsl) how_to_fix="Update Docker Desktop (it comes with the plugin), or inside this Linux: sudo apt-get install docker-compose-plugin" ;;
-      linux) how_to_fix="Ubuntu/Debian:  sudo apt-get install docker-compose-plugin     Other systems: https://docs.docker.com/compose/install/linux/" ;;
-      *) how_to_fix="Install the Compose plugin: https://docs.docker.com/compose/install/" ;;
+      macos | gitbash) set -- "Update Docker Desktop: it comes with the Compose plugin." ;;
+      wsl)
+        set -- "Docker Desktop: update it (it comes with Compose)." \
+          "Docker inside this Linux (Ubuntu's own packages, 'docker.io'):   sudo apt-get install docker-compose-v2" \
+          "Docker inside this Linux (from Docker's own apt repository, 'docker-ce'):   sudo apt-get install docker-compose-plugin" \
+          "Not sure which you have?  dpkg -l docker.io docker-ce   (the line that starts with 'ii' is yours)" ;;
+      linux)
+        set -- "Ubuntu/Debian with Ubuntu's own packages ('docker.io'):   sudo apt-get install docker-compose-v2" \
+          "Ubuntu/Debian with Docker's own apt repository ('docker-ce'):   sudo apt-get install docker-compose-plugin" \
+          "Not sure which you have?  dpkg -l docker.io docker-ce   (the line that starts with 'ii' is yours)" \
+          "Other systems: https://docs.docker.com/compose/install/linux/" ;;
+      *) set -- "Install the Compose plugin: https://docs.docker.com/compose/install/" ;;
     esac
     if [ -n "$old_compose" ]; then
       fail "Docker Compose v2 is missing ('docker compose version' failed)." \
         "You only have the separate 'docker-compose' command ($old_compose)." \
         "Spectravo uses 'docker compose' (with a space): the plugin of current Docker, version 2.24 or newer." \
-        "$how_to_fix"
+        "$@"
     fi
     fail "Docker Compose v2 is missing ('docker compose version' failed)." \
-      "$how_to_fix" \
+      "$@" \
       "(The old 'docker-compose' command with a dash is not enough.)"
   fi
 
@@ -475,7 +486,7 @@ main() {
   fi
   if [ "$compose_major" -lt 2 ] || { [ "$compose_major" -eq 2 ] && [ "$compose_minor" -lt 24 ]; }; then
     fail "Docker Compose $compose_raw is too old. Spectravo needs 2.24 or newer." \
-      "Update Docker Desktop, or on Linux install the latest docker-compose-plugin:" \
+      "Update Docker Desktop, or on Linux update the Compose package (docker-compose-v2 with Ubuntu's own docker.io, docker-compose-plugin with Docker's own apt repository):" \
       "  https://docs.docker.com/compose/install/"
   fi
   say "Docker $server_out, Compose $compose_raw: OK"

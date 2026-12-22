@@ -161,8 +161,8 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
   it("the Compose plugin is missing and nothing else: the fix fits the computer; the dash-command line is kept", async () => {
     for (const [os, expected] of [
       [MAC, /Update Docker Desktop/],
-      [LINUX, /apt-get install docker-compose-plugin/],
-      [WSL, /Update Docker Desktop[\s\S]*docker-compose-plugin/],
+      [LINUX, /apt-get install docker-compose-v2/],
+      [WSL, /Docker Desktop: update it[\s\S]*docker-compose-v2/],
     ] as const) {
       const r = await runInstaller({ os, docker: { compose: "none" } });
       expect(r.status).toBe(1);
@@ -170,6 +170,37 @@ describe("S-172 B: plain-words errors, one per kind of computer (the real instal
       expect(r.stderr).toMatch(expected);
       expect(r.stderr).toContain("The old 'docker-compose' command with a dash is not enough.");
     }
+  });
+
+  // S-204 F2. Executed on the test PC (Ubuntu 26.04 in WSL, Ubuntu's own `docker.io`, no Docker apt repository):
+  //   apt-get install -s docker-compose-v2     -> already the newest version
+  //   apt-get install -s docker-compose-plugin -> "E: Unable to locate package docker-compose-plugin"
+  // (docker-compose-plugin exists only after Docker's own apt repository is added). So the advice must say which package goes with which Docker.
+  it.each([
+    ["Linux", LINUX],
+    ["WSL", WSL],
+  ] as const)("S-204 F2, %s: 'Compose is missing' names BOTH packages, each with the Docker it belongs to", async (_n, os) => {
+    for (const oldCompose of [undefined, "docker-compose version 1.29.2, build 5becea4c"]) {
+      const r = await runInstaller({ os, docker: { compose: "none" }, oldCompose });
+      expect(r.status).toBe(1);
+      const lines = r.stderr.split("\n");
+      const own = lines.filter((l) => l.includes("apt-get install docker-compose-v2"));
+      const dockers = lines.filter((l) => l.includes("apt-get install docker-compose-plugin"));
+      expect(own, "one line for Ubuntu's own packages").toHaveLength(1);
+      expect(dockers, "one line for Docker's own apt repository").toHaveLength(1);
+      expect(own[0]).toContain("docker.io");
+      expect(own[0]).toMatch(/Ubuntu's own packages/);
+      expect(dockers[0]).toContain("docker-ce");
+      expect(dockers[0]).toMatch(/Docker's own apt repository/);
+      expect(own[0], "docker-compose-v2 is not the docker-ce package").not.toContain("docker-ce");
+      expect(dockers[0], "docker-compose-plugin is not the docker.io package").not.toContain("docker.io");
+      expect(r.stderr).toContain("dpkg -l docker.io docker-ce");
+    }
+  });
+
+  it("S-204 F2: the 'Compose too old' advice names both packages too", async () => {
+    const r = await runInstaller({ os: LINUX, docker: { compose: "2.10.2" } });
+    expect(r.stderr).toMatch(/docker-compose-v2 with Ubuntu's own docker\.io, docker-compose-plugin with Docker's own apt repository/);
   });
 
   it("only the old `docker-compose` (dash) exists: names it, with its own version line, and says what Spectravo uses instead", async () => {
@@ -507,6 +538,31 @@ describe("S-172 G: the install docs only claim what has been run", () => {
     expect(readme).toContain("https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh");
     expect(installText).toContain("https://github.com/dakshsawhneyy/spectravo.git");
     expect(readRepoFile("docker-compose.yml")).toContain("restart: unless-stopped"); // the doc mentions it
+  });
+
+  it("S-204 F2: the docs pair each Compose package with the Docker it belongs to, and the docker.com route is labelled untested", () => {
+    for (const [name, text] of [["docs/install.md", doc], ["README.md", readme]] as const) {
+      for (const l of text.split("\n")) {
+        if (l.includes("apt-get install docker-compose-v2")) expect(l, `${name}: docker-compose-v2 goes with docker.io`).toContain("docker.io");
+        if (l.includes("apt-get install docker-compose-plugin")) expect(l, `${name}: docker-compose-plugin goes with docker-ce`).toContain("docker-ce");
+      }
+    }
+    expect(doc).not.toMatch(/the tested way/i);
+    const step2 = doc.slice(doc.indexOf("2. **Get Docker inside it.**"), doc.indexOf("3. **Open a new Ubuntu window"));
+    const bullets = step2.split("\n   - ").slice(1);
+    const own = bullets.find((b) => b.includes("Ubuntu's own packages")) ?? "";
+    const dockerCom = bullets.find((b) => b.includes("docs.docker.com/engine/install/ubuntu")) ?? "";
+    expect(own, "a bullet for Ubuntu's own packages").not.toBe("");
+    expect(dockerCom, "a bullet for the docker.com route").not.toBe("");
+    expect(own).toMatch(/this is the setup that was tested/);
+    expect(own).toContain("apt-get install docker.io docker-compose-v2");
+    expect(dockerCom).toMatch(/\*\*Untested\.\*\*/);
+    expect(dockerCom).not.toMatch(/\*\*Tested|this is the setup that was tested/);
+    // the status table has a row for it, and it says Untested
+    const row = statusRows.find(([c]) => c.includes("docker-ce"));
+    expect(row, "a status row for Docker's own apt repository").toBeDefined();
+    expect(row![1]).toMatch(/Untested/);
+    expect(readme).toMatch(/docker-ce[^\n]*\*\*untested\*\*/);
   });
 
   it("install.sh does not claim a computer it never ran on, and is executable in git", () => {

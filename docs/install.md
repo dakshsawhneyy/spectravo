@@ -6,12 +6,13 @@ Words used here: **Docker** is the program that runs Spectravo's parts in boxes 
 
 ## What has been tested (and what has not)
 
-Last run: 22 December 2026, on one PC. Windows 11 with WSL 2, Ubuntu 26.04 inside WSL, **Docker Engine 29.1.3 with Compose 2.40.3 installed inside Ubuntu** (not Docker Desktop).
+Last run: 22 December 2026, on one PC. Windows 11 with WSL 2, Ubuntu 26.04 inside WSL, **Docker Engine 29.1.3 with Compose 2.40.3 installed inside Ubuntu from Ubuntu's own packages** (`docker.io` and `docker-compose-v2`; no Docker apt repository; not Docker Desktop).
 
 | Computer | Status | What the proof is |
 |---|---|---|
-| Windows 11 + WSL2 (Ubuntu) + Docker Engine inside Ubuntu, folder in the Linux home | **Tested end to end** | Fresh install, a second run, the `curl ... \| sh` form, an install with another port, and Windows' own `curl.exe` reached the app |
+| Windows 11 + WSL2 (Ubuntu) + Docker Engine inside Ubuntu from **Ubuntu's own packages** (`docker.io` + `docker-compose-v2`), folder in the Linux home | **Tested end to end** | Fresh install, a second run, the `curl ... \| sh` form, an install with another port, and Windows' own `curl.exe` reached the app |
 | The same, folder on the Windows drive (`/mnt/c/...`) | **Tested**, works, with two limits (below) | Fresh install and a second run |
+| Windows 11 + WSL2 + Docker Engine from **Docker's own apt repository** (`docker-ce` + `docker-compose-plugin`, the docs.docker.com route) | **Untested** | The test PC does not have that repository. Only the package names were checked (below) |
 | Windows 11 + WSL2 + **Docker Desktop** (WSL integration on) | **Untested** | Docker Desktop is not installed on the test PC |
 | Windows with Git Bash only, PowerShell or cmd | **Not supported** | There is no Docker in Git Bash on the test PC, so the installer stops at step 1 (the helper functions inside the script do run in Git Bash). PowerShell: not run |
 | Ubuntu (or another Linux) on a normal PC or server | **Untested** as a plain machine | Only Ubuntu inside WSL was run. Same Docker, same files, but nobody ran it on a plain Linux machine |
@@ -24,8 +25,9 @@ Last run: 22 December 2026, on one PC. Windows 11 with WSL 2, Ubuntu 26.04 insid
 Spectravo's installer is a Linux shell script and Spectravo runs in Linux containers, so on Windows you run it **inside Ubuntu (WSL)**. A PowerShell version was considered and not built: it would have been a second copy of ~500 lines that could not be tested on the test PC, and no comparable open-source tool offers one.
 
 1. **Get Ubuntu in WSL.** Open PowerShell once and type `wsl --install`, then restart Windows. After that, open the **Ubuntu** app from the Start menu and choose a user name and password. *(This step comes from Microsoft's documentation; the test PC already had it, so I did not run it.)*
-2. **Get Docker inside it.** Pick ONE:
-   - **Docker Engine inside Ubuntu** (the tested way): follow <https://docs.docker.com/engine/install/ubuntu/> in the Ubuntu window. It includes the Compose plugin.
+2. **Get Docker inside it.** Pick ONE. The two Docker-Engine routes use different packages and do not mix:
+   - **Docker Engine from Ubuntu's own packages: this is the setup that was tested.** In the Ubuntu window: `sudo apt-get update && sudo apt-get install docker.io docker-compose-v2`, then `sudo usermod -aG docker "$USER"` (close and reopen the Ubuntu window afterwards) and `sudo service docker start`. The test PC runs exactly these two packages (Docker 29.1.3, Compose 2.40.3, from Ubuntu's archive). They were already installed there, so the install command itself was not re-run; `apt-get install -s docker.io docker-compose-v2` there says both are already the newest version.
+   - **Docker Engine from Docker's own apt repository** (`docker-ce` + `docker-compose-plugin`): follow <https://docs.docker.com/engine/install/ubuntu/>. **Untested.** That page asks you to remove Ubuntu's `docker.io` and `docker-compose-v2` first. On the tested PC `apt-get install -s docker-compose-plugin` says `Unable to locate package`: that package exists only after Docker's repository is added (it is in Docker's repository listing for Ubuntu, checked 22 December 2026).
    - **Docker Desktop for Windows** with *Settings > Resources > WSL integration* switched on for Ubuntu (**untested**).
 3. **Open a new Ubuntu window and stay in your Linux home folder:**
    ```bash
@@ -99,7 +101,7 @@ The installer stops with a sentence that starts with `ERROR:` and one or more li
 | `Docker Desktop is on this PC, but its WSL integration is off for this Linux.` | Docker Desktop is installed but not connected to this Ubuntu | Docker Desktop > Settings > Resources > WSL integration: switch on Ubuntu, Apply & restart, open a NEW Ubuntu window |
 | `Docker is installed but not running.` | Docker is installed but stopped | Open Docker Desktop and wait for "running" (macOS, Windows); `sudo systemctl start docker` (Linux); `sudo service docker start` (Docker Engine inside WSL) |
 | `Docker is installed, but your user is not allowed to talk to it.` | Linux permission | `sudo usermod -aG docker "$USER"`, log out and in |
-| `Docker Compose v2 is missing` | You have no `docker compose` (with a space). An old separate `docker-compose` is named in the message if you have it | Update Docker Desktop, or on Ubuntu `sudo apt-get install docker-compose-plugin` |
+| `Docker Compose v2 is missing` | You have no `docker compose` (with a space). An old separate `docker-compose` is named in the message if you have it | Update Docker Desktop. On Ubuntu with its own packages (`docker.io`): `sudo apt-get install docker-compose-v2`. On Ubuntu with Docker's own apt repository (`docker-ce`): `sudo apt-get install docker-compose-plugin`. The installer's message lists both |
 | `Port 3000 is already in use by another program.` | Something on this computer uses the port | Run the command shown, or use the next port as the message says |
 | `Port 3000 is already in use by a program on Windows.` | WSL only: a Windows program holds the port | Close it, or use the next port |
 | `This is Git Bash on Windows, and there is no Docker here.` | You are in Git Bash | Open Ubuntu (WSL) instead |

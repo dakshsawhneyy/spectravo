@@ -18,7 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/instal
 Step by step for Windows, macOS and Linux, what you should see, how long it takes and every known limit: **[docs/install.md](docs/install.md)**.
 
 **Where it has been tested (22 Dec 2026, one PC):** Windows 11 + WSL2 + Ubuntu with Docker Engine 29.1.3 and Compose 2.40.3
-inside Ubuntu. That is the only setup that has been run end to end. **Untested:** Docker Desktop (Windows or Mac), macOS,
+inside Ubuntu, from Ubuntu's own packages (`docker.io` and `docker-compose-v2`). That is the only setup that has been run end to end.
+Docker from Docker's own apt repository (`docker-ce`) is **untested**. **Untested:** Docker Desktop (Windows or Mac), macOS,
 Linux on a plain machine, Linux on ARM. **Not supported:** PowerShell, cmd and Git Bash (no Windows-native installer exists).
 A first install took 19 to 65 seconds there once Docker's base images were downloaded (118 seconds to build from nothing); a slower
 computer, or the first download of the base images, takes longer (not measured): plan for a few minutes.
