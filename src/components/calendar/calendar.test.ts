@@ -73,6 +73,10 @@ describe("the week grid, rendered", () => {
     expect(html).not.toMatch(/<div class="cal-hr num">(07|19):00<\/div>/);
     const now = /data-testid="cal-now"/.exec(html);
     expect(now).not.toBeNull();
+    expect(html.match(/data-testid="cal-now"/g)).toHaveLength(1); // one line, in today's column only
+    expect(/data-testid="cal-day" data-ymd="2026-12-14"/.test(html)).toBe(true);
+    const monday = /id="day-2026-12-14"[\s\S]*?<\/section>/.exec(html)![0];
+    expect(monday).not.toContain("cal-now");
     expect(/id="day-2026-12-17"[\s\S]*?data-hour="13"[^>]*>\s*<span class="cal-now" style="top:50%"/.test(html)).toBe(true); // 13:30
   });
   it("the day the LinkedIn login ends has the marker, once, in its hour, in words", () => {
@@ -138,6 +142,9 @@ describe("the month grid, rendered", () => {
     const dots = (ymd: string) => /<span class="cal-dots"[^>]*>([\s\S]*?)<\/span>/.exec(new RegExp(`id="day-${ymd}"[\\s\\S]*?cal-dots[^>]*>[\\s\\S]*?</span>`).exec(mhtml)![0] + "</span>")?.[0] ?? "";
     expect((dots("2026-12-18").match(/<i /g) ?? []).length).toBe(4);
     expect(dots("2026-12-18")).toContain("<b>+</b>");
+    const own = renderToStaticMarkup(h(MonthGridView, { grid: buildMonthGrid({ rows, range: mrange, opts: OPTS }), range: mrange, dayHrefs, selected: null })); // a, b, c ... in their own states
+    expect(/id="day-2026-12-15"[\s\S]*?<i data-state="([a-z]+)"/.exec(own)![1]).toBe("failed"); // the dot says what the chip says (b is the failed post)
+    expect(/id="day-2026-12-14"[\s\S]*?<i data-state="([a-z]+)"/.exec(own)![1]).toBe("live");
     expect((dots("2026-12-23").match(/<i /g) ?? []).length).toBe(3);
     expect(dots("2026-12-23")).not.toContain("<b>");
   });

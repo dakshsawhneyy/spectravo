@@ -13,6 +13,8 @@ describe("arrow keys in the week grid", () => {
     expect(nextChip(week, "wed-18", "ArrowDown")).toBeNull();
     expect(nextChip(week, "wed-18", "ArrowUp")).toBe("wed-10");
     expect(nextChip(week, "wed-8", "ArrowUp")).toBeNull();
+    expect(nextChip(week, "wed-10", "ArrowUp")).toBe("wed-8"); // from the SECOND post up to the first
+    expect(nextChip(week, "mon-13", "ArrowUp")).toBe("mon-9");
   });
   it("Right and Left go to the next day that HAS a post (empty days are skipped), on the post closest in time", () => {
     expect(nextChip(week, "mon-13", "ArrowRight")).toBe("wed-10"); // 13:00: 10:00 is 3 h away, 8:00 and 18:00 are 5 h away

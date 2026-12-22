@@ -305,6 +305,15 @@ describe("the week grid", () => {
     const other = buildWeekGrid({ rows: [], range: weekRange({ now: late, timeZone: "Asia/Kolkata", param: "2026-12-28" }), now: late, opts: { ...KOLKATA, now: late } });
     expect(other.hours[0]).toBe(8);
   });
+  it("a login-end marker on ANOTHER week neither shows nor stretches this week's hours", () => {
+    const far = { platform: "linkedin" as const, day: "2026-12-25", time: "03:00", hour: 3, ended: false, text: "LinkedIn login ends" };
+    const g = buildWeekGrid({ rows: [], range, now: NOW, opts: KOLKATA, marker: far });
+    expect(g.hours[0]).toBe(8);
+    expect(g.columns.every((c) => c.marker === null)).toBe(true);
+    const here = buildWeekGrid({ rows: [], range, now: NOW, opts: KOLKATA, marker: { ...far, day: "2026-12-18" } });
+    expect(here.hours[0]).toBe(3); // the same marker on a day of this week does stretch the grid, so it can be drawn
+    expect(here.columns[4].marker).not.toBeNull();
+  });
   it("posts in one hour are stacked in time order inside that hour of that day", () => {
     const rows = [at("2026-12-18T08:45:00Z", { variantId: "late-in-hour" }), at("2026-12-18T08:35:00Z", { variantId: "early-in-hour" })]; // 14:15 and 14:05
     const fri = buildWeekGrid({ rows, range, now: NOW, opts: KOLKATA }).columns[4];
@@ -374,6 +383,11 @@ describe("where the LinkedIn login ends (display only)", () => {
   it("a date that has passed says it ended", () => {
     expect(loginMarker(li({ hardExpiresAt: new Date("2026-12-10T08:30:00Z"), status: "expired" }), NOW, "UTC")).toMatchObject({ ended: true, text: "LinkedIn login ended", day: "2026-12-10" });
     expect(loginMarker(li({ hardExpiresAt: new Date("2026-12-10T08:30:00Z") }), NOW, "UTC")?.ended).toBe(true); // the health job has not flipped it yet: the date is the truth
+  });
+  it("at the very instant the date is reached the login has ended (the same rule as the countdown: nothing left = ended)", () => {
+    const at = new Date("2026-12-19T08:30:00Z");
+    expect(loginMarker(li({ hardExpiresAt: at }), at, "UTC")).toMatchObject({ ended: true, text: "LinkedIn login ended" });
+    expect(loginMarker(li({ hardExpiresAt: at }), new Date(at.getTime() - 1), "UTC")).toMatchObject({ ended: false, text: "LinkedIn login ends" });
   });
   it("no stored date = no marker (nothing is invented); another platform = none; a login someone disconnected (not active, date still ahead) = none", () => {
     expect(loginMarker(li({ hardExpiresAt: null }), NOW, "UTC")).toBeNull();

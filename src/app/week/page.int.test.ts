@@ -436,6 +436,11 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
     expect(await snap()).toEqual(before);
   });
 
+  it("a post that is being sent (or that nobody is sure of) brings the 'this screen does not refresh' line, in the week and in the month", async () => {
+    expect(await render()).toContain("This screen does not refresh by itself");
+    expect(await render({ view: "month" })).toContain("This screen does not refresh by itself");
+  });
+
   it("without a login there is nothing to see: the page sends the visitor to the front door", async () => {
     const was = signedIn;
     signedIn = null;
