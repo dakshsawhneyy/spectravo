@@ -39,6 +39,9 @@ type LeasedRow = {
   tries: number;
   /** Set for an account-level alert (no post): the connection the alert is about. */
   connection_id: string | null;
+  /** The alert's own key: `check_needed:<variant>:<attempt number>:<channel>` (S-174 L2 reads the attempt number from it). */
+  dedupe_key: string;
+  post_variant_id: string | null;
   /** The next five are NULL for an account-level alert. */
   post_id: string | null;
   body: string | null;
@@ -74,9 +77,9 @@ async function lease(): Promise<LeasedRow[]> {
           set tries = a.tries + 1, next_try_at = now() + make_interval(secs => $2::double precision)
          from picked
         where a.id = picked.id
-       returning a.id, a.kind, a.channel, a.tries, a.workspace_id, a.post_variant_id, a.connection_id
+       returning a.id, a.kind, a.channel, a.tries, a.workspace_id, a.post_variant_id, a.connection_id, a.dedupe_key
      )
-     select l.id, l.kind, l.channel, l.tries, l.connection_id,
+     select l.id, l.kind, l.channel, l.tries, l.connection_id, l.dedupe_key, l.post_variant_id,
             v.post_id, v.body, v.status, v.scheduled_at, v.scheduled_timezone, v.external_url,
             c.platform, c.account_label, c.hard_expires_at, c.status as conn_status,
             case when l.connection_id is null then null
@@ -122,6 +125,22 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
   };
 }
 
+/**
+ * S-174 L2: is the attempt a `check_needed` alert was written for still the newest attempt of its post, and still `unknown`? Read when the alert is SENT.
+ * The attempt number is in the alert's key (`check_needed:<variant>:<attempt>:<channel>`); a key that does not look like that is never sent.
+ */
+async function stillWaitingForTheCheck(pool: ReturnType<typeof getPool>, row: LeasedRow): Promise<boolean> {
+  const m = /^check_needed:[0-9a-f-]{36}:(\d{1,9}):[a-z]+$/.exec(row.dedupe_key);
+  if (!m || !row.post_variant_id) return false;
+  const r = await pool.query(
+    `select 1 from publish_attempts a
+      where a.post_variant_id = $1 and a.attempt_number = $2 and a.status = 'unknown'
+        and a.attempt_number = (select max(attempt_number) from publish_attempts where post_variant_id = a.post_variant_id)`,
+    [row.post_variant_id, Number(m[1])],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
 export async function dispatchAlerts(
   send: (channel: AlertChannel, message: AlertMessage, config: AlertConfig) => Promise<SendResult> = sendToChannel,
   config: AlertConfig = readAlertConfig(),
@@ -133,7 +152,9 @@ export async function dispatchAlerts(
     // M5a A5: "please check" is only worth sending while the post is still waiting for the person (`publishing`). If they already looked (It is live /
     // Send again / Let me edit) before the alert went out, it would be noise that contradicts the page. Nothing is sent; the row is closed (`sent`
     // with a plain reason, so the post page does not claim an undelivered alert).
-    if (row.kind === "check_needed" && row.status !== "publishing") {
+    // S-174 L2: and only while the attempt this alert was written FOR is still the post's newest attempt AND still `unknown`. After "Send again" the post
+    // is `publishing` again (the new try is in flight, or lost again), so the status alone would let the old alert out. The key holds the attempt number.
+    if (row.kind === "check_needed" && (row.status !== "publishing" || !(await stillWaitingForTheCheck(pool, row)))) {
       await pool.query("update alerts set status = 'sent', last_error = 'not needed any more: the post was settled first' where id = $1", [row.id]);
       continue;
     }
