@@ -11,10 +11,10 @@ import { getPool } from "@/lib/db";
 import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { noAccountWords } from "@/lib/platform-status";
 import { connectHref } from "@/lib/return-path";
-import { MAX_ATTEMPTS } from "@/lib/retry-policy";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, bannerTabOf, messageFor, platformsFromParam, withPlatforms } from "@/lib/schedule-messages";
 import { missedGraceSeconds } from "@/lib/schedule-policy";
-import { describeVariant } from "@/lib/status";
+import { shownOfTab } from "@/lib/tab-shown";
+import type { Shown } from "@/lib/status";
 import { reconnectLinkFor } from "@/lib/week-view";
 import { PLATFORM_RULES } from "@/platforms/rules";
 import { cancelAction, postItNowAction, rescheduleAction } from "../../actions";
@@ -40,20 +40,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   const graceMinutes = Math.round(missedGraceSeconds() / 60);
 
   const onCalendar = scheduleSetOf(view.tabs);
-  const shownOf = (t: PostTab) =>
-    describeVariant({
-      status: t.status,
-      externalUrl: t.externalUrl,
-      attempt: t.attemptStatus ? { status: t.attemptStatus, errorMessage: t.attemptError } : null,
-      scheduledAt: t.scheduledAt,
-      scheduledTimezone: t.scheduledTimezone,
-      retryAt: t.retryAt,
-      attemptCount: t.attemptNumber ?? 0,
-      maxAttempts: MAX_ATTEMPTS,
-      graceMinutes,
-      platform: t.platform ?? undefined,
-      missedLoginEnded: t.missedLoginEnded,
-    });
+  const shownOf = (t: PostTab) => shownOfTab(t, graceMinutes);
   const states = new Map(onCalendar.map((t) => [t.variantId, shownOf(t)]));
   const anyInFlight = [...states.values()].some((s) => s.inFlight);
 
@@ -125,7 +112,7 @@ export default async function PostStatusPage({ params, searchParams }: { params:
   );
 }
 
-function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: PostTab; main: string; revision: number; postId: string; shown: ReturnType<typeof describeVariant> | null; defaultTimeZone: string }) {
+function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: PostTab; main: string; revision: number; postId: string; shown: Shown | null; defaultTimeZone: string }) {
   const name = t.platform ? PLATFORM_RULES[t.platform].label : "A tab";
   const onCalendar = t.connected && t.included;
   const noAccount = noAccountWords(t.platform);

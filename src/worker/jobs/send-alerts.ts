@@ -53,6 +53,8 @@ type LeasedRow = {
   paused_count: number | null;
   /** Only for a `missed` alert: the post was paused for its login first (S-165 F1). */
   login_ended_missed: boolean | null;
+  /** connections.status, read when the alert is sent (S-168 G2). */
+  conn_status: string;
 };
 
 async function lease(): Promise<LeasedRow[]> {
@@ -72,7 +74,7 @@ async function lease(): Promise<LeasedRow[]> {
      )
      select l.id, l.kind, l.channel, l.tries, l.connection_id,
             v.post_id, v.body, v.status, v.scheduled_at, v.scheduled_timezone, v.external_url,
-            c.platform, c.account_label, c.hard_expires_at,
+            c.platform, c.account_label, c.hard_expires_at, c.status as conn_status,
             case when l.connection_id is null then null
                  else (select count(*)::int from post_variants p
                         where p.workspace_id = l.workspace_id and p.connection_id = l.connection_id and p.status = 'paused') end as paused_count,
@@ -110,6 +112,7 @@ function contextFor(row: LeasedRow, config: AlertConfig): AlertContext {
     hardExpiresAt: row.hard_expires_at ? new Date(row.hard_expires_at) : null,
     pausedCount: row.paused_count ?? undefined,
     loginEnded: row.login_ended_missed === true,
+    loginActive: row.conn_status === "active",
   };
 }
 

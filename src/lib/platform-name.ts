@@ -94,3 +94,12 @@ export const loginEndedMissedMessage = (platform: string, graceMinutes: number) 
  */
 export const loginReplacedMessage = (platform: string) =>
   `Your ${platformName(platform)} login was replaced while this post was being sent, so ${platformName(platform)} refused the old one. Nothing was posted. Spectravo will try again with the new login.`;
+
+/**
+ * S-168 G2 (Skeptic S-166): the last sentence of a post that became Missed because its login ended. "Reconnect LinkedIn" is only the right
+ * instruction while the login is STILL ended; the commonest road to this Missed is a reconnect that came too late, and telling a person who
+ * just reconnected to reconnect suggests it failed. No final full stop: the page adds "." and the alert adds ": <link>".
+ * `loginActive` undefined = not known by the caller: the old words, so an older caller changes nothing.
+ */
+export const loginEndedNextStep = (name: string, loginActive?: boolean) =>
+  loginActive === true ? `${name} is connected again, so you can post it now or pick a new time` : `Reconnect ${name}, then post it now or pick a new time`;

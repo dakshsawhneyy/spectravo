@@ -10,7 +10,7 @@
 //   * Text is plain language, built here from stored plain sentences + the user's own post
 //     words, run through scrub() as a last line of defence, and given a link.
 //   * All HTTP goes through providerFetch (IPv4, 12 s limit, redirects never followed).
-import { lookByHandWords } from "@/lib/platform-name";
+import { lookByHandWords, loginEndedNextStep } from "@/lib/platform-name";
 import { ProviderTimeoutError, providerFetch } from "@/lib/provider-http";
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import type { AlertChannel, AlertKind } from "@/db/schema";
@@ -159,6 +159,8 @@ export type AlertContext = {
   pausedCount?: number;
   /** S-165 F1, `missed` only: the post was PAUSED because its login ended and then became Missed, so the cause is the login (not the worker). */
   loginEnded?: boolean;
+  /** S-168 G2, `missed` + loginEnded only: the login works again NOW (read when the alert is sent), so the words do not tell the person to reconnect. */
+  loginActive?: boolean;
 };
 
 export type AlertMessage = { title: string; body: string; link: string; urgent: boolean };
@@ -205,7 +207,7 @@ export function buildAlertMessage(c: AlertContext): AlertMessage {
             ? // S-165 F1: the post was paused because its login ended. The cause is the login, never "the worker".
               `It was scheduled for ${when}, but your ${c.platformName} login had ended and was not reconnected within ${c.graceMinutes} minutes of that time, so it was NOT posted late.`
             : `It was scheduled for ${when}, but Spectravo could not send it within ${c.graceMinutes} minutes of that time (the worker was probably not running), so it was NOT posted late.`,
-          c.loginEnded ? `Reconnect ${c.platformName}, then post it now or pick a new time: ${c.statusUrl}` : `Post it now or pick a new time: ${c.statusUrl}`,
+          c.loginEnded ? `${loginEndedNextStep(c.platformName, c.loginActive)}: ${c.statusUrl}` : `Post it now or pick a new time: ${c.statusUrl}`,
         ].join("\n"),
         link: c.statusUrl,
         urgent: true,

@@ -30,6 +30,8 @@ export type PostTab = {
   attemptNumber: number | null;
   /** S-165 F1: Missed AND it was paused for its login first (the login ended, not reconnected in time). The page says so instead of "the worker". */
   missedLoginEnded: boolean;
+  /** S-168 G2: the login of this tab works right now (connections.status = active). Null when the tab has no account. */
+  loginActive: boolean | null;
   /**
    * The text of this tab can no longer be changed (design F4): it is publishing/published, or an attempt of it may be
    * live. The page then says so and offers "Copy into new post" instead of a text choice. The server's real check is
@@ -47,7 +49,7 @@ export async function loadPostView(workspaceId: string, postId: string): Promise
     `select v.id as variant_id, v.status, v.body, v.included, v.linked, v.external_url, v.scheduled_at, v.scheduled_timezone, v.retry_at,
             v.connection_id is not null as connected,
             (v.status in ('publishing', 'published') or ${FROZEN_SQL}) as frozen,
-            coalesce(c.platform, v.pending_platform) as platform, c.account_label,
+            coalesce(c.platform, v.pending_platform) as platform, c.account_label, c.status as conn_status,
             a.status as attempt_status, a.error_message, a.attempt_number,
             ${LOGIN_ENDED_MISSED_SQL} as missed_login_ended
        from post_variants v
@@ -79,6 +81,7 @@ export async function loadPostView(workspaceId: string, postId: string): Promise
       attemptError: (x.error_message as string | null) ?? null,
       attemptNumber: (x.attempt_number as number | null) ?? null,
       missedLoginEnded: x.status === "missed" && x.missed_login_ended === true,
+      loginActive: x.conn_status === null || x.conn_status === undefined ? null : x.conn_status === "active",
       frozen: x.frozen as boolean,
     }))
     .sort((a, b) => order(a.platform) - order(b.platform));

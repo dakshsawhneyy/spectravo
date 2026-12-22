@@ -15,7 +15,7 @@
 //   missed                          -> missed     (was due, not sent within the grace window; NOT posted late)
 import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import { isHumanOnly } from "@/lib/human-only";
-import { liveDetail, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
+import { liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 import { scrub } from "@/lib/alerts";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
@@ -40,6 +40,8 @@ export type VariantView = {
   platform?: string;
   /** S-165 F1: a Missed post that was PAUSED for its login first (the login ended and was not reconnected in time). The Missed words then name the login, not the worker. */
   missedLoginEnded?: boolean;
+  /** S-168 G2: the login of this tab's account works RIGHT NOW (connections.status = 'active'). Only used for the Missed-because-the-login-ended sentence, to say "Reconnect" only while that is still true. Missing = not known: the old words. */
+  loginActive?: boolean;
 };
 
 export type Shown = {
@@ -98,7 +100,7 @@ export function describeVariant(v: VariantView): Shown {
         label: "Missed",
         detail:
           `${due} but your ${name} login had ended and was not reconnected within ${v.graceMinutes ?? 15} minutes of that time, so it was NOT posted late. ` +
-          `Nothing was posted. Reconnect ${name}, then post it now or pick a new time.`,
+          `Nothing was posted. ${loginEndedNextStep(name, v.loginActive)}.`,
         link: null,
         inFlight: false,
       };
