@@ -18,6 +18,7 @@ on:
       - "website/**"
       - "src/lib/**"
       - "src/providers/**"
+      - "src/platforms/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

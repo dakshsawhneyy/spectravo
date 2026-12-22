@@ -6,7 +6,7 @@ import { BASE_PATH } from "./src/lib/site";
 // It is NOT part of the self-host Docker image (see the repo's .dockerignore).
 //
 // Why the root is the repo, not this folder: the status demo imports the app's REAL, pure wording
-// modules (../src/lib/status.ts, ../src/providers/bluesky-errors.ts) so the page can't drift from the
+// modules (../src/lib/status-words.ts, ../src/providers/bluesky-errors.ts) so the page can't drift from the
 // product. Turbopack only resolves files inside its root, so the root has to include ../src.
 const nextConfig: NextConfig = {
   output: "export",
