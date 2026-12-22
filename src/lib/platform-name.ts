@@ -94,3 +94,21 @@ export const loginEndedMissedMessage = (platform: string, graceMinutes: number) 
  */
 export const loginReplacedMessage = (platform: string) =>
   `Your ${platformName(platform)} login was replaced while this post was being sent, so ${platformName(platform)} refused the old one. Nothing was posted. Spectravo will try again with the new login.`;
+
+/**
+ * S-168 G2 (Skeptic S-166): the last sentence of a post that became Missed because its login ended. "Reconnect LinkedIn" is only the right
+ * instruction while the login is STILL ended; the commonest road to this Missed is a reconnect that came too late, and telling a person who
+ * just reconnected to reconnect suggests it failed. No final full stop: the page adds "." and the alert adds ": <link>".
+ * `loginActive` undefined = not known by the caller: the old words, so an older caller changes nothing.
+ */
+export const loginEndedNextStep = (name: string, loginActive?: boolean) =>
+  loginActive === true ? `${name} is connected again, so you can post it now or pick a new time` : `Reconnect ${name}, then post it now or pick a new time`;
+
+/**
+ * M5a A5: a post a PERSON settled with "It is live" (design 6b: labelled "confirmed by you", never "confirmed by LinkedIn"). Spectravo could not
+ * check it with the platform, and the sentence says so, so nobody mistakes it for the platform's own confirmation.
+ */
+export const liveConfirmedByYouDetail = (platform: string) => `Your post is live on ${platformName(platform)}. This is confirmed by you: Spectravo could not check it with ${platformName(platform)}.`;
+
+/** week-view.ts: the one line added to the "not sure yet" row of a platform nobody can look up, so /week and the post page lead to the same place. */
+export const openToCheckLine = "Open the post and tell Spectravo what you found.";

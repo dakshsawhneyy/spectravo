@@ -46,6 +46,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   "src/db/migrate.ts": { count: 4, why: "fixed phrases; the folder path; the failure prints the error object (driver errors carry no credentials: checked below)" },
   "src/lib/alerts.ts": { count: 1, why: "a fixed phrase naming WHICH setting is wrong, never its value (the comment on the line says so)" },
   "src/lib/boot-check.ts": { count: 1, why: "M5: the refusal to start in a deployment mode this build does not have: the fixed sentence 'spectravo: refusing to start.' plus the mode error's own message (it names the setting and the allowed values, never a secret); the line is printed once and the process exits 1 (src/worker/boot-refusal.test.ts, scripts/check-callback-logging.mjs)" },
+  "src/lib/check-by-hand.ts": { count: 1, why: "M5a A5: err.message of a database client (the same line as drafts.ts and move-to-scheduled.ts)" },
   "src/lib/db.ts": { count: 1, why: "err.message of an idle pool connection" },
   "src/lib/drafts.ts": { count: 1, why: "err.message of a database client" },
   "src/lib/login-limit.ts": { count: 1, why: "one fixed sentence, once per process, naming the configured TRUSTED_PROXY_HOPS number (no header value, no address) when a request carries fewer X-Forwarded-For entries than that" },

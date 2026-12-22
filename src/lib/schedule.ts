@@ -14,6 +14,7 @@ import { getPool } from "@/lib/db";
 import { isStuckUnknown } from "@/lib/human-only";
 import { alreadySendingMessage } from "@/lib/platform-name";
 import { checkScheduleWindow, resolveLocalTime } from "@/lib/schedule-time";
+import { isPlatformId, type PlatformId } from "@/platforms/rules";
 
 export type ScheduledWhen = {
   utc: Date;
@@ -23,7 +24,7 @@ export type ScheduledWhen = {
   note: string | null;
 };
 
-type Failure = { ok: false; code: string; message: string };
+type Failure = { ok: false; code: string; message: string; /** S-168: the platform a refusal is about, only set for a stuck tab (see explainRefusal), so the post page can name the RIGHT tab. */ platforms?: PlatformId[] };
 
 /** Local wall time + zone -> checked UTC instant. Used by moveToScheduled. */
 export function resolveWhen(localDateTime: string, timeZone: string, now: Date = new Date()): { ok: true; when: ScheduledWhen } | Failure {
@@ -44,7 +45,9 @@ export function explainRefusal(status: string | undefined, wanted: "cancel" | "r
     case undefined:
       return { ok: false, code: "not_found", message: "That post does not exist." };
     case "publishing":
-      return { ok: false, code: "already_sending", message: alreadySendingMessage(platform, stuckUnknown) };
+      // S-168 (the A2 follow-up "the banner names the wrong tab"): the ?m= code carries no tab, so a STUCK tab names its platform in the redirect (?pl=). A tab
+      // really in flight stays exactly as before (no platforms key: the Bluesky refusals are unchanged byte for byte).
+      return { ok: false, code: "already_sending", message: alreadySendingMessage(platform, stuckUnknown), ...(stuckUnknown && isPlatformId(platform) ? { platforms: [platform] } : {}) };
     case "published":
       return { ok: false, code: "already_live", message: "It already went out, so it can no longer be changed." };
     case "cancelled":

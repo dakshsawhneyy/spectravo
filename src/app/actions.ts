@@ -87,7 +87,7 @@ export async function cancelAction(form: FormData) {
   const postId = await postIdOf(variantId, user.workspaceId);
   if (!postId) redirect("/?p=not_found");
   const r = await cancelVariant({ workspaceId: user.workspaceId, variantId });
-  redirect(`/posts/${postId}?m=${r.ok ? "cancelled" : encodeURIComponent(r.code)}`);
+  redirect(`/posts/${postId}?m=${r.ok ? "cancelled" : refusalQuery(r)}`);
 }
 
 /**
