@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { FakeLinkedIn } from "@/test-support/fake-linkedin";
 
-// M5a A4, S-177 N1: a person can ALWAYS save what they paste and put a mistake right.
+// M5a A4, S-177 N1 + L1: a person can ALWAYS save what they paste and put a mistake right.
 //
 // S-175 N1: the S-169 L3 fix refused a paste when a box held the OTHER saved key. After a FIRST-time swap the saved pair is the wrong one, so the
 // correct paste looked "swapped" and was refused for ever. Daksh decided: no swap refusal. Spectravo cannot tell a swap without knowing what a real
@@ -278,6 +278,45 @@ describe.skipIf(!url)("S-177 N1: a mistaken paste can always be put right", () =
       const model = await import("@/wizard/wizard-model");
       expect(model.keyMix.length).toBe(1);
       expect(model.keyMixText("swapped")).toBeNull();
+    });
+  });
+
+  // L1 (S-175, mutant N3): after ENCRYPTION_KEY changes the saved secret cannot be decrypted. Saving new keys is then the ONLY way back.
+  describe("L1: the saved secret cannot be decrypted (ENCRYPTION_KEY changed)", () => {
+    it("Save keys still saves the new keys, the page still renders, and Connect works with them", async () => {
+      const w = await person();
+      await save(li.clientId, li.clientSecret);
+      const oldKey = process.env.ENCRYPTION_KEY;
+      process.env.ENCRYPTION_KEY = randomBytes(32).toString("base64");
+      try {
+        // the stored secret really cannot be read now
+        await expect(apps.getAppCredentials(w.workspaceId, "linkedin")).rejects.toThrow();
+        // the page still opens (it never decrypts) and the person can press Replace keys
+        const html = await render();
+        expect(html).toContain("Replace keys");
+        // saving new keys is accepted: it does not need to read the old secret
+        expect(await save(li.clientId, li.clientSecret)).toBe("/connect/linkedin?e=keys_saved");
+        const creds = await apps.getAppCredentials(w.workspaceId, "linkedin");
+        expect(creds?.clientId).toBe(li.clientId);
+        expect(creds?.clientSecret).toBe(li.clientSecret);
+        expect(await connect()).toBe("/connect/linkedin?done=1");
+        // the same-text check still applies in this state
+        expect(await save(li.clientSecret, li.clientSecret)).toBe("/connect/linkedin?e=bad_keys&why=same");
+      } finally {
+        process.env.ENCRYPTION_KEY = oldKey;
+      }
+    });
+    it("X as well", async () => {
+      const w = await person();
+      await save("x-client-id-0001", "x-secret-aaaaaaaa-0001", "x");
+      const oldKey = process.env.ENCRYPTION_KEY;
+      process.env.ENCRYPTION_KEY = randomBytes(32).toString("base64");
+      try {
+        expect(await save("x-client-id-0002", "x-secret-aaaaaaaa-0002", "x")).toBe("/connect/x?e=keys_saved");
+        expect((await apps.getAppCredentials(w.workspaceId, "x"))?.clientSecret).toBe("x-secret-aaaaaaaa-0002");
+      } finally {
+        process.env.ENCRYPTION_KEY = oldKey;
+      }
     });
   });
 });
