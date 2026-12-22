@@ -27,6 +27,8 @@ export type WireTab = {
   body: string;
   connected: boolean;
   threadPosition: number;
+  /** M5a A5: see DraftTab.unsure. Present only when true. */
+  unsure?: boolean;
 };
 export type WireDraft = { postId: string; clientRequestId: string; revision: number; updatedAt: string; main: string; tabs: WireTab[] };
 

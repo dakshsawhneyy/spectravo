@@ -77,7 +77,7 @@ export type Chip = {
 /** The chip next to a platform's name: Connected / Coming soon (the mockup), and the two other honest states Bluesky can be in. */
 export function connectionChip(m: ComposerModel, conns: Conns, p: PlatformId, statusWords: Record<string, string>): Chip {
   const t = m.tabs[p];
-  if (!isDraftTab(t)) return { text: statusWords[t.status] ?? t.status, tone: "off", action: null };
+  if (!isDraftTab(t)) return { text: statusWord(t, statusWords), tone: "off", action: null };
   if (t.connected) return isLive(m, conns, p) ? { text: "Connected", tone: "ok", action: null } : { text: `Reconnect ${platformName(p)}`, tone: "bad", action: "reconnect" };
   return CONNECTABLE_NOW[p] ? { text: `Connect ${platformName(p)}`, tone: "bad", action: "connect" } : { text: "Coming soon", tone: "soon", action: null };
 }
@@ -139,6 +139,12 @@ export function buddyPlan(i: { on: boolean; picked: PlatformId | null; helper: T
 }
 
 // ---- the right card: tiles (switch OFF), list + the picked platform's box (switch ON) ------------------------------------------------
+
+/**
+ * The word for a tab that already left the composer. M5a A5 (the A2 follow-up "Sending now" for a stuck LinkedIn tab): a `publishing` tab whose answer was
+ * lost and that nobody can look up is NOT being sent right now, so the chip says it is not sure. Only that state; every other word is the table's.
+ */
+export const statusWord = (t: { status: string; unsure?: boolean }, words: Record<string, string> = STATUS_WORDS) => (t.unsure && t.status === "publishing" ? "Not sure yet" : (words[t.status] ?? t.status));
 
 export const STATUS_WORDS: Record<string, string> = {
   scheduled: "Already scheduled",
@@ -265,7 +271,7 @@ export function screenView(i: { model: ComposerModel; counters: Counters; conns:
     const st = rowState(m, p);
     const over = !gone && t.included ? overBy(c) : 0;
     return {
-      p, name: platformName(p), chip: chipOf(p), state: st, stateWord: gone ? (STATUS_WORDS[t.status] ?? t.status) : st === "own" ? "Own text" : st === "off" ? "Not sending" : "Main text",
+      p, name: platformName(p), chip: chipOf(p), state: st, stateWord: gone ? statusWord(t) : st === "own" ? "Own text" : st === "off" ? "Not sending" : "Main text",
       over, needsChange: !gone && t.included && over === 0 && c.level === "blocked", selected: picked === p, sending: t.included, canSwitch: !gone,
     };
   });
@@ -279,7 +285,7 @@ export function screenView(i: { model: ComposerModel; counters: Counters; conns:
       p: picked, name: platformName(picked), chip: chipOf(picked), used: c.used, limit: c.limit, over,
       // the cut is only worked out when the counter says the text is too long (no counting work for every keystroke)
       own: !gone && !t.linked && t.body !== m.main, readOnly: gone, preview: over > 0 ? cutAt(picked, t.body) : [t.body, ""], copyable: !gone && !t.connected, empty: emptyWords(chipOf(picked)),
-      notes: platformNotes(picked, t.body, c), gone: gone ? (STATUS_WORDS[t.status] ?? t.status) : null,
+      notes: platformNotes(picked, t.body, c), gone: gone ? statusWord(t) : null,
     };
   }
   const helper = trimHelper(m, counters, conns);

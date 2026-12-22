@@ -13,7 +13,7 @@ export function toWire(d: DraftSnapshot): WireDraft {
     revision: d.revision,
     updatedAt: d.updatedAt.toISOString(),
     main: d.main,
-    tabs: d.tabs.map((t) => ({ id: t.id, platform: t.platform, status: t.status, linked: t.linked, included: t.included, body: t.body, connected: t.connected, threadPosition: t.threadPosition })),
+    tabs: d.tabs.map((t) => ({ id: t.id, platform: t.platform, status: t.status, linked: t.linked, included: t.included, body: t.body, connected: t.connected, threadPosition: t.threadPosition, ...(t.unsure ? { unsure: true } : {}) })),
   };
 }
 

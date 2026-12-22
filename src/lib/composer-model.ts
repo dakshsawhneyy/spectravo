@@ -26,6 +26,8 @@ export type TabState = {
   status: string;
   /** false = no connected account: a copy-only tab. */
   connected: boolean;
+  /** M5a A5: the server says nobody can tell whether this tab's post went out (see DraftTab.unsure). Only drawn; nothing here edits it. */
+  unsure?: boolean;
 };
 
 export type ComposerModel = { main: string; mode: TextMode; tabs: Record<PlatformId, TabState> };
@@ -46,7 +48,7 @@ export function modelFromDraft(draft: Pick<WireDraft, "main" | "tabs">, connecte
   m.main = draft.main;
   for (const t of draft.tabs) {
     if (t.threadPosition !== 0) continue;
-    m.tabs[t.platform] = { id: t.id, linked: t.linked, included: t.included, body: t.body, status: t.status, connected: t.connected };
+    m.tabs[t.platform] = { id: t.id, linked: t.linked, included: t.included, body: t.body, status: t.status, connected: t.connected, ...(t.unsure ? { unsure: true } : {}) };
   }
   // S-114: the switch follows the data. ANY draft platform with its own text (switched off or not) means ON: parked text is still own text.
   m.mode = ownTextTabs(m).length > 0 ? "fit" : "same";

@@ -23,6 +23,7 @@
 import type { PoolClient } from "pg";
 import { getPool } from "@/lib/db";
 import { isTransientDbError } from "@/lib/db-retry";
+import { isStuckUnknown } from "@/lib/human-only";
 import { PLATFORM_IDS, isPlatformId, normalizeNewlines, type PlatformId } from "@/platforms/rules";
 
 export const FIELD_MAX_CHARS = 20_000;
@@ -55,6 +56,8 @@ export type DraftTab = {
   /** false = no connected account for this platform yet ("copy only"). */
   connected: boolean;
   threadPosition: number;
+  /** M5a A5: set (only when true) for a tab that is `publishing` with an `unknown` newest attempt on a platform nobody can look up: the composer's chip says "Not sure yet", not "Sending now". */
+  unsure?: boolean;
 };
 
 export type DraftSnapshot = {
@@ -88,7 +91,8 @@ async function readSnapshot(db: Queryable, workspaceId: string, by: { postId: st
   const tabs = await db.query(
     `select v.id, v.status, v.linked, v.included, v.body, v.thread_position,
             coalesce(c.platform, v.pending_platform) as platform,
-            (v.connection_id is not null) as connected
+            (v.connection_id is not null) as connected,
+            (v.status = 'publishing' and (select a.status from publish_attempts a where a.post_variant_id = v.id order by a.attempt_number desc limit 1) = 'unknown') as attempt_unknown
        from post_variants v
        left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
       where v.workspace_id = $1 and v.post_id = $2`,
@@ -106,6 +110,7 @@ async function readSnapshot(db: Queryable, workspaceId: string, by: { postId: st
       body: r.body as string,
       connected: r.connected as boolean,
       threadPosition: r.thread_position as number,
+      ...(r.attempt_unknown === true && isStuckUnknown(r.platform as string, "unknown") ? { unsure: true } : {}),
     }))
     .sort((a, b) => order(a.platform) - order(b.platform) || a.threadPosition - b.threadPosition);
   return { postId: p.id, clientRequestId: p.client_request_id, revision: p.revision, updatedAt: p.updated_at, main: p.body, tabs: list };

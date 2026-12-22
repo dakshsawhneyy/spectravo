@@ -100,8 +100,8 @@ export function Composer({ init }: { init: ComposerInit }) {
     const next: ComposerModel = { ...cur, tabs: { ...cur.tabs } };
     for (const t of s.tabs) {
       const mine = cur.tabs[t.platform];
-      if (t.status !== "draft" && (isDraftTab(mine) || mine.status !== t.status || mine.id !== t.id)) {
-        next.tabs[t.platform] = { ...mine, id: t.id, status: t.status, body: t.body, linked: t.linked, included: t.included, connected: t.connected };
+      if (t.status !== "draft" && (isDraftTab(mine) || mine.status !== t.status || mine.id !== t.id || !!mine.unsure !== !!t.unsure)) {
+        next.tabs[t.platform] = { ...mine, id: t.id, status: t.status, body: t.body, linked: t.linked, included: t.included, connected: t.connected, unsure: t.unsure };
         changed = true;
       } else if (!mine.id) {
         next.tabs[t.platform] = { ...mine, id: t.id };
