@@ -194,14 +194,14 @@ try {
       check(`CSRF: ${label}`, false, e.message);
     }
   };
-  await send("POST /api/hello from another site's Origin is refused (403)", "/api/hello", { origin: "https://evil.example" }, true, "origin_mismatch");
+  await send("POST /api/health from another site's Origin is refused (403)", "/api/health", { origin: "https://evil.example" }, true, "origin_mismatch");
   await send("a Server Action call (Next-Action header) from another site's Origin is refused (403)", "/", { origin: "https://evil.example", "next-action": "0".repeat(40), "content-type": "text/plain;charset=UTF-8" }, true, "origin_mismatch");
-  await send("the app's own host with the OTHER scheme (an https Origin on this http app) is refused", "/api/hello", { origin: own.replace(/^http:/, "https:") }, true, "origin_scheme");
-  await send("Origin: null is refused", "/api/hello", { origin: "null" }, true, "origin_null");
-  await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/hello", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
-  await send("a cookie and no Origin at all is refused", "/api/hello", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");
-  await send("the app's own Origin is NOT refused", "/api/hello", { origin: own }, false);
-  await send("curl style (no Origin, no cookie) is NOT refused", "/api/hello", {}, false);
+  await send("the app's own host with the OTHER scheme (an https Origin on this http app) is refused", "/api/health", { origin: own.replace(/^http:/, "https:") }, true, "origin_scheme");
+  await send("Origin: null is refused", "/api/health", { origin: "null" }, true, "origin_null");
+  await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/health", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
+  await send("a cookie and no Origin at all is refused", "/api/health", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");
+  await send("the app's own Origin is NOT refused", "/api/health", { origin: own }, false);
+  await send("curl style (no Origin, no cookie) is NOT refused", "/api/health", {}, false);
   try {
     const res = await fetch(`${own}/`, { redirect: "manual", headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" } });
     check("CSRF: a GET is never refused by the CSRF rule (it changes nothing)", res.status !== 403, `HTTP ${res.status}`);
@@ -265,7 +265,7 @@ try {
     const res = await fetch(`${own}/api/health`, { headers: { "x-forwarded-proto": "https" } });
     check("HSTS: sent when the request came in over https (max-age=15552000, no includeSubDomains, no preload)", res.headers.get("strict-transport-security") === "max-age=15552000", `${res.headers.get("strict-transport-security")}`);
     check("CSP: upgrade-insecure-requests only over https", "upgrade-insecure-requests" in dirsOf(res.headers.get("content-security-policy") ?? ""));
-    const refused = await fetch(`${own}/api/hello`, { method: "POST", headers: { origin: "https://evil.example", "x-forwarded-proto": "https" } });
+    const refused = await fetch(`${own}/api/health`, { method: "POST", headers: { origin: "https://evil.example", "x-forwarded-proto": "https" } });
     check("CSP + HSTS also on a refused (403) answer", refused.status === 403 && !!refused.headers.get("content-security-policy") && !!refused.headers.get("strict-transport-security"), `HTTP ${refused.status}`);
   }
 

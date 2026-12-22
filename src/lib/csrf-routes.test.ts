@@ -55,9 +55,9 @@ describe("S-136 CSRF route inventory", () => {
   const found = scan();
   const rows = table();
 
-  it("finds the entry points (the scan itself works: 25 Server Actions, 5 route handlers today)", () => {
+  it("finds the entry points (the scan itself works: 25 Server Actions, 3 route handlers today)", () => {
     expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(25);
-    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(5);
+    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(3);
   });
 
   it("every action and route handler in the code is listed in docs/security.md", () => {
@@ -97,6 +97,25 @@ describe("S-136 CSRF route inventory", () => {
       const body = found.find((f) => f.key === r.key)!.body;
       if (r.session.startsWith("yes")) expect(body, r.key).toContain("getCurrentUser()");
     }
+  });
+
+  // S-184 item 1 (S-136 F1): /api/hello was a POST route anybody who could reach the port could call (queued a job, read the log). The rule
+  // that closes the class, not only that route: a route handler that is not a plain read must check the session.
+  it("every route handler that is not a GET calls getCurrentUser() (a write route with no session check cannot be added unnoticed)", () => {
+    for (const f of found.filter((x) => x.key.includes("route.ts#") && !x.key.endsWith("#GET"))) expect(f.body, f.key).toContain("getCurrentUser()");
+  });
+
+  it("the only route handlers that skip the session are the public health check and the OAuth callback (which is protected by its one-time state): nothing else is open", () => {
+    const open = rows.filter((r) => r.key.includes("route.ts#") && !r.session.startsWith("yes")).map((r) => r.key);
+    expect(open).toEqual(["api/health/route.ts#GET"]);
+    for (const f of found.filter((x) => x.key.includes("route.ts#") && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(f.body, f.key).toContain("getCurrentUser()");
+  });
+
+  it("api/hello is gone: no folder, no row in docs/security.md, and nothing in the repo posts to it", () => {
+    expect(found.some((f) => f.key.startsWith("api/hello/"))).toBe(false);
+    expect(rows.some((r) => r.key.startsWith("api/hello/"))).toBe(false);
+    expect(files.some((f) => rel(f).startsWith("api/hello/"))).toBe(false);
+    for (const script of ["scripts/smoke.sh", "scripts/check-built-app.mjs", ".github/workflows/ci.yml"]) expect(readFileSync(path.join(root, script), "utf8"), script).not.toContain("api/hello");
   });
 
   it("every Server Action that does NOT check the session is one of the three account actions (nothing else may skip the check)", () => {

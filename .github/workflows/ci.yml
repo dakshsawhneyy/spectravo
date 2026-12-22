@@ -149,7 +149,7 @@ jobs:
           PG_RESTART_CMD: docker stop ${{ job.services.postgres.id }} && sleep 8 && docker start ${{ job.services.postgres.id }}
 
   # The "one command" promise, tested on a clean machine every time:
-  # build the image, start web + worker + Postgres, check /api/health and the hello job.
+  # build the image, start web + worker + Postgres, check /api/health and the worker.
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -167,7 +167,7 @@ jobs:
       - name: Start the stack (build image, wait until every healthcheck passes)
         run: docker compose up -d --build --wait --wait-timeout 180
 
-      - name: Smoke test (health + hello job)
+      - name: Smoke test (health + worker)
         run: bash scripts/smoke.sh
 
       # Light is a feature with a budget (target: under 512 MB total). Record it every run.
