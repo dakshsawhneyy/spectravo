@@ -66,40 +66,37 @@ export function checkPasted(name: string, input: { clientId: unknown; clientSecr
   return { ok: lines.every((l) => l.ok), lines };
 }
 
-// ---- a doubled or swapped paste, and showing a saved Client ID back (S-169 L3) ---------------------------------------------------------
+// ---- the same text in both boxes, and showing a saved Client ID back (S-169 L3, S-177 N1) ---------------------------------------------
 
-export type KeyMix = "same" | "swapped";
+export type KeyMix = "same";
 
 /**
- * What Spectravo can PROVE is a mistake in what was pasted, without knowing what a real key looks like (a0-facts did not record the shape of a LinkedIn
- * or X key, so no shape is guessed):
- *  - "same": the two boxes hold the same text (the secret pasted twice);
- *  - "swapped": a box holds the OTHER key that is already saved (the saved secret in the Client ID box, or the saved Client ID in the secret box).
- * Pure: the caller (the Server Action) decrypts the saved keys, this function only compares and returns a word, never a key.
+ * What Spectravo can PROVE is a mistake in what was pasted, looking at the two boxes only: the same text in both (the secret pasted twice).
+ * It does NOT compare the boxes with the keys already saved, and it does not guess a swap. S-177 N1: a rule "a box holds the OTHER saved key"
+ * trusts the saved pair, and after a first-time swap the saved pair is the wrong one, so the CORRECT paste was refused for ever. What a real
+ * LinkedIn or X key looks like is UNKNOWN (a0-facts), so a swap cannot be told apart from a right paste: whatever a person pastes is saved,
+ * and they can paste again. Pure: it takes the two boxes, returns a word, never a key.
  */
-export function keyMix(input: { clientId: unknown; clientSecret: unknown }, saved: { clientId: string; clientSecret: string } | null): KeyMix | null {
+export function keyMix(input: { clientId: unknown; clientSecret: unknown }): KeyMix | null {
   const a = typeof input.clientId === "string" ? input.clientId.trim() : "";
   const b = typeof input.clientSecret === "string" ? input.clientSecret.trim() : "";
   if (!a || !b) return null;
-  if (a === b) return "same";
-  if (saved && (a === saved.clientSecret.trim() || b === saved.clientId.trim())) return "swapped";
-  return null;
+  return a === b ? "same" : null;
 }
 
 /** The plain sentence for a `?why=` word on the connect page. Any other word (it comes from the address bar) gives null: never echoed. */
 export function keyMixText(why: unknown): string | null {
   if (why === "same") return "The Client ID and the Client Secret you pasted are the same text, so nothing was saved. They are two different keys: copy each one from its own line.";
-  if (why === "swapped") return "Nothing was saved: it looks like the Client Secret was pasted in the Client ID box (or the Client ID in the Client Secret box). The Client ID goes in the first box and the Client Secret in the second.";
   return null;
 }
 
 /**
- * How the page names a saved Client ID. It is never shown in full, whatever it holds: an old save may have put the Client SECRET in that box
- * (S-169 L3) and the page must not show it back. A long one says how it starts and how long it is; a short one only its length.
+ * How the page names a saved Client ID: only how many characters it has, never a part of it. The saved value may be the Client SECRET (a person
+ * can save a swapped paste, or an old save may hold one), and even its first characters must not be shown back (S-175 O2). The length is enough
+ * to notice a box that was filled with something of the wrong size.
  */
 export function savedIdHint(clientId: string): string {
-  const n = clientId.length;
-  return n >= 12 ? `starts ${clientId.slice(0, 4)}, ${n} characters` : `${n} characters`;
+  return `${clientId.length} characters`;
 }
 
 // ---- the checklist after Connect (design 8c) -------------------------------------------------------------------------------------------

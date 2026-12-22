@@ -149,40 +149,39 @@ describe("Check what I pasted, for LinkedIn", () => {
   });
 });
 
-describe("L3 (S-169): a doubled or swapped paste, and how a saved Client ID is named", () => {
-  const saved = { clientId: "86abcdEFGH1234", clientSecret: ["Sec", "-9fK2xQ7v", "LmZ4wR8t"].join("") };
+describe("L3 (S-169, S-177 N1): the same text in both boxes, and how a saved Client ID is named", () => {
   // secret-shaped values are joined at run time: a literal of this shape in a file is flagged by the repo's secret scan (rule spectravo-client-secret-assignment)
+  const SECRET = ["Sec", "-9fK2xQ7v", "LmZ4wR8t"].join("");
   const NEW_SECRET = ["another", "-new", "-secret", "-9"].join("");
-  const REGEN_SECRET = ["regenerated", "-secret", "-1"].join("");
-  it("keyMix: the same text in both boxes (trimmed) is 'same', with or without saved keys", () => {
-    expect(keyMix({ clientId: "abcdefghij", clientSecret: "abcdefghij" }, null)).toBe("same");
-    expect(keyMix({ clientId: "  abcdefghij ", clientSecret: "abcdefghij\n" }, saved)).toBe("same");
+  it("keyMix: the same text in both boxes (trimmed) is 'same'", () => {
+    expect(keyMix({ clientId: "abcdefghij", clientSecret: "abcdefghij" })).toBe("same");
+    expect(keyMix({ clientId: "  abcdefghij ", clientSecret: "abcdefghij\n" })).toBe("same");
   });
-  it("keyMix: a box holding the OTHER saved key is 'swapped' (either box); two new keys, or the saved pair again, are fine", () => {
-    expect(keyMix({ clientId: saved.clientSecret, clientSecret: "86newnewnew99" }, saved)).toBe("swapped");
-    expect(keyMix({ clientId: "86newnewnew99", clientSecret: saved.clientId }, saved)).toBe("swapped");
-    expect(keyMix({ clientId: ` ${saved.clientSecret} `, clientSecret: saved.clientId }, saved)).toBe("swapped");
-    expect(keyMix({ clientId: "86newnewnew99", clientSecret: NEW_SECRET }, saved)).toBeNull();
-    expect(keyMix({ clientId: saved.clientId, clientSecret: saved.clientSecret }, saved)).toBeNull();
-    expect(keyMix({ clientId: saved.clientId, clientSecret: REGEN_SECRET }, saved)).toBeNull();
-    expect(keyMix({ clientId: "86newnewnew99", clientSecret: NEW_SECRET }, null)).toBeNull();
+  it("keyMix: two different texts are fine, whatever they hold (a swap cannot be told without a key shape: S-177 N1)", () => {
+    expect(keyMix({ clientId: "86newnewnew99", clientSecret: NEW_SECRET })).toBeNull();
+    const someId = "86abcdEFGH1234";
+    expect(keyMix({ clientId: SECRET, clientSecret: someId })).toBeNull();
+    expect(keyMix({ clientId: " abcdefghij", clientSecret: "abcdefghik" })).toBeNull();
+  });
+  it("keyMix: takes the two boxes ONLY (no saved keys): it cannot refuse on what is already saved", () => {
+    expect(keyMix.length).toBe(1);
+    expect(readFileSync("src/wizard/wizard-model.ts", "utf8")).not.toMatch(/"swapped"/);
   });
   it("keyMix: an empty or missing box is not a mix (the other checks refuse it)", () => {
-    expect(keyMix({ clientId: "", clientSecret: "" }, saved)).toBeNull();
-    expect(keyMix({ clientId: undefined, clientSecret: undefined }, null)).toBeNull();
-    expect(keyMix({ clientId: 5, clientSecret: 5 }, null)).toBeNull();
+    expect(keyMix({ clientId: "", clientSecret: "" })).toBeNull();
+    expect(keyMix({ clientId: undefined, clientSecret: undefined })).toBeNull();
+    expect(keyMix({ clientId: 5, clientSecret: 5 })).toBeNull();
   });
-  it("keyMixText: two plain sentences, and null for anything else, whatever the address bar said", () => {
+  it("keyMixText: one plain sentence (same text), and null for anything else, 'swapped' included, whatever the address bar said", () => {
     expect(keyMixText("same")).toMatch(/^The Client ID and the Client Secret you pasted are the same text, so nothing was saved\./);
-    expect(keyMixText("swapped")).toMatch(/Client Secret was pasted in the Client ID box/);
-    for (const w of [undefined, "", "other", "<script>alert(1)</script>", "SAME", ["same"], 1]) expect(keyMixText(w)).toBeNull();
+    for (const w of [undefined, "", "other", "swapped", "<script>alert(1)</script>", "SAME", ["same"], 1]) expect(keyMixText(w)).toBeNull();
   });
-  it("savedIdHint: a long ID says its first four characters and its length; a short one only its length; never the whole value", () => {
-    expect(savedIdHint("86abcdEFGH1234")).toBe("starts 86ab, 14 characters");
+  it("savedIdHint: only the length, whatever the value (never a character of it)", () => {
+    expect(savedIdHint("86abcdEFGH1234")).toBe("14 characters");
     expect(savedIdHint("short-id-7")).toBe("10 characters");
-    expect(savedIdHint("12345678901")).toBe("11 characters");
-    expect(savedIdHint("123456789012")).toBe("starts 1234, 12 characters");
-    for (const v of ["86abcdEFGH1234", "x".repeat(60), "short"]) expect(savedIdHint(v)).not.toContain(v);
+    expect(savedIdHint("123456789012")).toBe("12 characters");
+    expect(savedIdHint("x")).toBe("1 characters");
+    for (const v of ["86abcdEFGH1234", "x".repeat(60), SECRET, "short"]) expect(savedIdHint(v)).toBe(`${v.length} characters`);
   });
   it("the connect page never pre-fills the Client ID box (source guard)", () => {
     const page = readFileSync("src/app/connect/[platform]/page.tsx", "utf8");

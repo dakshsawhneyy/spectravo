@@ -46,7 +46,7 @@ describe("K3: Check what I pasted makes no network call and repeats no secret (r
         for (const clientSecret of secrets) {
           const r = checkPasted(name, { clientId, clientSecret });
           checkPastedNote(name);
-          keyMix({ clientId, clientSecret }, { clientId: "86abcdEFGH1234", clientSecret: SECRET });
+          keyMix({ clientId, clientSecret });
           expect(r.lines.length).toBeGreaterThan(0);
           n++;
         }

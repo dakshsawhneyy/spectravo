@@ -49,7 +49,7 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   const available = Boolean(getProvider(platform)?.oauth);
   const callbackChanged = Boolean(app && callback && app.redirectUri !== callback);
 
-  // S-169 L3: a doubled or swapped paste says WHY (only the two known words are ever read from the address; anything else is ignored)
+  // S-169 L3: the same text in both boxes says WHY (only the one known word is ever read from the address; anything else is ignored)
   const notice = (e === "bad_keys" ? keyMixText(why) : null) ?? connectMessage(e, platform);
   const block = guard.ok ? null : guard.block;
   // "restart Spectravo" is said by the two APP_BASE_URL messages (src/lib/oauth/messages.ts); the command goes under them (S-169 L5)
