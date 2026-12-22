@@ -150,6 +150,13 @@ describe.skipIf(!url)("N2: a NEW try fails for good after the person looked: the
     const html = await weekPage();
     expect(weekRow(html, text)).toContain("Nothing was posted");
     expect(byId(html, "needs-you")).toContain("Nothing was posted for it");
+    // the alert too: the stored sentence untouched, and no warning about a look nobody made
+    const alerts = await dispatchFor(text);
+    expect(alerts.length).toBeGreaterThan(0);
+    for (const m of alerts) {
+      expect(m.body).toContain("Nothing was posted.");
+      expect(m.body).not.toContain("same post twice");
+    }
     // leave the Failed list: the next tests read that line for THEIR post alone
     await p.pool.query("update post_variants set status = 'cancelled' where id = $1", [variantId]);
   });
