@@ -19,7 +19,8 @@ function CountCard({ row }: { row: CounterRow }) {
   return (
     <div className="panel p-4" data-platform={row.platform} data-level={row.level}>
       <h3 className="text-[1rem] leading-tight">{row.name}</h3>
-      <p className="mt-2 font-heading text-[2rem] font-semibold leading-none tabular-nums" aria-label={`${row.name}: ${row.used} of ${row.limit}`}>
+      <p className="mt-2 font-heading text-[2rem] font-semibold leading-none tabular-nums">
+        <span className="sr-only">{row.name}: </span>
         <span data-testid={`used-${row.platform}`}>{row.used.toLocaleString("en-US")}</span>
         <span className="text-faint"> / {row.limit.toLocaleString("en-US")}</span>
       </p>

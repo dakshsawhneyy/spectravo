@@ -186,7 +186,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       data-ctl="cut"
-                      aria-label={`Split post ${i + 1} at the cursor`}
+                      aria-label={`Split at cursor, post ${i + 1}`}
                       onClick={() => {
                         pendingFocus.current = { id: card.id, ctl: "text" };
                         dispatch({ type: "cut", id: card.id, at: boxes.current.get(card.id)?.selectionStart ?? 0 });
@@ -198,7 +198,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       data-ctl="merge"
-                      aria-label={`Merge post ${i + 1} with post ${i + 2}`}
+                      aria-label={`Merge with next, post ${i + 1} with post ${i + 2}`}
                       disabled={i === n - 1}
                       onClick={() => {
                         pendingFocus.current = { id: card.id, ctl: "merge" };
@@ -211,7 +211,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       data-ctl="up"
-                      aria-label={`Move post ${i + 1} up`}
+                      aria-label={`Move up, post ${i + 1}`}
                       disabled={i === 0}
                       onClick={() => {
                         pendingFocus.current = { id: card.id, ctl: i === 1 ? "down" : "up" };
@@ -224,7 +224,7 @@ export function ThreadTool({ counterHref }: { counterHref: string }) {
                       type="button"
                       className="btn btn-ghost btn-sm"
                       data-ctl="down"
-                      aria-label={`Move post ${i + 1} down`}
+                      aria-label={`Move down, post ${i + 1}`}
                       disabled={i === n - 1}
                       onClick={() => {
                         pendingFocus.current = { id: card.id, ctl: i === n - 2 ? "up" : "down" };

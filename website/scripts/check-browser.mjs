@@ -80,6 +80,9 @@ try {
   if (counters < 4) bad(`character counter: expected 4 platform counters, found ${counters}`);
   await clickAll("button"); // every button that is enabled (copy, example, clear...)
   await chrome.sleep(300);
+  // An aria-label on a plain paragraph or span is ignored by many screen readers (axe: aria-prohibited-attr), so the words must be real text.
+  const ghostLabels = await chrome.eval(`[...document.querySelectorAll("p[aria-label], span[aria-label], div[aria-label]:not([role])")].map((e) => e.getAttribute("aria-label"))`);
+  for (const l of ghostLabels) bad(`character counter: aria-label "${l}" is on an element screen readers may ignore it on`);
 
   // ---- tool 2 ----
   await chrome.goto(`${origin}${prefix}/tools/thread-splitter/`);
@@ -90,6 +93,9 @@ try {
   if (cards < 2) bad(`thread splitter: expected the long text to split into 2+ posts, found ${cards}`);
   for (const ctl of ["merge", "split", "up", "down"]) await chrome.eval(`(() => { const b = document.querySelector('[data-card] [data-ctl="${ctl}"]:not([disabled])'); if (b) b.click(); })()`);
   await chrome.sleep(300);
+  // WCAG 2.5.3 (label in name): a button whose accessible name is set by aria-label must contain the words it shows, or voice control users cannot say them.
+  const mismatched = await chrome.eval(`[...document.querySelectorAll("button[aria-label], a[aria-label]")].filter((b) => { const v = b.innerText.trim().toLowerCase(); return v && !b.getAttribute("aria-label").toLowerCase().includes(v); }).map((b) => b.getAttribute("aria-label") + " (shows: " + b.innerText.trim() + ")")`);
+  for (const m of [...new Set(mismatched)]) bad(`thread splitter: the accessible name does not contain the visible text: ${m}`);
   await clickAll("button"); // copy each, copy all, anything else that is enabled
   await chrome.sleep(500);
 
