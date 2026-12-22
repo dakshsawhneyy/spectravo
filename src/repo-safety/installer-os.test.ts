@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -539,5 +539,54 @@ describe("S-172 H: install.sh stays plain POSIX sh (dash on Ubuntu/WSL is the st
     const r = spawnSync("sh", ["-n", installPath.split(path.sep).join("/")], { encoding: "utf8" });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// I. S-204 F1. A test must never ask the REAL Windows. On Linux inside WSL, install.sh runs `curl.exe` (the Windows curl) to see whether
+//    a Windows program holds the port; with Spectravo itself running on Windows port 3000, A4's unedited installer tests then saw
+//    "Port 3000 is already in use by a program on Windows" (4 of 23 failed, executed in WSL). vitest.config.mts now sets
+//    SPECTRAVO_WINDOWS_CURL to a name that is no command, for every test. The harness still sets its own per test.
+
+describe.skipIf(!shellWorks)("S-204 I (F1): no test can reach the real Windows curl.exe", { timeout: 60_000 }, () => {
+  const stubDir = path.join(work, "winstub");
+  const marker = path.join(stubDir, "asked-windows");
+  mkdirSync(stubDir, { recursive: true });
+  // A stand-in for curl.exe that leaves a mark and says "a Windows program answered" (exit 0). If a test ever reached the real
+  // curl.exe, the real Windows would answer in just this way on a PC where something holds the port.
+  writeFileSync(path.join(stubDir, "curl.exe"), `#!/bin/sh\necho asked > "${marker.split(path.sep).join("/")}"\nexit 0\n`, { mode: 0o755 });
+
+  /** install.sh's own windows_side_answers, as on WSL, with the stand-in curl.exe first on PATH. `env` replaces the settings of this test process. */
+  function askWindows(env: NodeJS.ProcessEnv): number | null {
+    rmSync(marker, { force: true });
+    const lib = libFile.split(path.sep).join("/");
+    const stubs = stubDir.split(path.sep).join("/");
+    const r = spawnSync("sh", ["-c", `set -eu; . "${lib}"; os_kind=wsl; STUBS=$(cd "${stubs}" && pwd); PATH="$STUBS:$PATH"; windows_side_answers 3000`], { encoding: "utf8", env });
+    return r.status;
+  }
+
+  it("control: with the installer's own default (curl.exe), the stand-in IS asked and says the port is taken", () => {
+    const env = { ...process.env };
+    delete env.SPECTRAVO_WINDOWS_CURL;
+    expect(askWindows(env)).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("with the settings every test gets from vitest, the stand-in curl.exe is never asked", () => {
+    expect(askWindows({ ...process.env })).toBe(1);
+    expect(existsSync(marker), "a test run reached curl.exe").toBe(false);
+  });
+
+  it("the name vitest sets is not a command on this machine, and not curl.exe", () => {
+    const name = process.env.SPECTRAVO_WINDOWS_CURL;
+    expect(name, "SPECTRAVO_WINDOWS_CURL is set for tests (test.env in vitest.config.mts)").toBeTruthy();
+    expect(name).not.toBe("curl.exe");
+    const r = spawnSync("sh", ["-c", 'command -v "$SPECTRAVO_WINDOWS_CURL"'], { encoding: "utf8", env: { ...process.env } });
+    expect(r.status, `\`command -v ${name}\` must fail`).not.toBe(0);
+  });
+
+  it("the installer harness gives every run its own Windows-curl setting: a fake one, or a name that does not exist", () => {
+    const h = readRepoFile("src/repo-safety/installer-harness.ts");
+    expect(h).toMatch(/SPECTRAVO_WINDOWS_CURL: o\.curlExe \? "win-curl" : "s172-no-such-windows-curl"/);
   });
 });
