@@ -151,6 +151,19 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     }
   });
 
+  it("K2 (S-169 L4): the banner dates are in the PERSON's zone and name it: IST for India, the New York zone for New York, UTC only for UTC or a bad zone name", async () => {
+    for (const [zone, shown] of [["Asia/Kolkata", /\(\w{3}, \d{1,2} \w{3,4} 20\d\d, \d\d:\d\d IST\)/], ["America/New_York", /\(\w{3}, \d{1,2} \w{3,4} 20\d\d, \d\d:\d\d GMT-[45]\)/], ["UTC", /\(\w{3}, \d{1,2} \w{3,4} 20\d\d, \d\d:\d\d UTC\)/], ["Not/AZone", /\(\w{3}, \d{1,2} \w{3,4} 20\d\d, \d\d:\d\d UTC\)/]] as const) {
+      const w = await person(zone);
+      await login(w, { endsInMs: noonIstIn(5) });
+      const b = text(await bannerHtml());
+      expect(b, zone).toMatch(shown);
+      if (zone !== "UTC" && zone !== "Not/AZone") expect(b, zone).not.toContain("UTC)");
+      // the card says the same date as the banner
+      const card = text(linkedinRow(await settings()));
+      expect(card.match(/\((\w{3}, [^)]*)\)/)?.[1], zone).toBe(b.match(/\((\w{3}, [^)]*)\)/)?.[1]);
+    }
+  });
+
   it("ended (the health job flipped it) with 2 posts paused: red, Reconnect, the two posts counted on the card and in the banner", async () => {
     const w = await person();
     const id = await login(w, { endsInMs: -DAY, status: "expired", reason: "token_expired" });
