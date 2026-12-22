@@ -164,6 +164,15 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     }
   });
 
+  it("L5: a login LinkedIn refused is not called 'ended' in the banner (the reader passes status_reason), with no date claimed", async () => {
+    const w = await person();
+    await login(w, { endsInMs: 10 * DAY, status: "expired", reason: "token_rejected" });
+    expect(text(await bannerHtml())).toBe(" LinkedIn stopped accepting your login. Reconnect to carry on. Reconnect LinkedIn ");
+    const v = await person();
+    await login(v, { endsInMs: 10 * DAY, status: "revoked", reason: "revoked" });
+    expect(text(await bannerHtml())).toBe(" Your LinkedIn login stopped working. Reconnect to carry on. Reconnect LinkedIn ");
+  });
+
   it("ended (the health job flipped it) with 2 posts paused: red, Reconnect, the two posts counted on the card and in the banner", async () => {
     const w = await person();
     const id = await login(w, { endsInMs: -DAY, status: "expired", reason: "token_expired" });

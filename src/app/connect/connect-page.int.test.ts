@@ -128,7 +128,7 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
       const html = await render();
       expect(html).not.toContain("<img");
       expect((html.match(/\[screenshot not added yet:/g) ?? []).length).toBe(LINKEDIN_STEPS.filter((s) => s.image).length);
-      expect((html.match(/From LinkedIn&#x27;s docs, not yet walked/g) ?? []).length).toBe(8);
+      expect((html.match(/From LinkedIn&#x27;s docs and reports, not yet walked/g) ?? []).length).toBe(8);
     });
     it("with no keys saved yet the Connect button is off and step 1 is the open one", async () => {
       await person();
@@ -330,6 +330,22 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
     });
   });
 
+  it("L5: 'restart Spectravo' comes with its command wherever the page says it (APP_BASE_URL unset, not a plain address, or sent back with those two codes), and only there", async () => {
+    await person();
+    const help = 'data-testid="restart-help"';
+    const { RESTART_HELP } = await import("@/wizard/address-note");
+    delete process.env.APP_BASE_URL;
+    const unset = await render();
+    expect(unset).toContain(help);
+    expect(unset).toContain(RESTART_HELP);
+    process.env.APP_BASE_URL = `${BASE}/some/path`;
+    expect(await render()).toContain(help);
+    process.env.APP_BASE_URL = BASE;
+    expect(await render()).not.toContain(help);
+    for (const e of ["no_base_url", "bad_base_url"]) expect(await render("linkedin", { e })).toContain(help);
+    for (const e of ["bad_keys", "keys_saved", "origin_mismatch"]) expect(await render("linkedin", { e })).not.toContain(help);
+    expect((await render("linkedin", { e: "no_base_url" })).split(RESTART_HELP).length - 1).toBe(1);
+  });
   it("no session: the page sends the person home", async () => {
     jar.cookies.clear();
     await expect(render()).rejects.toMatchObject({ to: "/" });

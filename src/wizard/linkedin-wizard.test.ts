@@ -6,8 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LINKEDIN_STEPS, LINKEDIN_WIZARD } from "./linkedin.steps";
-import { checkPasted, checkPastedNote, keyMix, keyMixText, linkedinChecklist, provenance, savedIdHint, wizardHeader, type LinkedInCheckInput } from "./wizard-model";
-import { oldAddressBox } from "./address-note";
+import { checkPasted, checkPastedNote, ISSUES_URL, keyMix, keyMixText, linkedinChecklist, provenance, savedIdHint, WIZARD_FOOTER, WIZARD_FOOTER_BEFORE, wizardHeader, type LinkedInCheckInput } from "./wizard-model";
+import { bannerItems, type BannerInput } from "@/lib/connections-banner";
+import { RESTART_HELP, oldAddressBox } from "./address-note";
 import { linkedinProvider } from "@/providers/linkedin";
 import { ChecklistView, WizardSteps } from "@/components/wizard/wizard-steps";
 
@@ -30,10 +31,10 @@ describe("the LinkedIn steps (design 8b, 8f)", () => {
   it("the header is the design's sentence with the ESTIMATE of minutes", () => {
     expect(wizardHeader(LINKEDIN_WIZARD, "LinkedIn")).toBe("Connect LinkedIn: 8 steps, about 30 minutes. You only do this once.");
   });
-  it("none claims to have been walked: every step says 'from LinkedIn's docs, not yet walked'", () => {
+  it("none claims to have been walked: every step says 'from LinkedIn's docs and reports, not yet walked' (L5: steps 1 and 3 hold reports)", () => {
     for (const s of LINKEDIN_STEPS) {
       expect(s.lastWalked, `step ${s.n}`).toBeNull();
-      expect(provenance(s, "LinkedIn")).toBe("From LinkedIn's docs, not yet walked: a button may be called something else.");
+      expect(provenance(s, "LinkedIn")).toBe("From LinkedIn's docs and reports, not yet walked: a button may be called something else.");
     }
   });
   it("the controls sit where the design puts them: copy at 5, keys at 6, Connect at 7, checklist at 8; nowhere else", () => {
@@ -187,6 +188,46 @@ describe("L3 (S-169): a doubled or swapped paste, and how a saved Client ID is n
     const page = readFileSync("src/app/connect/[platform]/page.tsx", "utf8");
     expect(page).not.toMatch(/defaultValue=\{app/);
     expect(page).not.toMatch(/<input id="cid"[^>]*value=/);
+  });
+});
+
+describe("L5 (S-169): wording and claims", () => {
+  const step6 = JSON.stringify(LINKEDIN_STEPS[5]);
+  it("regenerating the secret is something people REPORT (no LinkedIn source, a0-facts is silent): it is not stated as LinkedIn's rule", () => {
+    expect(step6).toMatch(/People report that regenerating the secret makes the old one stop working/);
+    expect(step6).not.toMatch(/If you regenerate the secret, the old one stops working/);
+  });
+  it("steps 1 and 3 say 'reported' / 'people report', and the line under every LinkedIn step says docs AND reports; X's line is unchanged", () => {
+    expect(LINKEDIN_STEPS[0].goal).toMatch(/reported/);
+    expect(LINKEDIN_STEPS[2].goal).toMatch(/People report/);
+    for (const s of LINKEDIN_STEPS) expect(provenance(s, "LinkedIn")).toMatch(/^From LinkedIn's docs and reports, not yet walked/);
+    expect(provenance({ ...LINKEDIN_STEPS[0], lastWalked: null }, "X")).toBe("From X's docs, not yet walked: a button may be called something else.");
+    expect(provenance({ ...LINKEDIN_STEPS[0], lastWalked: "2027-03-05" }, "LinkedIn")).toBe("Last checked on 5 Mar 2027.");
+  });
+  it("'tell us' leads somewhere: step 5 points at the link at the bottom, and the footer HAS the link, to the issues page of the repository install.sh clones", () => {
+    expect(JSON.stringify(LINKEDIN_STEPS[4])).toMatch(/tell us \(use the link at the bottom of this page\)/);
+    expect(JSON.stringify(LINKEDIN_STEPS[4])).not.toMatch(/see the note at the bottom/);
+    const html = renderToStaticMarkup(createElement(WizardSteps, { def: LINKEDIN_WIZARD, name: "LinkedIn", callback: null, openStep: 1 }));
+    expect(html).toContain(`<a href="${ISSUES_URL}" rel="noreferrer">open an issue on the project&#x27;s GitHub page</a>`);
+    expect(html).toContain(WIZARD_FOOTER_BEFORE);
+    const repo = /REPO_URL="\$\{SPECTRAVO_REPO:-([^}]+)\}"/.exec(readFileSync("install.sh", "utf8"))?.[1];
+    expect(repo, "the official repository address in install.sh").toBeDefined();
+    expect(ISSUES_URL).toBe(`${repo!.replace(/\.git$/, "")}/issues`);
+    expect(WIZARD_FOOTER).toBe("If your screen looks different, the portal changed: tell us (open an issue on the project's GitHub page).");
+  });
+  it("'restart Spectravo' comes with its command", () => {
+    expect(RESTART_HELP).toBe("To restart Spectravo after changing .env, run this in the folder where you installed it: docker compose up -d");
+  });
+  it("the banner for a login that LinkedIn refused, or that stopped some other way, does not say it 'ended'; one whose date passed does", () => {
+    const now = new Date("2027-02-10T10:00:00Z");
+    const one = (o: Partial<BannerInput>) => bannerItems([{ platform: "linkedin", status: "expired", hardExpiresAt: new Date("2027-02-20T10:00:00Z"), pausedPosts: 0, ...o }], now, "Asia/Kolkata")[0].text;
+    expect(one({ statusReason: "token_rejected" })).toBe("LinkedIn stopped accepting your login. Reconnect to carry on.");
+    expect(one({ status: "revoked", statusReason: null })).toBe("Your LinkedIn login stopped working. Reconnect to carry on.");
+    expect(one({ status: "revoked", hardExpiresAt: null })).toBe("Your LinkedIn login stopped working. Reconnect to carry on.");
+    expect(one({ hardExpiresAt: new Date("2027-02-01T10:00:00Z"), statusReason: "token_expired" })).toBe("Your LinkedIn login has ended. Reconnect to carry on.");
+    expect(one({ statusReason: "token_rejected", pausedPosts: 2 })).toBe("LinkedIn stopped accepting your login. 2 posts are paused and waiting for it. Reconnect to carry on.");
+    // the same three cases the Settings card tells (src/lib/settings-view.ts)
+    expect(one({ statusReason: "token_rejected" })).not.toMatch(/ended/);
   });
 });
 

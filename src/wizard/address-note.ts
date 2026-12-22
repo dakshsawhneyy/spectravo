@@ -32,3 +32,10 @@ export function oldAddressBox(appBaseUrl: string | undefined | null, platformNam
     ],
   };
 }
+
+/**
+ * `.env` is only read when Spectravo starts, so "restart Spectravo" needs the command for a person who does not know it (S-169 L5). Shown under the
+ * "APP_BASE_URL is not set / not a plain web address" messages (their text lives in src/lib/oauth/messages.ts, which A4 does not edit). It says only
+ * what the command is for; it makes no promise about data (the box above says that, and it is ASSUMED standard compose behaviour, not run).
+ */
+export const RESTART_HELP = "To restart Spectravo after changing .env, run this in the folder where you installed it: docker compose up -d";

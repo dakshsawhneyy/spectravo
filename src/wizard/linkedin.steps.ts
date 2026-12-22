@@ -59,7 +59,7 @@ export const LINKEDIN_STEPS: readonly WizardStep[] = [
     clicks: [
       "Open the Auth tab. Under \"Authorized redirect URLs for your app\" add the address from the box below (use the Copy button; it must be identical, even a trailing slash).",
       "Look at the list of OAuth 2.0 scopes on the same tab. It must include openid, profile and w_member_social. It may also show email: LinkedIn's documentation says email comes with the sign-in product, and Spectravo never asks for it, so it is fine. Do not add Advertising API, Community Management or any Marketing product.",
-      "We have not yet confirmed whether LinkedIn accepts a 127.0.0.1 address in this box. If LinkedIn will not save the address, stop here and tell us (see the note at the bottom): do not change the address on your own.",
+      "We have not yet confirmed whether LinkedIn accepts a 127.0.0.1 address in this box. If LinkedIn will not save the address, stop here and tell us (use the link at the bottom of this page): do not change the address on your own.",
     ],
     ifYouSee: [
       "LinkedIn's own page about a \"redirect_uri\" that does not match when you connect: the address saved here is not the one in the box below. Spectravo never sees that page.",
@@ -74,7 +74,7 @@ export const LINKEDIN_STEPS: readonly WizardStep[] = [
       "Paste both below and press Check what I pasted. That button only looks at what you typed: your keys are only tried when you press Connect.",
       "Do not take a screenshot of the page with the secret on it, and do not paste the secret anywhere except the box below.",
     ],
-    ifYouSee: ["\"keys not accepted\" when you connect: copy them again from the Auth tab. If you regenerate the secret, the old one stops working."],
+    ifYouSee: ["\"keys not accepted\" when you connect: copy them again from the Auth tab. People report that regenerating the secret makes the old one stop working."],
     image: "li-06-client-id-secret", imageAlt: "The Auth tab keys (a redrawn mock-up: the real page is never shown with a key on it)" },
   { n: 7, title: "Connect LinkedIn", goal: "Sign in on linkedin.com and allow Spectravo.", ...none, connect: true,
     clicks: [

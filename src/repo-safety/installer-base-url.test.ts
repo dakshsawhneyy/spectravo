@@ -299,4 +299,21 @@ describe.skipIf(shell === null)("76 / D11 (end to end): the real install.sh run 
     expect(runs[1].out.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(0);
     expect(runs[2].out.split("\n").filter((l) => l.includes("APP_BASE_URL"))).toHaveLength(0);
   });
+
+  it("S2a (L5): an install somebody has been using (a key in .env, APP_BASE_URL empty, as the old installer left it): the run says to open the NEW address and sign in once more; a brand-new install does not say it", () => {
+    const used = newFolder(`${readRepoFile(".env.example")}\nENCRYPTION_KEY=fake-key-for-the-test-only-0000000000000=\n`);
+    const r = install(used);
+    expect(r.status, r.out).toBe(0);
+    expect(r.base).toBe("http://127.0.0.1:3000");
+    expect(r.out).toContain("Set APP_BASE_URL=http://127.0.0.1:3000 in .env");
+    expect(r.out).toContain("open Spectravo at http://127.0.0.1:3000 from now on (not at localhost) and sign in once more");
+    expect(r.open).toBe("http://127.0.0.1:3000");
+    // the second run is silent about it
+    expect(install(used).out).not.toContain("from now on");
+    // a brand-new install has nothing to move away from
+    const fresh = install(newFolder());
+    expect(fresh.out).toContain("Set APP_BASE_URL=http://127.0.0.1:3000 in .env");
+    expect(fresh.out).not.toContain("from now on");
+    expect(fresh.out).not.toContain("sign in once more");
+  });
 });

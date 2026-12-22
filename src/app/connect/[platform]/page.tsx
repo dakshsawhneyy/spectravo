@@ -12,7 +12,7 @@ import { isValidTimeZone } from "@/lib/schedule-time";
 import { getProvider } from "@/providers";
 import { WizardSteps, ChecklistView } from "@/components/wizard/wizard-steps";
 import { CheckPasted } from "@/components/wizard/check-pasted";
-import { oldAddressBox } from "@/wizard/address-note";
+import { RESTART_HELP, oldAddressBox } from "@/wizard/address-note";
 import { LINKEDIN_WIZARD } from "@/wizard/linkedin.steps";
 import { X_WIZARD } from "@/wizard/x.steps";
 import { keyMixText, linkedinChecklist, notReadyNote, savedIdHint, xChecklist } from "@/wizard/wizard-model";
@@ -52,6 +52,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   // S-169 L3: a doubled or swapped paste says WHY (only the two known words are ever read from the address; anything else is ignored)
   const notice = (e === "bad_keys" ? keyMixText(why) : null) ?? connectMessage(e, platform);
   const block = guard.ok ? null : guard.block;
+  // "restart Spectravo" is said by the two APP_BASE_URL messages (src/lib/oauth/messages.ts); the command goes under them (S-169 L5)
+  const needsRestartHelp = block?.code === "no_base_url" || block?.code === "bad_base_url" || e === "no_base_url" || e === "bad_base_url";
   const canPressConnect = guard.ok && available && Boolean(app) && !callbackChanged;
 
   const isX = platform === "x";
@@ -146,6 +148,8 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
           ) : null}
         </section>
       ) : null}
+
+      {needsRestartHelp ? <p className="note-line" data-testid="restart-help">{RESTART_HELP}</p> : null}
 
       {addressBox ? (
         <section className="card pad stack-gap" aria-label="The address Spectravo uses" data-testid="old-address-box">

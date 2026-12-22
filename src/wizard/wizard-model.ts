@@ -8,15 +8,23 @@ export function wizardHeader(def: WizardDef, name: string): string {
   return `Connect ${name}: ${def.steps.length} steps, about ${def.minutes} minutes. You only do this once.`;
 }
 
-/** Under every step: where its wording comes from. Never claims more than a person has done. */
+/** Under every step: where its wording comes from. Never claims more than a person has done. LinkedIn's steps also hold things people only REPORT (a Company Page, verify first), so they say "docs and reports". */
 export function provenance(step: WizardStep, name: string): string {
-  if (step.lastWalked === null) return `From ${name}'s docs, not yet walked: a button may be called something else.`;
+  if (step.lastWalked === null) return `From ${name}'s docs${name === "LinkedIn" ? " and reports" : ""}, not yet walked: a button may be called something else.`;
   const [y, m, d] = step.lastWalked.split("-").map(Number);
   const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `Last checked on ${d} ${months[m - 1]} ${y}.`;
 }
 
-export const WIZARD_FOOTER = "If your screen looks different, the portal changed: tell us (open an issue on the project's GitHub page).";
+/**
+ * Where a person tells us the portal looks different (design 8a: a GitHub issue link). The address is the project's own repository, the one
+ * install.sh clones (REPO_URL, without ".git"), plus /issues: a test keeps the two in step.
+ */
+export const ISSUES_URL = "https://github.com/dakshsawhneyy/spectravo/issues";
+export const WIZARD_FOOTER_BEFORE = "If your screen looks different, the portal changed: tell us (";
+export const WIZARD_FOOTER_LINK = "open an issue on the project's GitHub page";
+export const WIZARD_FOOTER_AFTER = ").";
+export const WIZARD_FOOTER = `${WIZARD_FOOTER_BEFORE}${WIZARD_FOOTER_LINK}${WIZARD_FOOTER_AFTER}`;
 
 // ---- "Check what I pasted" -----------------------------------------------------------------------------------------------------------
 

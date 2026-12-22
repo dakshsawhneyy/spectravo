@@ -149,6 +149,7 @@ get_env_var() {
 ensure_app_base_url() {
   eab_port="$1"
   eab_old="${2:-}"
+  eab_existing="${3:-no}" # "yes" when this .env already held an ENCRYPTION_KEY before this run: an install somebody has been using
   eab_want="http://127.0.0.1:$eab_port"
   eab_cur=$(get_env_var APP_BASE_URL)
   if [ "$eab_cur" = "$eab_want" ]; then
@@ -164,6 +165,10 @@ ensure_app_base_url() {
   if [ -z "$eab_cur" ]; then
     set_env_var APP_BASE_URL "$eab_want"
     say "Set APP_BASE_URL=$eab_want in .env (the address the Connect pages and the alert links use)."
+    # An install somebody has been using was opened at http://localhost:<port> (the old README), and the sign-in belongs to one address (S-169 L5).
+    if [ "$eab_existing" = yes ]; then
+      say "This copy was set up before: open Spectravo at $eab_want from now on (not at localhost) and sign in once more."
+    fi
   elif [ "$eab_ours" -eq 1 ]; then
     set_env_var APP_BASE_URL "$eab_want"
     say "Changed APP_BASE_URL from $eab_cur to $eab_want in .env. Open Spectravo at the new address and sign in once more."
@@ -469,7 +474,7 @@ main() {
 
   # APP_BASE_URL is the one address the Connect pages and the alert links use. A NEW install gets http://127.0.0.1:<port>;
   # a value you chose is never touched (see ensure_app_base_url above).
-  ensure_app_base_url "$port" "$env_port"
+  ensure_app_base_url "$port" "$env_port" "$([ -n "$existing_key" ] && echo yes || echo no)"
 
   docker compose up -d --build </dev/null || fail "'docker compose up -d --build' failed." \
     "Read the error just above. Useful next steps:" \

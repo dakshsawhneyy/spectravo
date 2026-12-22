@@ -26,7 +26,7 @@ async function readItems(): Promise<BannerItem[]> {
     if (!user) return [];
     const pool = getPool();
     const c = await pool.query(
-      "select platform, status, hard_expires_at from connections where workspace_id = $1 and platform = any($2::text[])",
+      "select platform, status, status_reason, hard_expires_at from connections where workspace_id = $1 and platform = any($2::text[])",
       [user.workspaceId, [...COUNTDOWN_PLATFORMS]],
     );
     if (c.rows.length === 0) return [];
@@ -41,6 +41,7 @@ async function readItems(): Promise<BannerItem[]> {
       c.rows.map((x) => ({
         platform: x.platform as string,
         status: x.status as string,
+        statusReason: (x.status_reason as string | null) ?? null,
         hardExpiresAt: x.hard_expires_at ? new Date(x.hard_expires_at) : null,
         pausedPosts: pausedBy.get(x.platform as string) ?? 0,
       })),

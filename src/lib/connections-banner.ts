@@ -5,7 +5,7 @@
 import { COUNTDOWN_PLATFORMS, endDateText, loginCountdown, whenWords } from "@/lib/connections-countdown";
 import { platformName } from "@/lib/platform-name";
 
-export type BannerInput = { platform: string; status: string; hardExpiresAt: Date | null; pausedPosts: number };
+export type BannerInput = { platform: string; status: string; /** connections.status_reason: "token_rejected" = LinkedIn itself refused the login. Left out = unknown. */ statusReason?: string | null; hardExpiresAt: Date | null; pausedPosts: number };
 export type BannerItem = {
   platform: string;
   /** amber = 7..2 days left, red = 1 day left or ended. */
@@ -32,7 +32,15 @@ export function bannerItems(rows: readonly BannerInput[], now: Date, timeZone: s
       });
     } else if (c.kind === "ended") {
       const paused = r.pausedPosts > 0 ? ` ${r.pausedPosts === 1 ? "1 post is" : `${r.pausedPosts} posts are`} paused and waiting for it.` : "";
-      out.push({ platform: r.platform, tone: "red", text: `Your ${name} login has ended.${paused} Reconnect to carry on.`, link });
+      // The same three honest cases as the Settings card (S-169 L5): the platform refused the login (no date claimed); the end date passed; stopped some other way.
+      const datePassed = c.ends !== null && c.ends.getTime() <= now.getTime();
+      const said =
+        r.statusReason === "token_rejected"
+          ? `${name} stopped accepting your login.`
+          : datePassed
+            ? `Your ${name} login has ended.`
+            : `Your ${name} login stopped working.`;
+      out.push({ platform: r.platform, tone: "red", text: `${said}${paused} Reconnect to carry on.`, link });
     }
   }
   return out;
