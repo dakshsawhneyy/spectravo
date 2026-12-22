@@ -8,7 +8,7 @@ import { CopyButton } from "@/components/sv/copy-button";
 import { Icon, PIcon } from "@/components/sv/icons";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
-import { checkByHandWords } from "@/lib/check-by-hand-words";
+import { checkByHandWords, editWordsNote, postAgainNote } from "@/lib/check-by-hand-words";
 import { getPool } from "@/lib/db";
 import { loadPostView, scheduleSetOf, type PostTab } from "@/lib/post-view";
 import { noAccountWords } from "@/lib/platform-status";
@@ -243,10 +243,13 @@ function TabCard({ t, main, revision, postId, shown, defaultTimeZone }: { t: Pos
           <input type="hidden" name="seenText" value={t.body} />
           <label className="sr-only" htmlFor={`words-${t.variantId}`}>The words of this post for {name}</label>
           <textarea id={`words-${t.variantId}`} name="newText" defaultValue={t.body} rows={6} required />
-          <p className="cbh-note">Nothing is sent when you save. Then press &quot;Post it now&quot; or &quot;Schedule it again&quot; below.</p>
+          <p className="cbh-note" data-testid="edit-words-note">{editWordsNote(name)}</p>
           <div className="tc-acts"><button type="submit" className="btn btn-primary btn-xs" data-testid="edit-words-save">Save the new words</button></div>
         </form>
       ) : null}
+
+      {/* S-174 F1: a tab a person settled with "It is not there": the warning sits right above the two buttons that send it again, not only inside the "send it again" box. */}
+      {(canPostNow || canReschedule) && shown?.lookedNotSeen ? <p className="frozen-note" data-testid="post-again-note">{postAgainNote(name)}</p> : null}
 
       {canPostNow ? (
         <form action={postItNowAction} className="tc-form">

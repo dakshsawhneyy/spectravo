@@ -132,6 +132,8 @@ export type WeekRowInput = {
   retryAt: Date | null;
   attemptStatus: string | null;
   attemptError: string | null;
+  /** S-174 F1: the error code of the newest attempt. `confirmed_absent_by_user` = a person looked and did not see the post (it can still show up later). Missing = not known. */
+  attemptCode?: string | null;
   attemptCount: number;
   /** S-165 F1: this Missed post was paused for its login first (see missed-cause.ts). Absent/false = the old cause (the worker). */
   missedLoginEnded?: boolean;
@@ -165,6 +167,8 @@ export type WeekRow = {
   late: boolean;
   /** M5a A5: only a person can settle this post (its platform did not confirm it and nobody can look it up): the top of the page asks for it, and the post page has the screen. */
   needsCheck: boolean;
+  /** S-174 F1: a Failed row that a person settled with "It is not there": they looked and did not see the post, which can still show up later. It is NOT proven that nothing was posted. */
+  notSeen: boolean;
   at: Date;
 };
 
@@ -202,7 +206,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
   const shown = describeVariant({
     status: input.status,
     externalUrl: input.externalUrl,
-    attempt: input.attemptStatus ? { status: input.attemptStatus, errorMessage: input.attemptError } : null,
+    attempt: input.attemptStatus ? { status: input.attemptStatus, errorMessage: input.attemptError, errorCode: input.attemptCode } : null,
     scheduledAt: input.scheduledAt,
     // Every time on this screen is written in the zone named at the top (and beside each time), not in the zone the post was
     // scheduled in: otherwise one retry showed two different clock times for the same instant (S-150 W1).
@@ -286,6 +290,7 @@ export function toWeekRow(input: WeekRowInput, opts: WeekOptions): WeekRow {
     platformLink: href ? { href, text: `See it on ${name}` } : null,
     late: shown.late === true,
     needsCheck: shown.humanCheck === true,
+    notSeen: shown.lookedNotSeen === true,
     reconnectLink: shown.state === "paused" && input.platform && isPlatformId(input.platform) ? reconnectLinkFor(input.platform, name) : null,
     at: input.at,
   };
@@ -318,7 +323,7 @@ export function buildWeek(rows: WeekRowInput[], opts: WeekOptions): Record<WeekS
 export type SectionWords = { title: string; what: string; empty: string };
 
 /** Each section says what it is, and (when empty) what would put something in it. Plain words, no jargon. */
-export function sectionWords(section: WeekSection, tense: WeekRange["tense"], graceMinutes: number): SectionWords {
+export function sectionWords(section: WeekSection, tense: WeekRange["tense"], graceMinutes: number, opts: { notSeen?: boolean } = {}): SectionWords {
   switch (section) {
     case "coming":
       return {
@@ -343,7 +348,10 @@ export function sectionWords(section: WeekSection, tense: WeekRange["tense"], gr
     case "failed":
       return {
         title: "Failed",
-        what: "Spectravo tried and it did not work. Nothing was posted. Open the post to see why and to try again.",
+        what: opts.notSeen
+          ? // S-174 F1: at least one row here is a post that a person looked for and did not see. For that row "Nothing was posted" is not proven.
+            "Spectravo tried and it did not work, or you looked for the post and did not see it. A post you looked for can still show up later. Open the post to see what is known and to try again."
+          : "Spectravo tried and it did not work. Nothing was posted. Open the post to see why and to try again.",
         empty: "Nothing failed. If a post cannot be sent, it shows up here with the reason.",
       };
     case "missed":
@@ -385,6 +393,28 @@ export function needsYouLine(failed: number, missed: number, paused = 0, late = 
   if (late > 0) parts.push(`${plural(late, "post", "posts")} ${late === 1 ? "is" : "are"} late and will not be posted`);
   const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
   return `${said}. Nothing was posted for ${total === 1 ? "it" : "them"}.`;
+}
+
+/**
+ * S-174 F1: the line at the top for Failed rows that a PERSON settled with "It is not there". They looked once and did not see the post; it can still
+ * show up later and Spectravo cannot check, so these are NOT counted in needsYouLine (that one ends "Nothing was posted for it", which is not proven here).
+ * null for 0.
+ */
+export function lookedLine(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? "1 post: you looked and did not see it. It can still show up later, and Spectravo cannot check for you. Wait 10 minutes and look again before you send it again."
+    : `${n} posts: you looked and did not see them. They can still show up later, and Spectravo cannot check for you. Wait 10 minutes and look again before you send them again.`;
+}
+
+/** The lines at the top of /week, from the grouped rows (pure, so a test reads exactly what the page prints). */
+export function weekTopLines(sections: Record<WeekSection, WeekRow[]>): { needs: string | null; unsure: string | null; looked: string | null } {
+  const provenFailed = sections.failed.filter((r) => !r.notSeen);
+  return {
+    needs: needsYouLine(countPosts(provenFailed), countPosts(sections.missed), countPosts(sections.paused), countPosts(sections.late)),
+    unsure: unsureLine(countPosts(sections.coming.filter((r) => r.needsCheck))),
+    looked: lookedLine(countPosts(sections.failed.filter((r) => r.notSeen))),
+  };
 }
 
 /**

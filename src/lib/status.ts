@@ -17,6 +17,8 @@ import { formatInZone, formatUtc } from "@/lib/schedule-time";
 import { isHumanOnly } from "@/lib/human-only";
 import { liveConfirmedByYouDetail, liveDetail, loginEndedNextStep, notSureDetail, notSureHumanDetail, platformName, sendingDetail } from "@/lib/platform-name";
 import { scrub } from "@/lib/alerts";
+import { ABSENT_BY_USER_CODE } from "@/lib/absent-by-user";
+import { confirmedAbsentMessage } from "@/lib/check-by-hand-words";
 
 export type ShownState = "scheduled" | "queued" | "retrying" | "publishing" | "unknown" | "live" | "failed" | "cancelled" | "missed" | "paused" | "other";
 
@@ -24,7 +26,7 @@ export type VariantView = {
   status: string;
   externalUrl: string | null;
   /** Newest attempt, if any. */
-  attempt: { status: string; errorMessage: string | null } | null;
+  attempt: { status: string; errorMessage: string | null; /** S-174 F1: the attempt's error code; `confirmed_absent_by_user` = a person looked and did not see the post. */ errorCode?: string | null } | null;
   // The fields below only matter for scheduled posts; all are optional so older callers keep working.
   scheduledAt?: Date | null;
   scheduledTimezone?: string | null;
@@ -59,6 +61,8 @@ export type Shown = {
   pastGrace?: boolean;
   /** M5a A5: this is a post that only a person can settle (Not sure yet, on a platform nobody can look up): the post page shows the check-by-hand screen, /week points to it. */
   humanCheck?: boolean;
+  /** S-174 F1: a Failed tab that a PERSON settled with "It is not there": the person looked and did not see the post, which can still show up later. NOT proof that nothing was posted. */
+  lookedNotSeen?: boolean;
 };
 
 const SOON_MS = 2 * 60_000;
@@ -86,13 +90,17 @@ export function describeVariant(v: VariantView): Shown {
     };
   }
   if (v.status === "failed") {
-    const base = v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
+    // S-174 F1: a tab a PERSON settled with "It is not there". Said word for word from the attempt's code (not from the stored text), so the page, /week,
+    // the alerts and the export cannot drift, and it never says "Nothing was posted": the post can still show up later, and Spectravo cannot check.
+    const lookedNotSeen = v.attempt?.errorCode === ABSENT_BY_USER_CODE;
+    const base = lookedNotSeen ? confirmedAbsentMessage(platformName(platform)) : v.attempt?.errorMessage ? scrub(v.attempt.errorMessage) : "This post could not be published. Nothing was posted.";
     return {
       state: "failed",
       label: "Failed",
       detail: v.attemptCount && v.attemptCount > 1 ? `${base} Spectravo tried ${v.attemptCount} times.` : base,
       link: null,
       inFlight: false,
+      ...(lookedNotSeen ? { lookedNotSeen: true } : {}),
     };
   }
   if (v.status === "cancelled") {

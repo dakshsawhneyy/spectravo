@@ -8,7 +8,7 @@ export function shownOfTab(t: PostTab, graceMinutes: number, now?: Date): Shown 
   return describeVariant({
     status: t.status,
     externalUrl: t.externalUrl,
-    attempt: t.attemptStatus ? { status: t.attemptStatus, errorMessage: t.attemptError } : null,
+    attempt: t.attemptStatus ? { status: t.attemptStatus, errorMessage: t.attemptError, errorCode: t.lastAttemptCode } : null,
     scheduledAt: t.scheduledAt,
     scheduledTimezone: t.scheduledTimezone,
     retryAt: t.retryAt,

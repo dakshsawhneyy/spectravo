@@ -236,7 +236,7 @@ describe.skipIf(!url)("A5: the human check of an unknown LinkedIn post: never tw
       const a = await p.attempts(s.variantId);
       expect(a).toHaveLength(1);
       expect(a[0]).toMatchObject({ status: "failed", error_code: "confirmed_absent_by_user" });
-      expect(a[0].error_message).toBe("You looked on LinkedIn and the post was not there. Nothing was posted.");
+      expect(a[0].error_message).toBe("You looked on LinkedIn and did not see this post. It can still show up later, and Spectravo cannot check LinkedIn for you.");
       expect(li.postCount).toBe(posts); // clicking sends nothing by itself: the worker does, from the job
       expect(await jobs(s.variantId)).toBe(2); // the original (done) + exactly one new
 

@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CheckByHand, type CheckByHandProps } from "@/components/check-by-hand";
-import { CHECK_MESSAGES, CHECK_OK_CODES, checkByHandWords, confirmedAbsentMessage } from "@/lib/check-by-hand-words";
+import { CHECK_MESSAGES, CHECK_OK_CODES, checkByHandWords, confirmedAbsentMessage, doublePostWarning, editWordsNote, postAgainNote } from "@/lib/check-by-hand-words";
 
 const noop = async () => {};
 const actions = { live: noop, again: noop, edit: noop };
@@ -112,7 +112,7 @@ describe("the words module is platform-neutral", () => {
     expect(JSON.stringify(x)).not.toMatch(/LinkedIn|Bluesky|does not let Spectravo read/);
     const li = checkByHandWords("LinkedIn", { afterMinutes: 5, minutesLeft: 4, platform: "linkedin" });
     expect(li.lines.join(" ")).toContain("LinkedIn does not let Spectravo read your posts.");
-    expect(confirmedAbsentMessage("X")).toBe("You looked on X and the post was not there. Nothing was posted.");
+    expect(confirmedAbsentMessage("X")).toBe("You looked on X and did not see this post. It can still show up later, and Spectravo cannot check X for you.");
   });
   it("the banner sentences: every code has words, the good ones are marked, and none says 'confirmed by <platform>'", () => {
     for (const [code, text] of Object.entries(CHECK_MESSAGES)) {
@@ -121,5 +121,47 @@ describe("the words module is platform-neutral", () => {
     }
     expect([...CHECK_OK_CODES].every((c) => c in CHECK_MESSAGES)).toBe(true);
     expect(CHECK_MESSAGES.checked_live).toContain("confirmed by you");
+  });
+});
+
+// S-174 F1: looking once is not proof. The warning of design 6b sits on EVERY path that ends in a new post, not only inside the "send it again" box.
+describe("F1: the double-post warning on every path that sends it again", () => {
+  const WARNING = "If the first one shows up on LinkedIn later, you will have the same post twice. When you are not sure, wait 10 minutes and look again.";
+  it("the 'send it again' box AND the 'let me edit' button both carry it (the edit form is the second way to a new post)", () => {
+    const m = render();
+    const again = /<details[^>]*data-testid="cbh-again"[\s\S]*?<\/details>/.exec(m)?.[0] ?? "";
+    const edit = /<form[^>]*data-testid="cbh-edit"[\s\S]*?<\/form>/.exec(m)?.[0] ?? "";
+    expect(again).toContain(WARNING);
+    expect(edit).toContain(WARNING);
+    expect(edit).toContain("Nothing is sent by this button.");
+    // the warning is not hidden inside a closed box on the edit path: it is in the form, in plain view
+    expect(edit).not.toContain("<details");
+  });
+  it("the words module: one warning sentence, used by the three notes; the post-again note and the words-form note carry it too", () => {
+    expect(doublePostWarning("LinkedIn")).toBe(WARNING);
+    expect(editWordsNote("LinkedIn")).toBe(`Nothing is sent when you save. Then press "Post it now" or "Schedule it again" below. ${WARNING}`);
+    expect(postAgainNote("LinkedIn")).toBe(`Before you send it again: ${WARNING}`);
+    const w = checkByHandWords("LinkedIn", { afterMinutes: 5, minutesLeft: 3 });
+    expect(w.againWarning).toContain(WARNING);
+    expect(w.editNote).toContain(WARNING);
+  });
+  it("it names the platform it is given, so X reuses it with no LinkedIn word", () => {
+    for (const text of [doublePostWarning("X"), editWordsNote("X"), postAgainNote("X"), checkByHandWords("X", { afterMinutes: 15, minutesLeft: 4 }).editNote]) {
+      expect(text).toContain("shows up on X later");
+      expect(text).not.toMatch(/LinkedIn|Bluesky/);
+    }
+  });
+  it("the stored sentence says what is KNOWN: never 'Nothing was posted', for any platform name", () => {
+    for (const name of ["LinkedIn", "X", "Threads"]) {
+      const s = confirmedAbsentMessage(name);
+      expect(s).not.toMatch(/Nothing was posted/i);
+      expect(s).toContain(`You looked on ${name} and did not see this post.`);
+      expect(s).toContain("can still show up later");
+      expect(s).toContain(`Spectravo cannot check ${name} for you`);
+    }
+  });
+  it("the banners after 'Let me edit' and after saving the new words carry the warning too", () => {
+    expect(CHECK_MESSAGES.checked_edit).toContain("If the first one shows up on {platform} later, you will have the same post twice.");
+    expect(CHECK_MESSAGES.check_edited).toContain("If the first one shows up on {platform} later, you will have the same post twice.");
   });
 });

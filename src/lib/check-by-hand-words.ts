@@ -23,6 +23,14 @@ export type CheckWords = {
 /** Why Spectravo cannot look the post up, per platform (A0 F21 for LinkedIn: reading your own posts is refused). A platform with no entry says nothing about why. */
 const WHY_NO_LOOKUP: Record<string, string> = { linkedin: "LinkedIn does not let Spectravo read your posts." };
 
+/**
+ * The design-6b warning (S-174 F1). It goes wherever a person can send the post again: inside the "send it again" box AND next to "let me edit",
+ * the words form and "Post it now" / "Schedule it again" of a tab that was settled with "It is not there". Looking once at minute 5 is not proof:
+ * LinkedIn may still show the first post later (whether it refuses an identical second one is UNKNOWN, a0-facts), and then there are two.
+ */
+export const doublePostWarning = (name: string) =>
+  `If the first one shows up on ${name} later, you will have the same post twice. When you are not sure, wait 10 minutes and look again.`;
+
 export function checkByHandWords(name: string, input: { afterMinutes: number; minutesLeft: number; platform?: string }): CheckWords {
   const why = input.platform && Object.hasOwn(WHY_NO_LOOKUP, input.platform) ? `${WHY_NO_LOOKUP[input.platform]} ` : "";
   const after = Math.max(1, Math.round(input.afterMinutes));
@@ -38,10 +46,10 @@ export function checkByHandWords(name: string, input: { afterMinutes: number; mi
     linkHint: `Paste the address of the post from ${name}. Spectravo keeps it only if it really is a link to a post on ${name}; otherwise the post is still marked live, without the link.`,
     liveButton: "It is live",
     againSummary: "It is not there: send it again",
-    againWarning: `Spectravo will send the same text again, as a new try that you started. If the first one shows up on ${name} later, you will have the same post twice. When you are not sure, wait 10 minutes and look again.`,
+    againWarning: `Spectravo will send the same text again, as a new try that you started. ${doublePostWarning(name)}`,
     againConfirm: "Yes, send it again",
     editButton: "It is not there: let me edit",
-    editNote: "Nothing is sent. The post goes back to Failed so you can change the words, then schedule it again.",
+    editNote: `Nothing is sent by this button. The post goes back to Failed so you can change the words, then schedule it again. ${doublePostWarning(name)}`,
     editBlocked: "The words of this post cannot be changed here: an earlier try of it may still be live. You can send it again, or copy it into a new post.",
     gateNote:
       `${name} can be slow to show a post, so sending it again or changing it opens ${after} ${after === 1 ? "minute" : "minutes"} after Spectravo sent it (in about ${left} ${left === 1 ? "minute" : "minutes"}). ` +
@@ -49,15 +57,26 @@ export function checkByHandWords(name: string, input: { afterMinutes: number; mi
   };
 }
 
-/** Stored on the attempt a person settled with "It is not there" (publish_attempts.error_message). Nothing was posted by THAT attempt as far as the person could see. */
-export const confirmedAbsentMessage = (name: string) => `You looked on ${name} and the post was not there. Nothing was posted.`;
+/**
+ * Stored on the attempt a person settled with "It is not there" (publish_attempts.error_message), and shown WORD FOR WORD by the post page, /week,
+ * the alerts and the export (the screens read it again from the attempt's code, see describeVariant). S-174 F1: it says only what is KNOWN: the
+ * person looked and did not see the post. It never says "Nothing was posted": the post can still show up later, and Spectravo cannot check.
+ */
+export const confirmedAbsentMessage = (name: string) =>
+  `You looked on ${name} and did not see this post. It can still show up later, and Spectravo cannot check ${name} for you.`;
+
+/** The note above the words form of such a tab (the form saves words only; the person then presses "Post it now" or "Schedule it again"). */
+export const editWordsNote = (name: string) => `Nothing is sent when you save. Then press "Post it now" or "Schedule it again" below. ${doublePostWarning(name)}`;
+
+/** Next to "Post it now" and "Schedule it again" of such a tab: the same warning, where the person actually presses the button. */
+export const postAgainNote = (name: string) => `Before you send it again: ${doublePostWarning(name)}`;
 
 /** The words for the post page's ?m= banner after each action. `{platform}` is replaced by the display name (messageFor). */
 export const CHECK_MESSAGES: Record<string, string> = {
   checked_live: "Marked as live. This is confirmed by you: Spectravo could not check it with {platform}.",
   checked_live_no_link: "Marked as live. This is confirmed by you. The link was not saved: it does not look like a link to a post on {platform}.",
   checked_again: "Sending it again now. This is a new try that you started.",
-  checked_edit: "Nothing was sent. The post is back to Failed, and you can change the words now.",
+  checked_edit: "Nothing was sent. The post is back to Failed, and you can change the words now. If the first one shows up on {platform} later, you will have the same post twice.",
   check_too_early: "It is too early for that. {platform} can be slow to show a post, so Spectravo opens this a few minutes after it sent the post. Nothing was changed.",
   check_changed: "This post changed since you opened the page (it may already be settled). Nothing was changed. Look at the card below.",
   check_confirm: "Nothing was sent. Press \"Yes, send it again\" to confirm.",
@@ -67,7 +86,7 @@ export const CHECK_MESSAGES: Record<string, string> = {
   check_not_found: "That post does not exist.",
   check_empty: "The text is empty. Nothing was changed.",
   check_over_limit: "The new text is longer than {platform} allows. Nothing was changed.",
-  check_edited: "Saved. The words are changed. Nothing was sent: schedule it again when you are ready.",
+  check_edited: "Saved. The words are changed. Nothing was sent: schedule it again when you are ready. If the first one shows up on {platform} later, you will have the same post twice.",
 };
 
 /** The codes above that are good news (the banner is drawn green). */

@@ -129,7 +129,8 @@ describe.skipIf(!url)("A5: the screens read the right things (Postgres + FakeLin
     expect(t).toMatchObject({ status: "failed", wordsEditable: true, lastAttemptCode: "confirmed_absent_by_user", frozen: false });
     const shown = shownOfTab(t, 15);
     expect(shown).toMatchObject({ state: "failed", label: "Failed" });
-    expect(shown.detail).toBe("You looked on LinkedIn and the post was not there. Nothing was posted.");
+    expect(shown.detail).toBe("You looked on LinkedIn and did not see this post. It can still show up later, and Spectravo cannot check LinkedIn for you.");
+    expect(shown).toMatchObject({ lookedNotSeen: true });
     // an ordinary failure is not editable by this screen
     const f = await stuck("plain-failed");
     await p.pool.query("update publish_attempts set status = 'failed', error_code = 'rate_limited' where id = $1", [f.attemptId]);

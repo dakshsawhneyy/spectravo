@@ -1,7 +1,7 @@
 // M5a A5: the words and small rules that need no database (status.ts, week-view.ts, schedule-messages.ts, composer-v3.ts, human-only.ts).
 import { describe, expect, it } from "vitest";
 import { describeVariant } from "@/lib/status";
-import { toWeekRow, unsureLine, type WeekRowInput } from "@/lib/week-view";
+import { buildWeek, lookedLine, sectionWords, toWeekRow, unsureLine, weekTopLines, type WeekRowInput } from "@/lib/week-view";
 import { SCHEDULE_MESSAGES, SCHEDULE_OK_CODES, bannerTabOf, messageFor } from "@/lib/schedule-messages";
 import { statusWord } from "@/lib/composer-v3";
 import { frozenSqlExcept, FROZEN_SQL } from "@/lib/move-to-scheduled";
@@ -101,5 +101,52 @@ describe("small rules", () => {
     const except = strip(frozenSqlExcept("$3::uuid")).replace(" and fx.id <> $3::uuid", "");
     expect(except).toBe(base);
     expect(frozenSqlExcept("cur.id")).toContain("fx.id <> cur.id");
+  });
+});
+
+// S-174 F1: a Failed tab that a PERSON settled with "It is not there" is not proof that nothing was posted. No screen may say so.
+describe("F1: 'It is not there' is what the person saw, not proof (status.ts, week-view.ts)", () => {
+  const OLD_STORED = "You looked on LinkedIn and the post was not there. Nothing was posted.";
+  const TRUE = "You looked on LinkedIn and did not see this post. It can still show up later, and Spectravo cannot check LinkedIn for you.";
+  const looked = (over: Partial<WeekRowInput> = {}) => row({ variantId: "v-looked", postId: "p-looked", status: "failed", attemptStatus: "failed", attemptCode: "confirmed_absent_by_user", attemptError: TRUE, ...over });
+  const plain = (over: Partial<WeekRowInput> = {}) => row({ variantId: "v-plain", postId: "p-plain", status: "failed", attemptStatus: "failed", attemptCode: "rate_limited", attemptError: "LinkedIn is busy. Nothing was posted.", ...over });
+
+  it("the post page's sentence comes from the attempt's CODE, so even a row stored with the old words says the true thing", () => {
+    for (const stored of [TRUE, OLD_STORED, null]) {
+      const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: stored, errorCode: "confirmed_absent_by_user" }, platform: "linkedin" });
+      expect(s).toMatchObject({ state: "failed", label: "Failed", detail: TRUE, lookedNotSeen: true });
+    }
+    // after more tries the count is still added, the truth stays
+    expect(describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: null, errorCode: "confirmed_absent_by_user" }, attemptCount: 2, platform: "linkedin" }).detail).toBe(`${TRUE} Spectravo tried 2 times.`);
+  });
+  it("any other failure is exactly as before: its own sentence, and no flag", () => {
+    const s = describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "LinkedIn is busy. Nothing was posted.", errorCode: "rate_limited" }, platform: "linkedin" });
+    expect(s.detail).toBe("LinkedIn is busy. Nothing was posted.");
+    expect(s.lookedNotSeen).toBeUndefined();
+    expect(describeVariant({ status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: "Bluesky refused this post. Nothing was posted." }, platform: "bluesky" })).toEqual({
+      state: "failed", label: "Failed", detail: "Bluesky refused this post. Nothing was posted.", link: null, inFlight: false,
+    });
+  });
+  it("the /week row says the same words and is marked notSeen; its section line and the top lines never claim 'Nothing was posted' for it", () => {
+    const r = toWeekRow(looked({ attemptError: OLD_STORED }), OPTS);
+    expect(r).toMatchObject({ state: "failed", notSeen: true, detail: TRUE });
+    expect(r.detail).not.toMatch(/Nothing was posted/);
+    expect(toWeekRow(plain(), OPTS).notSeen).toBe(false);
+    expect(sectionWords("failed", "current", 15).what).toContain("Nothing was posted"); // a section of proven failures keeps its words
+    const w = sectionWords("failed", "current", 15, { notSeen: true });
+    expect(w.what).not.toMatch(/Nothing was posted/);
+    expect(w.what).toContain("can still show up later");
+  });
+  it("the top lines: a looked-for post is its own line and is NOT counted by 'N posts failed. Nothing was posted for them'", () => {
+    const sections = (rows: WeekRowInput[]) => buildWeek(rows, OPTS);
+    const only = weekTopLines(sections([looked()]));
+    expect(only.needs).toBeNull();
+    expect(only.looked).toBe("1 post: you looked and did not see it. It can still show up later, and Spectravo cannot check for you. Wait 10 minutes and look again before you send it again.");
+    const mixed = weekTopLines(sections([looked(), looked({ variantId: "v2", postId: "p2" }), plain()]));
+    expect(mixed.needs).toBe("1 post failed. Nothing was posted for it.");
+    expect(mixed.looked).toContain("2 posts: you looked and did not see them. They can still show up later");
+    for (const text of [only.looked, mixed.looked]) expect(text).not.toMatch(/Nothing was posted/);
+    expect(weekTopLines(sections([plain()])).looked).toBeNull();
+    expect(lookedLine(0)).toBeNull();
   });
 });
