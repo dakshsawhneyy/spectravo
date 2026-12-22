@@ -51,6 +51,45 @@ describe("S-184 docs/recovery.md: the pieces are really in the document", () => 
   });
 });
 
+// S-185 F3: step B ran only in bash (`read -rs -p` fails in zsh and dash) and lost the outer spaces of the password (`read` without `IFS=`); step C
+// accepted an empty hash (`UPDATE 1`, then nobody could sign in). The document now says which shell, uses POSIX only, keeps the spaces, and step C refuses.
+const stepB = /```sh\n(printf 'New password[^\n]*\n[\s\S]*?)```/.exec(doc)?.[1] ?? "";
+
+describe("S-185 F3: step B is POSIX shell, keeps typing hidden and keeps the password as typed", () => {
+  it("the document names the shell it is written for, and the prompt line is the POSIX form (echo off, IFS= read -r, echo back on)", () => {
+    expect(doc).toMatch(/Which shell:\*\*[^]*POSIX shell/);
+    expect(doc).toMatch(/do \*\*not\*\* work in PowerShell or `cmd\.exe`/);
+    expect(stepB).toContain("stty -echo; IFS= read -r NEWPW; stty echo; echo");
+    expect(stepB).not.toMatch(/read -[a-z]*s|read -[a-z]*p|read -[a-z]*e/); // no bash-only read flags (-s, -p, -e)
+    expect(stepB).toContain("unset NEWPW");
+    expect(doc).toMatch(/spaces at the start or the end included/);
+  });
+
+  // run the document's own lines in every POSIX shell this machine has: the Docker part is swapped for the plain `node` the document itself offers
+  const works = (sh: string) => spawnSync(sh, ["-c", '"$NODE_BIN" -e 0'], { env: { ...process.env, NODE_BIN: process.execPath }, encoding: "utf8" }).status === 0;
+  const shells = ["sh", "bash", "dash", "zsh"].filter(works);
+  it("at least one POSIX shell is available to run the document in", () => {
+    expect(shells.length).toBeGreaterThan(0);
+  });
+
+  for (const sh of shells) {
+    it(`${sh}: the lines run, the hash is the app's, outer spaces are KEPT, nothing is echoed back`, async () => {
+      expect(stepB).toContain("docker compose exec -T web node");
+      const script = `${stepB.replace("docker compose exec -T web node", '"$NODE_BIN"')}\nprintf 'HASHOUT=%s\\n' "$HASH"\nprintf 'NEWPW=[%s]\\n' "$NEWPW"\n`;
+      const typed = "  spaced password 98765  ";
+      const r = spawnSync(sh, ["-c", script], { input: `${typed}\n`, env: { ...process.env, NODE_BIN: process.execPath }, encoding: "utf8" });
+      const hash = /^HASHOUT=(.*)$/m.exec(r.stdout)?.[1] ?? "";
+      expect(hash, `${sh}: ${r.stderr.slice(0, 200)}`).toMatch(/^scrypt\$16384\$8\$1\$/);
+      expect(r.stdout).toContain("scrypt$16384$8$1"); // the document's own check line
+      expect(r.stdout).toContain("NEWPW=[]"); // unset NEWPW did run
+      expect(r.stdout).not.toContain("spaced password"); // the password is never printed back
+      const { verifyPassword } = await import("@/lib/auth");
+      expect(await verifyPassword(typed, hash), "the password with its outer spaces").toBe(true);
+      expect(await verifyPassword(typed.trim(), hash), "the trimmed password must NOT be what was stored").toBe(false);
+    });
+  }
+});
+
 describe.skipIf(!url)("S-184 docs/recovery.md: the runbook, executed (real Postgres)", () => {
   let pool: Pool;
   let auth: typeof import("@/lib/auth");
@@ -132,6 +171,45 @@ describe.skipIf(!url)("S-184 docs/recovery.md: the runbook, executed (real Postg
       client.release();
     }
     expect((await pool.query("select to_regclass('users') as t")).rows[0].t).toBe("users");
+  });
+
+  it("part 1, step C refuses an empty or garbled hash: UPDATE 0, DELETE 0, the old password still works and the sessions stay (S-185 F3)", async () => {
+    const email = `owner-${randomUUID()}@example.test`;
+    await mkUser(email);
+    const good = (await auth.hashPassword(NEW)).replace("scrypt$16384$8$1$", "");
+    const [salt, key] = good.split("$");
+    const bad = [
+      "", // step B failed: HASH is empty (the Skeptic's case: this used to print UPDATE 1 and lock everybody out)
+      " ",
+      "scrypt$16384$8$1$",
+      "scrypt$16384$8$1$garbage",
+      `scrypt$8192$8$1$${salt}$${key}`, // other settings: the app could never verify it
+      `scrypt$16384$8$1$${salt}`, // the key is missing
+      `scrypt$16384$8$1$${salt}$${key}\nextra`, // trailing line
+      `xscrypt$16384$8$1$${salt}$${key}`,
+      "Use at least 10 characters.", // an error text captured by HASH=$(...)
+    ];
+    const client = await pool.connect();
+    try {
+      for (const h of bad) expect(await runBlock(client, sqlBlocks[0], { h, e: email }), JSON.stringify(h)).toEqual([0, 0]);
+      expect(await runBlock(client, sqlBlocks[0], { h: `scrypt$16384$8$1$${salt}$${key}`, e: email })).toEqual([1, 2]); // the control: a real hash goes through
+    } finally {
+      client.release();
+    }
+    expect(await auth.checkLogin(email, NEW)).not.toBeNull();
+  });
+
+  it("part 1, step C: after the refusals the old password and the sessions are untouched", async () => {
+    const email = `owner-${randomUUID()}@example.test`;
+    const me = await mkUser(email);
+    const client = await pool.connect();
+    try {
+      expect(await runBlock(client, sqlBlocks[0], { h: "", e: email })).toEqual([0, 0]);
+    } finally {
+      client.release();
+    }
+    expect(await auth.checkLogin(email, OLD)).not.toBeNull();
+    expect(await count("sessions", me)).toBe(2);
   });
 
   it("part 2: switching 2FA off forgets the secret and the recovery codes and ends the sessions; the password still has to be right", async () => {

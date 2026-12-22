@@ -17,6 +17,10 @@ email you registered with, **in lower case** (Spectravo stores it that way; `sel
 Not using Docker (`npm run dev` with your own Postgres)? Replace `docker compose exec -T web node` with `node`, and
 `docker compose exec -T postgres psql -U spectravo -d spectravo` with `psql "$DATABASE_URL"`.
 
+**Which shell:** the commands are for a POSIX shell: `bash`, `zsh` (the macOS default) or `sh`/`dash` (Debian and Ubuntu's `/bin/sh`), in Linux, macOS Terminal,
+**WSL or Git Bash on Windows**. They do **not** work in PowerShell or `cmd.exe` (the `$(...)`, `<<'SQL'` and `unset` below are shell syntax): on Windows open
+WSL or Git Bash in the Spectravo folder first. Step B has no `bash`-only parts, on purpose.
+
 ## 1. I forgot my password
 
 **A. Check the email** (and that you reach the right database):
@@ -29,31 +33,39 @@ You should see one line (v1 has one account). If it prints no row, this is a fre
 
 **B. Make a hash of the new password.** The app never stores a password, only a scrypt hash in this exact format
 (`scrypt$16384$8$1$<salt>$<key>`, the same as `hashPassword` in `src/lib/auth.ts`). The password is read from the pipe, never put on a command line,
-so it does not land in `ps` or in your shell history (the `read` below does not echo what you type):
+so it does not land in `ps` or in your shell history. The first line is plain POSIX (`printf`, `stty -echo`, `IFS= read -r`: it works in bash, zsh and
+dash) and does not echo what you type:
 
 ```sh
-read -rs -p "New password (10 characters or more): " NEWPW; echo
+printf 'New password (10 characters or more): '; stty -echo; IFS= read -r NEWPW; stty echo; echo
 HASH=$(printf %s "$NEWPW" | docker compose exec -T web node -e 'const c=require("node:crypto");let p="";process.stdin.setEncoding("utf8").on("data",d=>p+=d).on("end",()=>{if(p.length<10){console.error("Use at least 10 characters.");process.exit(1)}const s=c.randomBytes(16);c.scrypt(p,s,32,{N:16384,r:8,p:1},(e,k)=>{if(e)throw e;console.log("scrypt$16384$8$1$"+s.toString("base64")+"$"+k.toString("base64"))})})')
 unset NEWPW
 echo "$HASH" | cut -c1-16     # must print: scrypt$16384$8$1
 ```
 
-If the last line prints anything else (an error message, nothing), stop: do not continue with an empty `HASH`.
+**Spaces:** the password is taken exactly as you type it, **spaces at the start or the end included** (`IFS=` keeps them), and the sign-in form does not trim
+either: a password typed as `  my words  ` (two spaces each side) must be typed that way in the form. (A line that stops partway, or a terminal that stays
+blank after Ctrl+C, can leave typing hidden: run `stty echo`.)
 
-**C. Put the hash in the database and end every old session** (one transaction; a session somebody else may hold stops working):
+If the last line prints anything else (an error message, nothing), stop: do not continue with an empty `HASH`. (If you do go on, step C refuses it:
+`UPDATE 0`, nothing changed.)
+
+**C. Put the hash in the database and end every old session** (one transaction; a session somebody else may hold stops working). The SQL only
+accepts a hash of exactly the shape step B makes (`scrypt$16384$8$1$<salt>$<key>`): an empty or garbled `HASH` changes nothing:
 
 ```sh
 EMAIL=you@example.com
 docker compose exec -T postgres psql -U spectravo -d spectravo -v ON_ERROR_STOP=1 -v h="$HASH" -v e="$EMAIL" <<'SQL'
 begin;
-update users set password_hash = :'h' where email = :'e';
-delete from sessions where user_id in (select id from users where email = :'e');
+update users set password_hash = :'h' where email = :'e' and :'h' ~ '^scrypt\$16384\$8\$1\$[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=$';
+delete from sessions where user_id in (select id from users where email = :'e') and :'h' ~ '^scrypt\$16384\$8\$1\$[A-Za-z0-9+/]{22}==\$[A-Za-z0-9+/]{43}=$';
 commit;
 SQL
 unset HASH
 ```
 
-It must print `UPDATE 1` (then `DELETE n`). **`UPDATE 0` means the email is not in the database**: nothing changed; check it with step A and repeat.
+It must print `UPDATE 1` (then `DELETE n`). **`UPDATE 0` means nothing changed**: either the email is not in the database (check it with step A and repeat),
+or `HASH` was empty or not a hash (repeat step B and look at its last line).
 (The hash is a salted scrypt hash, not the password; it appears for a moment in the process list of the `docker` command, which is fine on a
 machine you own and not on a shared one.)
 
