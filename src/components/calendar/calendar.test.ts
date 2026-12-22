@@ -52,7 +52,7 @@ describe("the week grid, rendered", () => {
     expect(d).toContain('<span class="cc-state" data-testid="cal-state">Scheduled</span>');
     expect(d).toContain('<span class="cc-text">Post d</span>');
     expect(d).not.toContain("second line");
-    expect(d).toContain('aria-label="Bluesky, Friday 18 December, 14:30, Scheduled. Post d"');
+    expect(d).toContain('aria-label="14:30 Scheduled Post d. Bluesky, Friday 18 December"');
   });
   it("the state word is the shared one, in every state on screen", () => {
     const words = chipsIn(html).map((c) => /data-testid="cal-state">([^<]*)</.exec(c)![1]);
@@ -131,11 +131,11 @@ describe("the month grid, rendered", () => {
     expect(chipsIn(cellOf("2026-12-24"))).toHaveLength(0);
   });
   it("every day is a link that opens the day (for the phone, where there are dots instead of chips), with the date and the count in words", () => {
-    expect(mhtml).toContain('aria-label="Friday 18 December: 5 posts"');
-    expect(mhtml).toContain('aria-label="Tuesday 22 December: 1 post"');
-    expect(mhtml).toContain('aria-label="Thursday 24 December: nothing planned"');
-    expect(mhtml).toContain('aria-label="Thursday 17 December, today: nothing planned"');
-    const link = /<a class="cal-mday" aria-label="Friday 18 December: 5 posts"[^>]*href="([^"]+)"/.exec(mhtml)!;
+    expect(mhtml).toContain('aria-label="18, Friday 18 December: 5 posts"');
+    expect(mhtml).toContain('aria-label="22, Tuesday 22 December: 1 post"');
+    expect(mhtml).toContain('aria-label="24, Thursday 24 December: nothing planned"');
+    expect(mhtml).toContain('aria-label="17, Thursday 17 December, today: nothing planned"');
+    const link = /<a class="cal-mday" aria-label="18, Friday 18 December: 5 posts"[^>]*href="([^"]+)"/.exec(mhtml)!;
     expect(link[1]).toBe("/week?view=month&amp;day=2026-12-18#cal-day");
   });
   it("one dot per post (four at most, then a plus), coloured by the state", () => {
@@ -191,6 +191,42 @@ describe("posts that belong to no day on screen", () => {
     expect(out).toContain("Tue 8 Dec, 09:30");
     expect(chipsIn(out)).toHaveLength(2);
     expect(renderToStaticMarkup(h(OutsideLane, { chips: [], unit: "week" }))).toBe("");
+  });
+});
+
+// S-197 L3 (S-192 axe finding): WCAG 2.5.3 Label in Name. A voice-control user says what they SEE, so the words drawn on a link must be inside its accessible name.
+// The check reads the markup the way axe's label-content-name-mismatch rule does: the drawn text (no icons, nothing aria-hidden), whitespace collapsed, lower case,
+// must be contained in the aria-label.
+describe("Label in Name: what is drawn on a chip or a day link is inside its accessible name (WCAG 2.5.3)", () => {
+  const drawn = (inner: string) =>
+    inner
+      .replace(/<svg[\s\S]*?<\/svg>/g, "")
+      .replace(/<(\w+)[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/\1>/g, "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const pairs = (markup: string, cls: string) =>
+    [...markup.matchAll(new RegExp(`<a class="${cls}"[^>]*aria-label="([^"]*)"[^>]*>([\\s\\S]*?)</a>`, "g"))].map((m) => ({ name: m[1].replace(/\s+/g, " ").toLowerCase(), visible: drawn(m[2]), raw: m[2] }));
+  const lane = renderToStaticMarkup(h(OutsideLane, { chips: buildWeekGrid({ rows: [row("old1", "2026-12-07T04:00:00Z", { status: "failed", attemptStatus: "failed", attemptError: "Nothing was posted.", attemptCount: 1 })], range, now: NOW, opts: OPTS }).outside, unit: "week" }));
+  const mrange = monthRange({ now: NOW, timeZone: "Asia/Kolkata" });
+  const mhtml = renderToStaticMarkup(h(MonthGridView, { grid: buildMonthGrid({ rows, range: mrange, opts: OPTS, marker }), range: mrange, dayHrefs: Object.fromEntries(mrange.days.map((d) => [d, `/week?view=month&day=${d}`])), selected: null }));
+
+  it("every chip of the week grid, the month and the lane (with its date) starts from the words it draws", () => {
+    const all = [...pairs(html, "cal-chip"), ...pairs(mhtml, "cal-chip"), ...pairs(lane, "cal-chip")];
+    expect(all.length).toBeGreaterThanOrEqual(rows.length + 1);
+    for (const c of all) {
+      expect(c.visible.length, c.raw).toBeGreaterThan(0);
+      expect(c.name, `name "${c.name}" must contain what is drawn "${c.visible}"`).toContain(c.visible);
+    }
+  });
+  it("every day link of the month (a plain number, and the first of a month with its month word) says its drawn words first", () => {
+    const days = pairs(mhtml, "cal-mday");
+    expect(days).toHaveLength(35);
+    for (const d of days) expect(d.name, `name "${d.name}" must contain "${d.visible}"`).toContain(d.visible);
+    expect(days.some((d) => d.visible === "30 nov")).toBe(true); // the month word is drawn on the first cell and on the first of a month
+    expect(days.some((d) => d.visible === "1 jan")).toBe(true);
+    expect(days.some((d) => /^\d+$/.test(d.visible))).toBe(true);
   });
 });
 

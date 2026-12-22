@@ -3,13 +3,16 @@ import { CalKeys } from "@/components/calendar/cal-keys";
 import { CalChipView } from "@/components/calendar/chip";
 import { PIcon } from "@/components/sv/icons";
 import { LoginFlag } from "@/components/calendar/week-grid";
-import { dayCountWords, dayLong, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
+import { dayCountWords, dayLong, dayVisible, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
 
 const plural = (n: number) => (n === 1 ? "1 post" : `${n} posts`);
 
-/** What a day link says to a screen reader: the date, today, and how many posts (the day's true number, not the number of chips drawn). */
+/**
+ * What a day link says to a screen reader: first what is drawn on it (the number, and the month word on the first of a month; WCAG 2.5.3 Label in Name, S-197 L3),
+ * then the date, today, and how many posts (the day's true number, not the number of chips drawn).
+ */
 function dayWords(cell: MonthCell): string {
-  return `${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.count === 0 ? "nothing planned" : plural(cell.count)}`;
+  return `${dayVisible(cell.num, cell.monthWord)}, ${dayLong(cell.ymd)}${cell.isToday ? ", today" : ""}: ${cell.count === 0 ? "nothing planned" : plural(cell.count)}`;
 }
 
 // The month: whole weeks, Monday first (S-188). A day shows up to three chips and "+N more", which opens that day below the grid (?day=). On a phone the chips
@@ -39,7 +42,7 @@ export function MonthGridView({ grid, range, dayHrefs, selected }: { grid: Month
                 data-ymd={cell.ymd}
               >
                 <Link className="cal-mday" href={dayHrefs[cell.ymd]} aria-label={dayWords(cell)} aria-current={selected === cell.ymd ? "true" : undefined} prefetch={false} scroll={false}>
-                  <span className="cal-dn num">{cell.num}</span>
+                  <span className="cal-dn num">{cell.num}</span>{" "}
                   {cell.monthWord ? <span className="cal-mo">{cell.monthWord}</span> : null}
                   <span className="cal-dots" aria-hidden="true">
                     {cell.chips.slice(0, MONTH_DOT_LIMIT).map((c) => (

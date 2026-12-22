@@ -89,7 +89,7 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
 
   const render = async (q: { view?: string; week?: string; month?: string; day?: string } = {}) => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve(q) }));
   const chipsOf = (html: string) =>
-    [...html.matchAll(/<a class="cal-chip"[^>]*data-id="([^"]+)"[^>]*aria-label="([^"]*)"[^>]*href="(\/posts\/[^"]+)">[\s\S]*?data-testid="cal-state">([^<]*)<\/span>/g)].map((m) => ({ variant: m[1], aria: m[2], href: m[3], label: m[4], platform: m[2].split(",")[0] }));
+    [...html.matchAll(/<a class="cal-chip"[^>]*data-id="([^"]+)"[^>]*aria-label="([^"]*)"[^>]*title="([^":]*):[^"]*"[^>]*href="(\/posts\/[^"]+)">[\s\S]*?data-testid="cal-state">([^<]*)<\/span>/g)].map((m) => ({ variant: m[1], aria: m[2], href: m[4], label: m[5], platform: m[3] }));
   const listRows = (html: string) =>
     [...html.matchAll(/<li class="wk-row"[^>]*data-testid="week-row">([\s\S]*?)<\/li>/g)].map((m) => ({
       platform: /<span class="wk-plat">([\s\S]*?)<\/span>/.exec(m[1])![1].replace(/<[^>]+>/g, "").trim(),
@@ -147,7 +147,7 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
 
   it("each chip sits on the day and at the time of the person's clock (09:00 UTC is 14:30 in Kolkata)", async () => {
     const html = await render();
-    expect(section(html, "2026-12-18")).toMatch(/data-id="[^"]+"[^>]*aria-label="Bluesky, Friday 18 December, 14:30, Scheduled\. Calendar test fri-bsky"/);
+    expect(section(html, "2026-12-18")).toMatch(/data-id="[^"]+"[^>]*aria-label="14:30 Scheduled Calendar test fri-bsky\. Bluesky, Friday 18 December"/);
     expect(section(html, "2026-12-18")).toContain(hrefOf("fri-x"));
     expect(section(html, "2026-12-14")).toContain(hrefOf("live"));
     expect(section(html, "2026-12-14")).toContain(">09:00</time>"); // 03:30 UTC
@@ -334,7 +334,7 @@ describe.skipIf(!url)("the calendar page, from real rows (Postgres)", () => {
       const html = await render({ week: "2026-03-02" });
       expect(html).toContain("2 - 8 Mar 2026");
       const sunday = section(html, "2026-03-08");
-      expect([...sunday.matchAll(/data-id="[^"]+"[^>]*aria-label="[^,"]+, Sunday 8 March, (\d\d:\d\d), /g)].map((m) => m[1])).toEqual(["01:59", "03:00", "03:30", "23:59"]);
+      expect([...sunday.matchAll(/data-id="[^"]+"[^>]*aria-label="(\d\d:\d\d) [^"]*\. [^,"]+, Sunday 8 March"/g)].map((m) => m[1])).toEqual(["01:59", "03:00", "03:30", "23:59"]);
       expect(section(html, "2026-03-09")).toBe("");
       const next = await render({ week: "2026-03-09" });
       expect(chipsOf(next)).toHaveLength(0);

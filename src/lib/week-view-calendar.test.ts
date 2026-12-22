@@ -252,7 +252,7 @@ describe("a chip says what the one shared function says", () => {
   it("time, day, link, first line and the sentence for a screen reader", () => {
     const chip = toChip(input({ variantId: "v", postId: "p1", platform: "linkedin", body: "  Line one is   here\nline two is not shown", at: new Date("2026-12-18T09:00:00Z") }), KOLKATA);
     expect(chip).toMatchObject({ time: "14:30", hour: 14, minute: 870, day: "2026-12-18", openHref: "/posts/p1", platformName: "LinkedIn", text: "Line one is here" });
-    expect(chip.sentence).toBe("LinkedIn, Friday 18 December, 14:30, Scheduled. Line one is here");
+    expect(chip.sentence).toBe("14:30 Scheduled Line one is here. LinkedIn, Friday 18 December");
   });
   it("the first line: the first line with words, one space between words, cut with an ellipsis, 'No text' for nothing", () => {
     expect(firstLine("\n\n  hello   world \nsecond")).toBe("hello world");

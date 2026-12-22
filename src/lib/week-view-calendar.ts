@@ -66,6 +66,12 @@ export const dayNumber = (ymd: string) => Number(ymd.slice(8, 10));
 /** "Dec" */
 export const monthShort = (ymd: string) => dayFmt({ month: "short" }).format(atNoon(ymd));
 
+/**
+ * What a day link says in the month, as the SIGHTED person reads it: the number, and the month word on the first of a month ("5", "1 Jan"). A link's accessible
+ * name must start with its visible words (WCAG 2.5.3 Label in Name, S-197 L3: voice-control users say what they see), so the label begins with this.
+ */
+export const dayVisible = (num: number, monthWord: string | null) => (monthWord ? `${num} ${monthWord}` : String(num));
+
 // ---- the month ----------------------------------------------------------------------------------------------------------
 
 export type MonthRange = {
@@ -199,9 +205,17 @@ export type CalChip = {
   day: string;
   at: Date;
   openHref: string;
-  /** For a screen reader and the tooltip: everything the chip says, in one sentence. */
+  /** For a screen reader and the tooltip: everything the chip says, in one sentence. It BEGINS with the words a sighted person reads on the chip (see chipName). */
   sentence: string;
 };
+
+/**
+ * The accessible name of a chip (S-197 L3, WCAG 2.5.3 Label in Name): first the words that are visible on it, in the order they are drawn (the time, the state
+ * word, the first line), then what only a screen reader needs (the platform and the day). `when` is the time as drawn ("14:30", or "Mon 21 Dec, 14:30" in a lane).
+ */
+export function chipName(c: { when: string; label: string; text: string; platformName: string; day: string }): string {
+  return `${c.when} ${c.label} ${c.text}. ${c.platformName}, ${dayLong(c.day)}`;
+}
 
 /** The first line of a post (first non-empty line, one space between words), cut at `max`. */
 export function firstLine(body: string, max = 90): string {
@@ -231,7 +245,7 @@ export function toChip(input: WeekRowInput, opts: WeekOptions): CalChip {
     day: w.ymd,
     at: row.at,
     openHref: row.openHref,
-    sentence: `${row.platformName}, ${dayLong(w.ymd)}, ${w.time}, ${row.label}. ${text}`,
+    sentence: chipName({ when: w.time, label: row.label, text, platformName: row.platformName, day: w.ymd }),
   };
 }
 
