@@ -2,7 +2,7 @@
 //
 // DISPLAY ONLY. It reads what the database already holds and says it. It writes nothing, sends nothing and is NOT the push alert
 // (`connection_expiring`, ntfy/Discord at 7 and 1 days) which is a separate, movable slice (C1); pausing posts when the date passes is the health job's (A3).
-import { COUNTDOWN_PLATFORMS, daysWord, endDateText, loginCountdown } from "@/lib/connections-countdown";
+import { COUNTDOWN_PLATFORMS, endDateText, loginCountdown, whenWords } from "@/lib/connections-countdown";
 import { platformName } from "@/lib/platform-name";
 
 export type BannerInput = { platform: string; status: string; hardExpiresAt: Date | null; pausedPosts: number };
@@ -20,14 +20,14 @@ export function bannerItems(rows: readonly BannerInput[], now: Date, timeZone: s
   for (const r of rows) {
     if (!COUNTDOWN_PLATFORMS.includes(r.platform)) continue;
     const name = platformName(r.platform);
-    const c = loginCountdown({ status: r.status, hardExpiresAt: r.hardExpiresAt, now });
+    const c = loginCountdown({ status: r.status, hardExpiresAt: r.hardExpiresAt, now, timeZone });
     const link = { href: `/connect/${r.platform}`, text: `Reconnect ${name}` };
     if (c.kind === "amber" || c.kind === "red") {
-      const when = `${daysWord(c.daysLeft)} (${endDateText(c.ends, timeZone)})`;
+      const when = `${whenWords(c.calendarDays)} (${endDateText(c.ends, timeZone)})`;
       out.push({
         platform: r.platform,
         tone: c.kind,
-        text: `Your ${name} login ends in ${when}. Reconnect before then, or posts due after it will be paused.`,
+        text: `Your ${name} login ends ${when}. Reconnect before then, or posts due after it will be paused.`,
         link,
       });
     } else if (c.kind === "ended") {

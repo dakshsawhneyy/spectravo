@@ -48,7 +48,9 @@ know, no way for Spectravo to renew it by itself. So Settings shows, for LinkedI
 
     Connected as <name>. Login ends in 41 days (Mon, 1 Feb 2027, 14:20 IST). You can reconnect any time with one button.
 
-- **Amber** from 7 days left; **red** from 1 day left; after the end, **"Login ended"** with a **Reconnect LinkedIn** button and the number of posts
-  waiting paused. The date is in your time zone (Settings), with the zone named.
+- **Amber** from 7 days left; **red** from 1 day left (the colours follow the exact time left); after the end, **"Login ended"** with a **Reconnect
+  LinkedIn** button and the number of posts waiting paused. The date is in your time zone (Settings), with the zone named. The words follow the
+  calendar in that zone, so the count always agrees with the date beside it: "ends in 5 days", "ends tomorrow", "ends today", never "in 1 day" for a
+  date that is tomorrow.
 - A **banner** on every signed-in page says the same from 7 days before the end and after it. It only displays. The push alert (ntfy/Discord) is a
   separate, later item (C1). What happens to posts when the login ends (paused, resumed or Missed, never sent late) is in `src/lib/connection-expiry.ts`.

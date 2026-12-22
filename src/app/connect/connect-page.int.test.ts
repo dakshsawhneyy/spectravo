@@ -249,16 +249,32 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
   });
 
   describe("the Accounts-side of this page: a connected login, its countdown, and reconnect", () => {
+    it("L2: the countdown on this page follows the person's zone (01:30 IST on the next date, ending 13:30 IST the same date: 'today', where UTC would say 'tomorrow')", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        const t = new Date();
+        t.setUTCHours(20, 0, 0, 0);
+        vi.setSystemTime(t);
+        const { workspaceId, userId } = await person();
+        await saveKeys(workspaceId);
+        await connect(workspaceId, userId, { hardExpiresAt: new Date(t.getTime() + 12 * 3_600_000) });
+        const html = await render("linkedin", { done: "1" });
+        expect(html).toMatch(/Login ends today \([A-Z][a-z]{2}, \d{1,2} [A-Za-z]{3,4} 20\d\d, 13:30 IST\)/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
     it("connected: the name, the days left with the date in the person's zone, the checklist (permission, account, end date), and a Reconnect button", async () => {
       const { workspaceId, userId } = await person();
       await saveKeys(workspaceId);
-      const ends = new Date(Date.now() + 41 * 86_400_000 + 3_600_000);
+      const ist = new Date(Date.now() + 330 * 60_000);
+      const ends = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 41, 6, 30)); // 12:00 IST, 41 calendar days from today (IST)
       await connect(workspaceId, userId, { hardExpiresAt: ends });
       const html = await render("linkedin", { done: "1" });
       expect(html).toContain("LinkedIn is connected.");
       expect(html).toContain("Connected as");
       expect(html).toContain("<strong>Asha Rao</strong>");
-      expect(html).toMatch(/Login ends in 42 days \([A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2} 20\d\d, \d\d:\d\d IST\)/);
+      expect(html).toMatch(/Login ends in 41 days \([A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2} 20\d\d, \d\d:\d\d IST\)/);
       expect(html).toContain("Permission to post: LinkedIn says the login may post as you.");
       expect(html).toContain("Account read: Asha Rao.");
       expect(html).toContain("LinkedIn said this login ends on");

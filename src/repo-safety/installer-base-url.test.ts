@@ -244,7 +244,7 @@ describe.skipIf(shell === null)("76 / D11 (end to end): the real install.sh run 
     for (const k of Object.keys(env)) if (/^path$/i.test(k)) delete env[k];
     env.PATH = `${shimDir}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`;
     for (const k of ["SPECTRAVO_PORT", "COMPOSE_PROJECT_NAME"]) if (!(k in extra)) delete env[k];
-    const r = spawnSync(shell!, ["install.sh"], { cwd: dir, env, encoding: "utf8", input: "" });
+    const r = spawnSync(shell!, ["install.sh"], { cwd: dir, env: env as NodeJS.ProcessEnv, encoding: "utf8", input: "" });
     const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
     const envText = readFileSync(path.join(dir, ".env"), "utf8");
     return { status: r.status, out, envText, base: envText.split(/\r?\n/).filter((l) => l.startsWith("APP_BASE_URL=")).at(-1)?.slice("APP_BASE_URL=".length), open: /^\s*Open Spectravo at (\S+)\s*$/m.exec(out)?.[1] };

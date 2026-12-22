@@ -60,7 +60,7 @@ export default async function ConnectPage({ params, searchParams }: { params: Pr
   const addressBox = oldAddressBox(process.env.APP_BASE_URL, name);
   // A name from the platform is shown as text (React escapes it); LinkedIn names have no "@", X handles do.
   const who = connection ? (isX ? `@${connection.account_label}` : connection.account_label) : null;
-  const countdown = connection && !isX ? loginCountdown({ status: connection.status, hardExpiresAt: connection.hard_expires_at ? new Date(connection.hard_expires_at) : null, now: new Date() }) : null;
+  const countdown = connection && !isX ? loginCountdown({ status: connection.status, hardExpiresAt: connection.hard_expires_at ? new Date(connection.hard_expires_at) : null, now: new Date(), timeZone }) : null;
 
   // The same blocks go into the wizard's steps for both platforms.
   const keysBlock = (

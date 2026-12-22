@@ -61,6 +61,11 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     await auth.startSession(userId, workspaceId);
     return { workspaceId, userId };
   }
+  /** Milliseconds from now to 12:00 IST on the calendar day `days` after today (IST): the calendar-day count in the words does not depend on the hour the test runs. */
+  const noonIstIn = (days: number) => {
+    const ist = new Date(Date.now() + 330 * 60_000);
+    return Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + days, 6, 30) - Date.now();
+  };
   async function login(w: { workspaceId: string; userId: string }, o: { endsInMs: number | null; status?: string; reason?: string; label?: string }) {
     const id = await connections.saveConnection({
       workspaceId: w.workspaceId,
@@ -101,7 +106,7 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
 
   it("connected with 41 days left: 'Connected as <name>. Login ends in 41 days (date, IST)', plain, no banner", async () => {
     const w = await person();
-    await login(w, { endsInMs: 41 * DAY - 3_600_000 });
+    await login(w, { endsInMs: noonIstIn(41) });
     const html = await settings();
     const r = linkedinRow(html);
     expect(r).toContain('data-kind="ok"');
@@ -111,7 +116,7 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
 
   it("5 days left: the row is amber, the banner is on (and it is on the other pages too, because the shell holds it), with Reconnect", async () => {
     const w = await person();
-    await login(w, { endsInMs: 5 * DAY - 3_600_000 });
+    await login(w, { endsInMs: noonIstIn(5) });
     const r = linkedinRow(await settings());
     expect(r).toContain('data-kind="amber"');
     expect(text(r)).toContain("Login ends in 5 days");
@@ -128,7 +133,22 @@ describe.skipIf(!url)("Settings: the LinkedIn Accounts card, and the banner (dis
     expect(linkedinRow(await settings())).toContain('data-kind="bad"');
     const b = await bannerHtml();
     expect(b).toContain('class="alert bad"');
-    expect(text(b)).toContain("ends in 1 day");
+    expect(text(b)).toMatch(/ends (today|tomorrow) \(/);
+  });
+
+  it("L2: the words follow the person's zone, on the card and in the banner (01:30 IST on the next date, a login ending 12 hours later is 'today' in India; UTC would say 'tomorrow')", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const t = new Date();
+      t.setUTCHours(20, 0, 0, 0); // 20:00 UTC = 01:30 IST the next calendar day
+      vi.setSystemTime(t);
+      const w = await person();
+      await login(w, { endsInMs: 12 * 3_600_000 }); // 13:30 IST, the same IST date
+      expect(text(linkedinRow(await settings()))).toContain("Login ends today (");
+      expect(text(await bannerHtml())).toContain("login ends today (");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ended (the health job flipped it) with 2 posts paused: red, Reconnect, the two posts counted on the card and in the banner", async () => {

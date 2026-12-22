@@ -128,7 +128,7 @@ const postsWord = (n: number) => (n === 1 ? "1 post is" : `${n} posts are`);
  */
 function countdownRow(p: PlatformId, c: ConnectionRow, key: string, name: string, timeZone: string, now: Date): AccountRow {
   const reconnect = { href: `/connect/${p}`, text: `Reconnect ${name}` };
-  const cd = loginCountdown({ status: c.status, hardExpiresAt: c.hardExpiresAt, now });
+  const cd = loginCountdown({ status: c.status, hardExpiresAt: c.hardExpiresAt, now, timeZone });
   const who = shownHandle(p, c.accountLabel);
   if (cd.kind === "ended") {
     const paused = c.pausedPosts && c.pausedPosts > 0 ? ` ${postsWord(c.pausedPosts)} paused and waiting for it. A post that is more than ${Math.round(missedGraceSeconds() / 60)} minutes past its time when you reconnect becomes Missed: it is never sent late.` : "";

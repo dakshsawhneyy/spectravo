@@ -37,7 +37,7 @@ describe("the LinkedIn Accounts card", () => {
   it("1 day left is RED (the existing red style) with a Reconnect link", () => {
     const r = row([li({ hardExpiresAt: inDays(1) })]);
     expect(r.kind).toBe("bad");
-    expect(r.line).toContain("Login ends in 1 day");
+    expect(r.line).toContain("Login ends tomorrow (");
     expect(r.link?.text).toBe("Reconnect LinkedIn");
   });
   it("ended: red, says when it ended, Reconnect; posts waiting are counted (1 post is / 3 posts are) and the never-late rule is said", () => {
@@ -108,7 +108,7 @@ describe("the banner (display only)", () => {
   });
   it("at 1 day left: red", () => {
     expect(b([{ hardExpiresAt: inDays(1) }])[0]).toMatchObject({ tone: "red" });
-    expect(b([{ hardExpiresAt: inDays(1) }])[0].text).toContain("ends in 1 day (");
+    expect(b([{ hardExpiresAt: inDays(1) }])[0].text).toContain("ends tomorrow (");
   });
   it("ended: red, with the paused posts counted when there are some", () => {
     expect(b([{ status: "expired", hardExpiresAt: inDays(-1), pausedPosts: 2 }])[0].text).toBe("Your LinkedIn login has ended. 2 posts are paused and waiting for it. Reconnect to carry on.");
