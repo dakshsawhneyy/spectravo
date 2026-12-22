@@ -454,6 +454,8 @@ describe.skipIf(!url)("A5: the human check of an unknown LinkedIn post: never tw
       // the old page (same revision as before the edit) cannot be used to schedule words it never showed
       const stale = await p.reschedule({ workspaceId: p.workspaceId, variantId: s.variantId, at: { kind: "now" }, seen: fresh });
       expect(stale.ok).toBe(false);
+      // the post's revision moved on, so a page drawn before the edit cannot schedule words it never showed (checked on its own, not through the text)
+      expect((await p.seenFor(s.variantId)).revision).toBe(fresh.revision + 1);
       // schedule it again the normal way, with what the page shows NOW
       const moved = await p.reschedule({ workspaceId: p.workspaceId, variantId: s.variantId, at: { kind: "now" } });
       expect(moved.ok).toBe(true);

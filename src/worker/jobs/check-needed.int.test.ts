@@ -160,7 +160,7 @@ describe.skipIf(!url)("A5: the check_needed alert (Postgres + FakeLinkedIn)", ()
     const variantId = (await p.pool.query("select id from post_variants where workspace_id = $1 and post_id = $2 and connection_id = $3", [p.workspaceId, d.postId, p.connectionId])).rows[0].id as string;
     await p.pool.query("update post_variants set status = 'publishing' where id = $1", [variantId]);
     await p.pool.query(
-      "insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key, started_at, finished_at) values ($1, $2, 1, $3, 'unknown', 'k', now() - interval '3 hours', now() - interval '3 hours')",
+      "insert into publish_attempts (workspace_id, post_variant_id, attempt_number, idempotency_key, status, platform_key, started_at, finished_at) values ($1, $2, 1, $3, 'unknown', null, now() - interval '3 hours', now() - interval '3 hours')",
       [p.workspaceId, variantId, `${variantId}:1`],
     );
     await p.resolve.resolveUnknownAttempts(undefined, 3 * 3_600_000);
