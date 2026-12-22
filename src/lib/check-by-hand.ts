@@ -21,7 +21,7 @@ import { isTransientDbError } from "@/lib/db-retry";
 import { ABSENT_BY_USER_CODE, settleNotSeenAsAbsent } from "@/lib/absent-by-user";
 import { confirmedAbsentMessage } from "@/lib/check-by-hand-words";
 import { validateExternalUrl } from "@/lib/external-url";
-import { humanCheckAfterMsOf, isHumanOnly } from "@/lib/human-only";
+import { canCheckByHand, humanCheckAfterMsOf } from "@/lib/human-only";
 import { FROZEN_SQL, frozenSqlExcept } from "@/lib/move-to-scheduled";
 import { platformName } from "@/lib/platform-name";
 import { PUBLISH_QUEUE, getQueueSender, sendInTransaction, type PublishJobData } from "@/lib/queue";
@@ -110,7 +110,7 @@ async function inTransaction(input: CheckInput, mode: Mode, body: (client: PoolC
       await client.query("rollback");
       return fail("check_not_found", "That post does not exist.");
     }
-    if (row.status !== "publishing" || !row.platform || !isHumanOnly(row.platform, providerFor)) {
+    if (row.status !== "publishing" || !row.platform || !canCheckByHand(row.platform, providerFor)) {
       // Not a post this screen may settle: an `unknown` Bluesky attempt is looked up by the worker itself, never by a click.
       await client.query("rollback");
       return row.platform && row.status === "publishing" ? fail("check_not_available", "Spectravo cannot settle this post by hand.", { postId: row.post_id, platform: row.platform }) : fail("check_changed", STATE_CHANGED, { postId: row.post_id, platform: row.platform ?? undefined });

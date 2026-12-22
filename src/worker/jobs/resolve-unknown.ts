@@ -19,7 +19,7 @@
 import { enqueueAlerts } from "@/lib/alerts";
 import { getPool } from "@/lib/db";
 import { RESOLVED_ABSENT_CODE } from "@/lib/retry-policy";
-import { humanCheckAfterMsOf, isHumanOnly } from "@/lib/human-only";
+import { canCheckByHand, humanCheckAfterMsOf, isHumanOnly } from "@/lib/human-only";
 import { interruptedMessage, noRecordMessage } from "@/lib/platform-name";
 import { UNKNOWN_ESCALATE_AFTER_MS } from "@/lib/schedule-policy";
 import { getProvider } from "@/providers";
@@ -130,7 +130,7 @@ export async function resolveUnknownAttempts(
       // M5a A5 (design 5d, 6b): a platform nobody can look up (LinkedIn) never settles by itself, so after its waiting time (5 minutes) the person
       // is asked to look. ONE alert per stuck attempt (the key holds the attempt number, so the 30-second rounds cannot make a second one); a post
       // that is lost again after a "Send again" is a new attempt and gets its own. Bluesky is looked up every round and is not asked.
-      if (isHumanOnly(r.platform, providerFor) && Number(r.unknown_age_ms) + extraAgeMs >= humanCheckAfterMsOf(r.platform, providerFor)) {
+      if (canCheckByHand(r.platform, providerFor) && Number(r.unknown_age_ms) + extraAgeMs >= humanCheckAfterMsOf(r.platform, providerFor)) {
         await enqueueAlerts(pool, { workspaceId: r.workspace_id, variantId: r.post_variant_id, kind: "check_needed", discriminator: r.attempt_number });
       }
       // Still no answer after an hour: stop waiting silently. (The dedupe key contains the

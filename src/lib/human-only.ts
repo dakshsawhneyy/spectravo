@@ -18,6 +18,16 @@ export function isHumanOnly(platform: string, providerFor: (platform: string) =>
 }
 
 /**
+ * S-174 L6 (Skeptic S-170, for B1/X): may a PERSON settle an `unknown` attempt of this platform by hand, and is the person asked to (the check_needed alert)?
+ * Today that is exactly "nobody can look it up" (LinkedIn). It is ONE function on purpose: the server side of the check (check-by-hand.ts) and the resolver
+ * that writes the "please check" alert both ask THIS, so X (lookupPolicy "paid-scheduled", design 6a: the check opens when its paid lookups have ended
+ * without finding the post) changes the rule here and nowhere else. The LinkedIn-shaped places that remain are listed in work/builder/s174-report.md.
+ */
+export function canCheckByHand(platform: string, providerFor: (platform: string) => Provider | null = getProvider): boolean {
+  return isHumanOnly(platform, providerFor);
+}
+
+/**
  * S-161 F1: is this tab stuck in "nobody can tell whether it went out"? Its newest attempt is `unknown` AND nobody will ever look it up.
  * Only then are "it is being sent right now" / "this page will show whether it went out" FALSE. A human-only platform whose attempt is
  * still `started` really is being sent, and Bluesky's `unknown` is looked up by the resolver, so both keep the old sentences.
