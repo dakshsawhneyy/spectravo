@@ -185,6 +185,8 @@ describe.skipIf(!url)("S-184 docs/recovery.md: the runbook, executed (real Postg
       "scrypt$16384$8$1$garbage",
       `scrypt$8192$8$1$${salt}$${key}`, // other settings: the app could never verify it
       `scrypt$16384$8$1$${salt}`, // the key is missing
+      `scrypt$16384$8$1$AAAA=$${key}`, // a salt that is too short (not 16 bytes)
+      `scrypt$16384$8$1$${salt}$AAAA=`, // a key that is too short (not 32 bytes)
       `scrypt$16384$8$1$${salt}$${key}\nextra`, // trailing line
       `xscrypt$16384$8$1$${salt}$${key}`,
       "Use at least 10 characters.", // an error text captured by HASH=$(...)
