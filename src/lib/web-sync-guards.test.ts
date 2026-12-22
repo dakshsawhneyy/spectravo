@@ -1,9 +1,64 @@
-// S-217 (Skeptic S-211 L1): the website imports pure modules from ../src. pages.yml rebuilds the site when those folders change; a folder the site
-// reaches that is not in its `paths:` list would leave the live site with old words.
+// S-217 (Skeptic S-211 L1 + L2): two guards for the website <-> app word sharing that S-210 introduced.
+//
+// L2: the app's status door (`@/lib/status`) must hand the pure words the REAL scrub(), which also blanks the CONFIGURED secrets (ntfy topic/token,
+// Discord URL), not only `scrubShapes` (token SHAPES). The pure half cannot see configuration, so only a test that sets the environment and goes
+// through the app door can tell the two apart (Skeptic mutant D3: status.ts passing scrubShapes survived the whole suite).
+//
+// L1: the website imports pure modules from ../src. pages.yml rebuilds the site when those folders change; a folder the site reaches that is not in
+// its `paths:` list would leave the live site with old words.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { describeVariant, type VariantView } from "@/lib/status";
+
+// Test values only, shaped like nothing a scanner knows: a made-up ntfy topic/token and a made-up https "webhook" with no Discord path shape.
+const TOPIC = "mytopic123";
+const NTFY_TOKEN_VALUE = "tkx_" + "notarealtoken99";
+const HOOK = "https://hooks.example.test/spectravo-private-path-77";
+const LEAKY = `could not reach it (topic ${TOPIC}, hook ${HOOK}, key ${NTFY_TOKEN_VALUE}) please retry`;
+
+function configure() {
+  vi.stubEnv("NTFY_TOPIC", TOPIC);
+  vi.stubEnv("NTFY_TOKEN", NTFY_TOKEN_VALUE);
+  vi.stubEnv("DISCORD_WEBHOOK_URL", HOOK);
+}
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("S-217 L2: the app door of the status words hides CONFIGURED secrets", () => {
+  const now = new Date("2026-12-04T10:00:00Z");
+  const views: Array<[string, VariantView]> = [
+    ["failed", { status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: LEAKY }, platform: "bluesky" }],
+    ["failed after an earlier look by a person", { status: "failed", externalUrl: null, attempt: { status: "failed", errorMessage: LEAKY }, platform: "linkedin", anyLookNotSeen: true }],
+    [
+      "retrying",
+      {
+        status: "scheduled", externalUrl: null, attempt: { status: "failed", errorMessage: LEAKY }, platform: "bluesky",
+        retryAt: new Date("2026-12-04T10:05:00Z"), scheduledAt: new Date("2026-12-04T09:55:00Z"), scheduledTimezone: "UTC", attemptCount: 1, now,
+      },
+    ],
+    ["unknown on a platform nobody can look up (human-only)", { status: "publishing", externalUrl: null, attempt: { status: "unknown", errorMessage: LEAKY }, platform: "linkedin" }],
+  ];
+
+  for (const [name, view] of views) {
+    it(`${name}: the topic, the token and the Discord URL are [hidden]`, () => {
+      configure();
+      const shown = describeVariant(view);
+      expect(shown.detail).toContain("[hidden]");
+      for (const secret of [TOPIC, NTFY_TOKEN_VALUE, HOOK, "spectravo-private-path-77"]) expect(shown.detail, secret).not.toContain(secret);
+    });
+  }
+
+  it("control: with nothing configured the same text is shown as it is (so the test above really depends on the configuration)", () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv("NTFY_TOPIC", "");
+    vi.stubEnv("NTFY_TOKEN", "");
+    vi.stubEnv("DISCORD_WEBHOOK_URL", "");
+    const [, failed] = views[0];
+    expect(describeVariant(failed).detail).toContain(TOPIC);
+  });
+});
 
 describe("S-217 L1: pages.yml rebuilds the site when a folder it imports words from changes", () => {
   const ROOT = fileURLToPath(new URL("../..", import.meta.url));
