@@ -358,6 +358,12 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(chipCount(laneOf(h5e))).toBe(0);
     expect(strip(laneOf(h5e))).toContain("2 lines from other days are not shown.");
     expect(strip(laneOf(h5e))).not.toContain("Nothing is hidden");
+    // more than 300 lines in the lane that are all due AFTER the week (paused until January): the lane counts them too
+    const l = await newWs("laneAfter");
+    await bulk(l.ws, { n: 302, from: "2027-01-20 04:00", stepMinutes: 1, status: "paused", platforms: ["bluesky"], label: "AFTER" });
+    const after = await render({});
+    expect(chipCount(laneOf(after))).toBe(300);
+    expect(titleOf(after)).toContain("showing the newest 300 of 302");
   }, 180_000);
 
   it("T1 (S-200, kills mutant X2): LinkedIn posts that are 'not sure yet' (being sent, never confirmed) and are NOT among the chips drawn for their day still bring the month's 'not confirmed by their platform' line", async () => {
