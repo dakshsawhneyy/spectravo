@@ -31,6 +31,8 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
 
   const lastAttempt = async (variantId: string) => (await s.p.attempts(variantId)).at(-1)!;
   const checkNeeded = async (variantId: string) => (await s.p.alertRows(variantId)).filter((a) => a.kind === "check_needed");
+  /** What the workers delivered for this post that is the check_needed message (the 1-hour `unknown_stuck` alert quotes the same post and is a different message). */
+  const checkMessages = (text: string) => s.delivered(text).filter((m) => JSON.stringify(m.body).includes("did not confirm your post"));
   const started = async (w: ReturnType<Stack["worker"]>) => w.waitFor(/worker: started/);
 
   const LOST: Array<[string, PostBehavior]> = [
@@ -42,7 +44,7 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
   for (const [label, behavior] of LOST) {
     it(`row 6: ${label}: unknown, exactly 1 POST through three worker restarts, no alert at 4 min 35 s, ONE check_needed from 5 min delivered once, nothing sent again`, async () => {
       const text = `A6 row 6 ${typeof behavior === "string" ? behavior : "x"} ${s.tag()}`;
-      const { postId, variantId } = await s.postNow(text);
+      const { variantId } = await s.postNow(text);
       const before = s.li.postCount;
       s.li.postQueue.push(behavior);
 
@@ -75,11 +77,11 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
       // at-least-once, the same rule as every alert since M3)
       await s.until("the check_needed alert is delivered and marked sent", async () => {
         const rows = await checkNeeded(variantId);
-        return s.delivered(text).length >= 1 && rows.length >= 1 && rows.every((a) => a.status === "sent");
+        return checkMessages(text).length >= 1 && rows.length >= 1 && rows.every((a) => a.status === "sent");
       }, 60_000);
       await w3.kill9();
       expect(await checkNeeded(variantId)).toHaveLength(1);
-      const msg = JSON.stringify(s.delivered(text)[0].body);
+      const msg = JSON.stringify(checkMessages(text)[0].body);
       expect(msg).toContain("did not confirm your post; please check");
       for (const secret of [s.token, s.li.clientSecret, s.alerts.secretToken]) expect(msg).not.toContain(secret);
 
@@ -96,9 +98,9 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
       expect((await lastAttempt(variantId)).status).toBe("unknown");
       expect((await s.p.variant(variantId)).status).toBe("publishing");
       expect(await checkNeeded(variantId)).toHaveLength(1);
-      expect(s.delivered(text)).toHaveLength(1);
+      expect(checkMessages(text)).toHaveLength(1); // the other message that may exist by now is the 1-hour `unknown_stuck` (the attempt was made 3 days old): same post, different alert
       expect(await s.alertKinds(variantId)).not.toContain("failed");
-      expect(postId).toBeTruthy();
+      expect((await s.alertKinds(variantId)).every((k) => k === "check_needed" || k === "unknown_stuck")).toBe(true); // nothing else was ever said about it
     }, 240_000);
   }
 
