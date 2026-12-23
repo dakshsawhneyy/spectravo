@@ -28,7 +28,7 @@ vi.mock("@/lib/db", () => {
 //     A second, independent check imports every route module and compares its real exports with what the text scan found, and CALLS every
 //     non-GET handler with no cookie: it must answer 401 or 403 (a handler that answers anything else, or throws, fails) AND must not have
 //     touched the database (S-249, S-199 R1: a write before the refusal fails), and no database/write call may stand in the code before the check.
-//     A route file may be route.ts, route.tsx, route.js, route.jsx, route.mjs or route.cjs (S-249, S-199 R2: Next serves .js too); all are read.
+//     A route file may be route.ts, route.tsx, route.js, route.jsx, route.mjs or route.cjs (S-249, S-199 R2). Next serves .ts, .tsx, .js and .jsx with its default pageExtensions; .mjs and .cjs are read too as extra cover (S-280 L1).
 //   * The session check in an action or a non-GET route must be `const x = await getCurrentUser(); if (!x) ...` (comments do not count).
 //   * NOT seen: whether the `if (!x)` branch really refuses (the call-with-no-cookie test only runs route handlers, not Server Actions: those are
 //     covered by their own int tests), and Server Actions exported in a shape other than `export async function` (Next requires that shape in a
@@ -255,7 +255,7 @@ describe("S-136 CSRF route inventory", () => {
 
   // The helpers themselves: each way the Skeptic (S-185 K1c, K1d, K2b, K2c) and others could add a route that the old scan did not see.
   describe("the scanner's own helpers (fixtures: a route nobody can see by the old regex must be seen, a fake check must not pass)", () => {
-    it("S-249 R2: a route file is route.ts, .tsx, .js, .jsx, .mjs or .cjs (Next serves all of them), and nothing else", () => {
+    it("S-249 R2: a route file is route.ts, .tsx, .js or .jsx (what Next serves) or .mjs or .cjs (read as extra cover, Next does not serve them), and nothing else", () => {
       for (const ok of ["api/ping/route.js", "route.ts", "api/a/b/route.tsx", "api/x/route.jsx", "api/x/route.mjs", "api/x/route.cjs"]) expect(ROUTE_FILE.test(ok), ok).toBe(true);
       for (const no of ["api/ping/reroute.js", "api/ping/route.json", "api/ping/route.test.ts", "api/ping/route.d.ts", "api/ping/routes.js"]) expect(ROUTE_FILE.test(no), no).toBe(false);
       expect(isRouteKey("api/ping/route.js#POST")).toBe(true);
