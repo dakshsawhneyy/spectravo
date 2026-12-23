@@ -1,0 +1,4 @@
+{
+  "_about": "Words the docs pages must NOT use without saying what they mean (same idea as src/lib/tools/plain-words.json, a list of its own because docs need words the tool pages must avoid, such as 'SSH tunnel', which each page explains on the spot). Read by src/lib/docs/docs-content.test.ts and by scripts/check-export.mjs (the built docs pages' visible text). Say the plain thing instead; if a word is really needed, explain it in the same sentence and take it off this list on purpose.",
+  "avoid": ["OAuth", "PKCE", "JWT", "idempotent", "daemon", "reverse proxy", "CSRF", "XSS", "bearer", "refresh token", "access token", "endpoint", "payload", "SSRF", "DNS rebinding"]
+}

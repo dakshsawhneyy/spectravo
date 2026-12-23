@@ -1,0 +1,24 @@
+{
+  "_about": "Phrases the docs pages must NOT say, because they are not true today or are a promise nobody has made (S-276). Read by src/lib/docs/docs-content.test.ts and by scripts/check-export.mjs (the built docs pages' visible text, together with src/lib/tools/not-true-yet.json). When one becomes true, delete its row and rewrite the page on purpose.",
+  "claims": [
+    { "phrase": "10 minutes", "why": "no install was timed at 10 minutes: the timed runs were 19 to 118 seconds on one fast PC, and Docker setup was not timed" },
+    { "phrase": "ten minutes", "why": "same as '10 minutes'" },
+    { "phrase": "X works", "why": "there is no X provider in the app yet" },
+    { "phrase": "works with X", "why": "there is no X provider in the app yet" },
+    { "phrase": "X is connected", "why": "nobody can connect X in this version" },
+    { "phrase": "post to X today", "why": "X posting is not built" },
+    { "phrase": "one-click", "why": "every connect needs your own platform app and keys; there is no one-click connect in a self-hosted install" },
+    { "phrase": "never fails", "why": "public-claims rule: no 'never fails'" },
+    { "phrase": "zero downtime", "why": "public-claims rule" },
+    { "phrase": "unhackable", "why": "public-claims rule" },
+    { "phrase": "verified live", "why": "public-claims rule: only where read-back works" },
+    { "phrase": "guaranteed", "why": "nothing here is guaranteed" },
+    { "phrase": "hosted version is available", "why": "v1 is self-hosted only; hosted is deferred" },
+    { "phrase": "hosted version will", "why": "no promise about hosted: no date, no plan" },
+    { "phrase": "hosted launch", "why": "no promise about hosted" },
+    { "phrase": "sign up for", "why": "there are no accounts, billing or hosted mode" },
+    { "phrase": "free trial", "why": "there is no trial: it is free software you run yourself" },
+    { "phrase": "coming soon", "why": "no dates, no promises" },
+    { "phrase": "launch date", "why": "no dates, no promises" }
+  ]
+}

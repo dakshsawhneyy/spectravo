@@ -1,0 +1,40 @@
+{
+  "_about": "The ONLY outside addresses the docs pages may link to. Same rule as the tool pages' list (src/lib/tools/verified-sources.json), kept apart so the tool pages' 'rules last read on' date is not touched. Each address was fetched on checkedOn and said what `says` says (checkedBy tells who/what read it: the Builder with a page-reading tool, NOT a person; a person should open each before a release). `npm run check:sources` fetches them again (needs the internet; unit tests never do). Repository files are not here: they are written as repo:<path> and checked against the repository instead.",
+  "sources": [
+    {
+      "url": "https://learn.microsoft.com/en-us/windows/wsl/install",
+      "checkedOn": "2026-12-23",
+      "checkedBy": "Builder S-276, page-reading tool",
+      "says": "WSL is installed with the command wsl --install in PowerShell run as administrator, then restart; `wsl [command]` runs a command in your default Linux from the current command line",
+      "mustContain": ["wsl --install", "administrator"]
+    },
+    {
+      "url": "https://docs.docker.com/engine/install/ubuntu/",
+      "checkedOn": "2026-12-23",
+      "checkedBy": "Builder S-276, page-reading tool",
+      "says": "Docker's own apt repository route for Ubuntu (docker-ce and docker-compose-plugin)",
+      "mustContain": ["Install Docker Engine on Ubuntu", "docker-compose-plugin"]
+    },
+    {
+      "url": "https://docs.docker.com/engine/install/",
+      "checkedOn": "2026-12-23",
+      "checkedBy": "Builder S-276, page-reading tool",
+      "says": "Docker Engine install pages for the Linux systems it supports",
+      "mustContain": ["Install Docker Engine", "Ubuntu"]
+    },
+    {
+      "url": "https://docs.docker.com/desktop/setup/install/mac-install/",
+      "checkedOn": "2026-12-23",
+      "checkedBy": "Builder S-276, page-reading tool",
+      "says": "Docker Desktop for Mac: download for Apple silicon or Intel chip, then open Docker.app",
+      "mustContain": ["Install Docker Desktop on Mac", "Apple silicon"]
+    },
+    {
+      "url": "https://www.linkedin.com/developers/",
+      "checkedOn": "2026-12-23",
+      "checkedBy": "Builder S-276, page-reading tool",
+      "says": "LinkedIn's developer front page (where an app is created after signing in)",
+      "mustContain": ["LinkedIn Developer"]
+    }
+  ]
+}
