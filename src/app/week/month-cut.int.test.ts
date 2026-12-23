@@ -366,6 +366,85 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(titleOf(after)).toContain("showing the newest 300 of 302");
   }, 180_000);
 
+  it("T5 (S-220, kills W2, W3, W12, W13): the lane count at its edges: a lane cut by ONE line, a line at the week's first instant, a line at the week's end instant", async () => {
+    const laneOf = (html: string) => /data-testid="cal-outside"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const titleOf = (html: string) => strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(html)?.[0] ?? "");
+    const dayOf = (html: string, ymd: string) => strip(new RegExp(`<section class="cal-day" id="day-${ymd}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? "");
+    const has = (text: string, body: string) => new RegExp(`\\b${body}\\b`).test(text);
+    // The week is Mon 14 Dec 00:00 (= 13 Dec 18:30 UTC) to Mon 21 Dec 00:00 (= 20 Dec 18:30 UTC) in Kolkata. Each bulk() below makes ONE line at exactly the instant named.
+    const START = "2026-12-13 18:30";
+    const END = "2026-12-20 18:30";
+    const one = (ws: string, from: string, status: string, label: string, minutes = 0) =>
+      bulk(ws, { n: 1, from, stepMinutes: minutes, status, platforms: ["bluesky"], label, attempt: status === "failed" });
+
+    // (a) kills W12 (sub text off by one) and W13 (title off by one): a lane of 301 lines (all carried from November) holds the newest 300: cut by exactly ONE line
+    const a = await newWs("edgeOneCut");
+    await bulk(a.ws, { n: 301, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "ONECUT", attempt: true });
+    const aWeek = await render({});
+    expect(chipCount(laneOf(aWeek))).toBe(300);
+    expect(titleOf(aWeek), "301 lines, 300 read: the title says both numbers").toContain("showing the newest 300 of 301");
+    expect(titleOf(aWeek)).not.toContain("(301)");
+    expect(strip(laneOf(aWeek)), "one line is hidden: the lane must not say nothing is").not.toContain("Nothing is hidden");
+    expect(strip(laneOf(aWeek))).toContain("Only the newest are listed here.");
+    // the same cut by one line, small: 3 carried lines and 298 failed lines inside the week (301 need you, so the week is cut and the lane gets the newest 2 of 3)
+    const a2 = await newWs("edgeOneCutSmall");
+    await bulk(a2.ws, { n: 3, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "SMALLOLD", attempt: true });
+    await bulk(a2.ws, { n: 298, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "SMALLNEW", attempt: true });
+    const a2Week = await render({});
+    expect(chipCount(laneOf(a2Week))).toBe(2);
+    expect(titleOf(a2Week)).toContain("showing the newest 2 of 3");
+    expect(strip(laneOf(a2Week))).not.toContain("Nothing is hidden");
+    expect(strip(laneOf(a2Week))).toContain("Only the newest are listed here.");
+
+    // (b) kills W2 (a line AT the week's first instant counted in the lane) and the quiet-week half of W3: a quiet week, nothing cut, with lines at the edges.
+    // Before the first instant (-1 s): on no day of this week, so in the lane. AT the first instant: Monday 00:00, an ordinary post, NOT in the lane.
+    // AT the end instant: the next Monday 00:00, in the lane. One second before it: Sunday 23:59:59, NOT in the lane.
+    const b = await newWs("edgeQuiet");
+    await one(b.ws, "2026-12-13 18:29:59", "failed", "EDGE BEFORE");
+    await one(b.ws, START, "failed", "EDGE FIRST");
+    await one(b.ws, "2026-12-20 18:29:59", "paused", "EDGE LASTSEC");
+    await one(b.ws, END, "paused", "EDGE NEXTMON");
+    const bWeek = await render({});
+    expect(strip(bWeek), "a quiet week: nothing is cut").not.toContain("Showing the first");
+    expect(chipCount(laneOf(bWeek)), "the lane holds the line before the week and the line at the end instant").toBe(2);
+    expect(titleOf(bWeek), "a line at Monday 00:00 is on Monday: the lane's own count is 2").toContain("(2)");
+    expect(titleOf(bWeek)).not.toContain("showing the newest");
+    expect(strip(laneOf(bWeek))).toContain("Nothing is hidden.");
+    expect(strip(laneOf(bWeek))).not.toContain("Only the newest");
+    expect(has(strip(laneOf(bWeek)), "EDGE BEFORE")).toBe(true);
+    expect(has(strip(laneOf(bWeek)), "EDGE NEXTMON")).toBe(true);
+    expect(has(strip(laneOf(bWeek)), "EDGE FIRST"), "the first instant is Monday's, not the lane's").toBe(false);
+    expect(has(strip(laneOf(bWeek)), "EDGE LASTSEC")).toBe(false);
+    expect(has(dayOf(bWeek, "2026-12-14"), "EDGE FIRST"), "Monday 00:00 is drawn on Monday").toBe(true);
+    expect(has(dayOf(bWeek, "2026-12-20"), "EDGE LASTSEC"), "Sunday 23:59:59 is drawn on Sunday").toBe(true);
+
+    // (c) kills W3 (a line AT the end instant missing from the lane's count) in a cut lane: 3 carried lines + 1 paused line due exactly at the next Monday 00:00 + 297 failed lines in the week
+    // = 301 lines that need you, so the week is cut by one. The newest are read first: the paused line, the 297, then the newest 2 of the 3 carried. The lane holds 3 of its 4 lines.
+    const c = await newWs("edgeEndCut");
+    await bulk(c.ws, { n: 3, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "ENDOLD", attempt: true });
+    await bulk(c.ws, { n: 297, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "ENDWEEK", attempt: true });
+    await one(c.ws, END, "paused", "ENDPAUSED");
+    const cWeek = await render({});
+    expect(strip(cWeek), "the week really was cut for lines that need you").toContain("More than 300 lines need you");
+    expect(chipCount(laneOf(cWeek))).toBe(3);
+    expect(titleOf(cWeek), "the line at the end instant counts: 4 lines belong to the lane").toContain("showing the newest 3 of 4");
+    expect(strip(laneOf(cWeek))).not.toContain("Nothing is hidden");
+    expect(has(strip(laneOf(cWeek)), "ENDPAUSED"), "the line at the end instant is the newest of the lane").toBe(true);
+    expect(has(strip(laneOf(cWeek)), "ENDOLD 3")).toBe(true);
+    expect(has(strip(laneOf(cWeek)), "ENDOLD 2")).toBe(true);
+    expect(has(strip(laneOf(cWeek)), "ENDOLD 1")).toBe(false);
+    // the same cut with a line at the week's first instant that must NOT be counted in the lane (kills W2 in a cut week too): 1 carried failed line before it, 300 more lines in the week
+    const d = await newWs("edgeFirstCut");
+    await one(d.ws, "2026-12-13 18:29:59", "failed", "FIRSTOLD");
+    await one(d.ws, START, "failed", "FIRSTMON");
+    await bulk(d.ws, { n: 300, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "FIRSTWEEK", attempt: true });
+    const dWeek = await render({});
+    expect(strip(dWeek)).toContain("More than 300 lines need you");
+    expect(chipCount(laneOf(dWeek)), "the one carried line is the oldest: the 300 newer lines fill the read").toBe(0);
+    expect(strip(laneOf(dWeek)), "the lane's own count is 1, not 2: the line at Monday 00:00 is Monday's").toContain("1 line from another day is not shown.");
+    expect(titleOf(dWeek)).toContain("(1 not shown)");
+  }, 240_000);
+
   it("T1 (S-200, kills mutant X2): LinkedIn posts that are 'not sure yet' (being sent, never confirmed) and are NOT among the chips drawn for their day still bring the month's 'not confirmed by their platform' line", async () => {
     const { ws, user } = await newWs("unsure");
     const li = (await p.pool.query(

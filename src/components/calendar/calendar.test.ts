@@ -197,6 +197,11 @@ describe("posts that belong to no day on screen", () => {
     expect(cut).toContain("Only the newest are listed here.");
     expect(cut).toContain("showing the newest 2 of 4");
     expect(cut).not.toContain("there are more");
+    // S-220 T5 (mutant W12: `chips.length < total - 1`): a lane cut by exactly ONE line is a cut, and never says "Nothing is hidden"
+    const oneCut = renderToStaticMarkup(h(OutsideLane, { chips: g.outside, count: 3, unit: "week" }));
+    expect(oneCut).not.toContain("Nothing is hidden");
+    expect(oneCut).toContain("Only the newest are listed here.");
+    expect(oneCut).toContain("showing the newest 2 of 3");
     // a count equal to the chips is not a cut; a count the lane was not given is not a cut either
     expect(renderToStaticMarkup(h(OutsideLane, { chips: g.outside, count: 2, unit: "week" }))).toContain("Nothing is hidden.");
     // no line read at all: the lane still shows, and says how many are not shown

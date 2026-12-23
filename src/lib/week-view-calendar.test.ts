@@ -520,6 +520,10 @@ describe("S-197: the words when something was not read", () => {
     expect(laneCountWords(2, 4)).toBe("showing the newest 2 of 4");
     expect(laneCountWords(300, 302)).toBe("showing the newest 300 of 302");
     expect(laneCountWords(300, 300)).toBe("300");
+    // S-220 T5: a lane cut by exactly ONE line still says both numbers (mutant W13: `shown < matched - 1` gave "301")
+    expect(laneCountWords(300, 301)).toBe("showing the newest 300 of 301");
+    expect(laneCountWords(2, 3)).toBe("showing the newest 2 of 3");
+    expect(laneCountWords(1, 2)).toBe("showing the newest 1 of 2");
     expect(laneCountWords(0, 2)).toBe("2 not shown");
     expect([laneNoneShownWords(2), laneNoneShownWords(1), laneNoneShownWords(1234)]).toEqual([
       "2 lines from other days are not shown.",
