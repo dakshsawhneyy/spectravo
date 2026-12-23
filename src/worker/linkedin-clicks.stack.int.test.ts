@@ -14,6 +14,7 @@ import { cancelVariant } from "@/lib/schedule";
 import { FROZEN_SQL } from "@/lib/move-to-scheduled";
 
 const url = process.env.TEST_DATABASE_URL;
+const BASE = "http://127.0.0.1:3000";
 // The design number (section 6b: the person may act after 5 minutes), written out on purpose: a test that imports the constant would move with it.
 const GATE = 5 * 60_000;
 
@@ -25,6 +26,9 @@ describe.skipIf(!url)("A6 rows 7, 8, 10: the human check's clicks with a REAL wo
     p = s.p;
     const w = s.worker(); // stays up for the whole file: its sweeper, resolver and queue are the "anything that could send again"
     await w.waitFor(/worker: started/);
+    // the paused test reconnects through the real start action and the real callback route (the only path that runs resumePaused); the keys are the fake app's
+    const apps = await import("@/lib/platform-apps");
+    await apps.saveAppKeys({ workspaceId: p.workspaceId, platform: "linkedin", clientId: s.li.clientId, clientSecret: s.li.clientSecret, redirectUri: `${BASE}/api/oauth/linkedin/callback` });
   }, 120_000);
   afterAll(async () => {
     await s?.cleanup();
@@ -40,6 +44,18 @@ describe.skipIf(!url)("A6 rows 7, 8, 10: the human check's clicks with a REAL wo
     await s.until("the attempt is unknown", async () => (await p.attempts(variantId)).at(-1)?.status === "unknown");
     expect(s.li.postCount - before).toBe(1);
     return { variantId, postId, text, attemptId: (await p.attempts(variantId))[0].id as string };
+  }
+  /** The person presses Reconnect and comes back from LinkedIn: the real start, FakeLinkedIn's consent, the real callback route (which resumes the paused posts). */
+  async function reconnect(): Promise<string | null> {
+    const start = await import("@/lib/oauth/start");
+    const route = await import("@/lib/oauth/callback-route");
+    const st = await start.startOAuth({ userId: p.userId, workspaceId: p.workspaceId, platform: "linkedin", pageOrigin: BASE }, { appBaseUrl: BASE, env: {} });
+    if (!st.ok) throw new Error(`start refused: ${st.code}`);
+    const { code, state } = s.li.consent(st.url);
+    const res = await route.callbackResponse(new Request(`${BASE}/api/oauth/linkedin/callback?${new URLSearchParams({ code, state }).toString()}`), "linkedin", {
+      getUser: async () => ({ userId: p.userId, workspaceId: p.workspaceId }),
+    });
+    return res.headers.get("location");
   }
   const pass = (x: Stuck, extra: Record<string, unknown> = {}) => ({ workspaceId: p.workspaceId, variantId: x.variantId, attemptId: x.attemptId, ...extra });
   const jobCount = async (variantId: string) => (await p.jobs(variantId)).length;
@@ -130,15 +146,17 @@ describe.skipIf(!url)("A6 rows 7, 8, 10: the human check's clicks with a REAL wo
   // tab is NOT frozen (no attempt that may be live), but no entry point edits it: `moveToScheduled` (variant scope) starts only from scheduled |
   // cancelled | missed | failed, and `editTabText` only from `failed`. A paused tab can be CANCELLED (schedule.ts). This test pins what is true today
   // and fails if somebody changes it by accident; whether row 10's second half should become a feature is the Orchestrator's / Daksh's call.
-  it("row 10 (paused): the login's end date passes, the real health job pauses the post with ZERO requests; the paused words are not frozen, the editing entry points refuse with a plain sentence and change nothing, Cancel works, and after the reconnect nothing is sent", async () => {
+  it("row 10 (paused): the login's end date passes, the real health job pauses the post with ZERO requests; the paused words are not frozen, the editing entry points refuse with a plain sentence and change nothing, Cancel works, and after the reconnect (through the real callback) a paused sibling is brought back and the cancelled post is not, so nothing is sent", async () => {
     const { postId, variantId } = await s.postDue(`A6 paused edit ${s.tag()}`, 3 * 3_600_000);
+    const sibling = await s.postDue(`A6 paused sibling ${s.tag()}`, 3 * 3_600_000); // stays paused: the control that proves the reconnect really ran resumePaused
     const text = (await p.variant(variantId)).body as string;
     const requestsBefore = s.li.requests.length;
     await p.pool.query("update connections set hard_expires_at = now() - interval '1 minute' where id = $1", [s.liConnection]);
+    let reconnected = false;
     try {
       const w = s.worker(); // its first health round runs at start
       await w.waitFor(/worker: started/);
-      await s.until("the health job paused the post", async () => (await p.variant(variantId)).status === "paused");
+      await s.until("the health job paused the post", async () => (await p.variant(variantId)).status === "paused" && (await p.variant(sibling.variantId)).status === "paused");
       expect(s.li.requests.length).toBe(requestsBefore); // zero requests to LinkedIn
       const frozen = await p.pool.query(`select ${FROZEN_SQL} as frozen from post_variants v where v.id = $1`, [variantId]);
       expect(frozen.rows[0].frozen).toBe(false); // nothing that may be live exists: the words are not frozen
@@ -153,12 +171,21 @@ describe.skipIf(!url)("A6 rows 7, 8, 10: the human check's clicks with a REAL wo
 
       expect(await cancelVariant({ workspaceId: p.workspaceId, variantId })).toMatchObject({ ok: true });
       expect((await p.variant(variantId)).status).toBe("cancelled");
+
+      // the reconnect (same account) goes through the real callback, so resumePaused really runs: the paused sibling comes back with a job, the cancelled post does not
+      const jobsBefore = { sibling: await jobCount(sibling.variantId), cancelled: await jobCount(variantId) };
+      expect(await reconnect()).toBe("/connect/linkedin?done=1");
+      reconnected = true;
+      expect((await p.variant(sibling.variantId)).status).toBe("scheduled"); // without this line the test cannot tell a reconnect that ran resumePaused from one that did nothing
+      expect(await jobCount(sibling.variantId)).toBe(jobsBefore.sibling + 1); // resumePaused queued ONE new job for it
+      expect(await jobCount(variantId)).toBe(jobsBefore.cancelled); // and none for the cancelled one
     } finally {
-      await s.login(); // the reconnect (same account): the shared login works again for the rest of this file
+      if (!reconnected) await s.login(); // the test failed before the reconnect: still put the shared login back for the rest of this file
     }
     await s.sleep(3000);
     expect((await p.variant(variantId)).status).toBe("cancelled"); // a cancelled post is not brought back by the reconnect
     expect(s.sentFor(text)).toBe(0);
     expect(postId).toBeTruthy();
+    expect(await cancelVariant({ workspaceId: p.workspaceId, variantId: sibling.variantId })).toMatchObject({ ok: true }); // tidy: nothing of this test stays queued
   }, 120_000);
 });
