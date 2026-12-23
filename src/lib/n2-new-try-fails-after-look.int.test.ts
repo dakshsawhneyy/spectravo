@@ -76,7 +76,7 @@ describe.skipIf(!url)("N2: a NEW try fails for good after the person looked: the
   const tabCard = (html: string) => /<article[^>]*data-testid="tab-linkedin"[\s\S]*?<\/article>/.exec(html)?.[0] ?? "";
   const byId = (html: string, id: string) => flat(new RegExp(`<[^>]*data-testid="${id}"[^>]*>([\\s\\S]*?)</(?:p|form|section|li|div)>`).exec(html)?.[1] ?? "");
   const postPage = async (postId: string) => renderToStaticMarkup(await PostStatusPage({ params: Promise.resolve({ id: postId }), searchParams: Promise.resolve({}) }));
-  const weekPage = async () => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({}) }));
+  const weekPage = async () => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({ view: "list" }) }));
   const weekRow = (html: string, text: string) => flat(new RegExp(`<li[^>]*data-testid="week-row"[^>]*>(?:(?!</li>)[\\s\\S])*?${text}[\\s\\S]*?</li>`).exec(html)?.[0] ?? "");
   const sectionLine = (html: string, id: string) => flat(/<p class="sec-sub">([\s\S]*?)<\/p>/.exec(new RegExp(`<section[^>]*data-testid="${id}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? "")?.[1] ?? "");
 

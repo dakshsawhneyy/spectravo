@@ -99,7 +99,7 @@ describe.skipIf(!url)("N1: after 'Let me edit' + 'Schedule it again', a Cancelle
   async function postPage(postId: string) {
     return renderToStaticMarkup(await PostStatusPage({ params: Promise.resolve({ id: postId }), searchParams: Promise.resolve({}) }));
   }
-  const weekPage = async () => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({}) }));
+  const weekPage = async () => renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({ view: "list" }) }));
   const weekRow = (html: string, text: string) => flat(new RegExp(`<li[^>]*data-testid="week-row"[^>]*>(?:(?!</li>)[\\s\\S])*?${text}[\\s\\S]*?</li>`).exec(html)?.[0] ?? "");
   const sectionLine = (html: string, id: string) => flat(/<p class="sec-sub">([\s\S]*?)<\/p>/.exec(new RegExp(`<section[^>]*data-testid="${id}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? "")?.[1] ?? "");
   /** The warning sits right above BOTH buttons that send the post again. */
