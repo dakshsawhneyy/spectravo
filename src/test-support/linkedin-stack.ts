@@ -39,6 +39,9 @@ export async function setupStack() {
     return saved.connectionId;
   }
   const liConnection = await login();
+  // Real workers deliver EVERY pending alert in the database to the fake endpoint, other test files' leftovers included: close those first, so
+  // that "delivered once" is judged on this file's own alerts.
+  await p.pool.query("update alerts set status = 'sent' where workspace_id <> $1 and status = 'pending'", [p.workspaceId]);
 
   const running: WorkerProcess[] = [];
   /** A real worker process. Its alert channel is the fake endpoint and its LinkedIn is FakeLinkedIn. */
@@ -100,6 +103,18 @@ export async function setupStack() {
   /** Requests FakeLinkedIn got for `/rest/posts` carrying exactly this text. */
   const sentFor = (text: string) => li.requests.filter((r) => r.method === "POST" && r.url.split("?")[0] === "/rest/posts" && r.body.includes(JSON.stringify(text).slice(1, -1))).length;
   const tag = () => randomUUID().slice(0, 8);
+  /** Put the workspace back to "one active LinkedIn login, no post, no alert, no queued job", so a test starts from a known state. */
+  async function reset() {
+    await killWorkers();
+    await p.pool.query("delete from pgboss.job where name = 'publish-variant' and data->>'variantId' in (select id::text from post_variants where workspace_id = $1)", [p.workspaceId]);
+    await p.pool.query("update post_variants set status = 'cancelled', retry_at = null where workspace_id = $1 and status not in ('draft', 'cancelled')", [p.workspaceId]);
+    await p.pool.query("delete from alerts where workspace_id = $1", [p.workspaceId]);
+    await login();
+    alerts.received.length = 0;
+    li.requests.length = 0;
+    li.postQueue = [];
+    li.hook = null;
+  }
 
   async function cleanup() {
     await killWorkers();
@@ -112,5 +127,5 @@ export async function setupStack() {
     await p.cleanup();
   }
 
-  return { p, li, alerts, token, liConnection, login, worker, killWorkers, until, sleep, postNow, postDue, variantOf, age, delivered, alertKinds, posts, sentFor, tag, cleanup };
+  return { p, li, alerts, token, liConnection, login, worker, killWorkers, until, sleep, postNow, postDue, variantOf, age, delivered, alertKinds, posts, sentFor, tag, reset, cleanup };
 }
