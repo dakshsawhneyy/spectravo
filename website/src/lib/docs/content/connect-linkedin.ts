@@ -40,7 +40,7 @@ export const CONNECT_LINKEDIN: DocPage = {
       t: "note",
       tone: "careful",
       title: "A different port is a different address",
-      text: "The first real connect failed because LinkedIn's list held `http://127.0.0.1:3100/...` while Spectravo was running on port 3000 (reported). Copy the address from the wizard's box rather than typing it, and change it in LinkedIn if you ever change the port or `APP_BASE_URL`.",
+      text: "The first real connect failed because LinkedIn's list held an address with port `3100` while Spectravo was running on port 3000 (reported). Copy the address from the wizard's box rather than typing it, and change it in LinkedIn if you ever change the port or `APP_BASE_URL`.",
     },
     { t: "p", text: "**127.0.0.1 or localhost?** In that first real connect LinkedIn accepted an address with `127.0.0.1` (reported, one run on 23 December 2026). The wizard still says it is not confirmed, in these words:" },
     { t: "app", caption: "Wizard step 5", fact: "li.unconfirmed" },
