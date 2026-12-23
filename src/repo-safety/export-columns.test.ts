@@ -40,7 +40,7 @@ describe("the allow-list agrees with schema.ts", () => {
   });
 
   it("a NEW table is a problem until it is classified", () => {
-    expect(classificationProblems({ ...real, api_tokens: ["id", "token_hash"] })).toEqual([expect.stringContaining('table "api_tokens" is not classified')]);
+    expect(classificationProblems({ ...real, some_new_table: ["id", "token_hash"] })).toEqual([expect.stringContaining('table "some_new_table" is not classified')]);
   });
 
   it("a removed or renamed column leaves a stale line, which is a problem too", () => {
