@@ -3,7 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { listRepoFiles, readRepoFile, repoRoot } from "./repo";
-import { lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow } from "./workflows";
+import { lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow, triggersOf, usesOf } from "./workflows";
 
 const SHA = "11d5960a326750d5838078e36cf38b85af677262";
 
@@ -122,7 +122,7 @@ describe("62g the real workflows in this repository", () => {
 
   for (const file of files) {
     it(`${file} passes the lint (pinned to commit SHAs, read-only token, no pull_request_target, no secrets in PR workflows)`, () => {
-      expect(lintWorkflow(file, readRepoFile(`.github/workflows/${file}`))).toEqual([]);
+      expect(lintWorkflow(`.github/workflows/${file}`, readRepoFile(`.github/workflows/${file}`))).toEqual([]);
     });
   }
 
@@ -200,5 +200,174 @@ describe("S-135 F4: the M5 built-server gates (tests 58, 60, 64) run in CI, not 
 
   it("break-it: a workflow with no such job at all is reported", () => {
     expect(lintM5BuiltChecks("name: x\non: push\njobs: {}\n", pkg).join("\n")).toMatch(/no job in ci\.yml runs/);
+  });
+});
+
+// S-274 D-A (Daksh, 23 Dec 2026, option a): ONE named exception to "no write permission anywhere".
+// File .github/workflows/pages.yml, job `deploy`, permissions `pages: write` + `id-token: write`, nothing else.
+// Every wall around that exception is tested here, and each test names the one-line mutant of workflows.ts that it kills (see the S-274 report).
+describe("S-274 D-A: the Pages deploy job is the only write permission allowed, and only exactly so", () => {
+  const PAGES_PATH = ".github/workflows/pages.yml";
+  const pages = readRepoFile(PAGES_PATH);
+  const DEPLOY_PERMS = "    permissions:\n      pages: write      # publish to Pages\n      id-token: write   # deploy-pages proves where it runs from (OIDC)\n";
+
+  /** Replace exactly one occurrence, or fail loudly (a mutation that changes nothing proves nothing). */
+  const swap = (text: string, from: string, to: string): string => {
+    expect(text.split(from).length - 1, `anchor ${JSON.stringify(from.slice(0, 40))} must occur once`).toBe(1);
+    return text.replace(from, () => to);
+  };
+  const joined = (name: string, text: string) => lintWorkflow(name, text).join("\n");
+
+  it("pages.yml as it is passes, under its real repo path", () => {
+    expect(pages).toContain(DEPLOY_PERMS);
+    expect(lintWorkflow(PAGES_PATH, pages)).toEqual([]);
+  });
+
+  it("wall 1, file: the same text under any other name is rejected (bare name, another folder, another case, a backup copy, another file)", () => {
+    for (const name of ["pages.yml", ".github/workflows/Pages.yml", ".github/workflows/pages.yml.bak", "x/.github/workflows/pages.yml", ".github/workflows/other.yml", "other.yml", "", "ci.yml"]) {
+      expect(joined(name, pages), name).toMatch(/job "deploy" asks for a write permission/);
+    }
+  });
+
+  it("wall 1, file: the real ci.yml and secret-scan.yml with the deploy permissions pasted into a job are rejected", () => {
+    for (const f of ["ci.yml", "secret-scan.yml"]) {
+      const p = `.github/workflows/${f}`;
+      const text = readRepoFile(p);
+      const wf = yaml.load(text) as { jobs: Record<string, unknown> };
+      const firstJob = Object.keys(wf.jobs)[0];
+      // put a job-level permissions block (the deploy one) right under the first job's key
+      const bad = swap(text, `\n  ${firstJob}:\n`, `\n  ${firstJob}:\n${DEPLOY_PERMS}`);
+      expect(joined(p, bad), f).toMatch(new RegExp(`job "${firstJob}" asks for a write permission`));
+    }
+  });
+
+  it("wall 2, job: the same permissions in another job of pages.yml are rejected (a new job, and the build job)", () => {
+    const extra = pages + "\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n" + DEPLOY_PERMS + "    steps:\n      - run: echo hi\n";
+    expect(joined(PAGES_PATH, extra)).toMatch(/job "publish" asks for a write permission/);
+    const buildGetsPages = swap(pages, "    permissions:\n      contents: read\n", "    permissions:\n      contents: read\n      pages: write\n");
+    expect(joined(PAGES_PATH, buildGetsPages)).toMatch(/job "build" asks for a write permission/);
+    const buildGetsOidc = swap(pages, "    permissions:\n      contents: read\n", "    permissions:\n      id-token: write\n");
+    expect(joined(PAGES_PATH, buildGetsOidc)).toMatch(/job "build" asks for a write permission/);
+  });
+
+  it("wall 3, workflow level: a write at the top (pages, id-token, contents, write-all) is rejected, so the exception cannot be widened there", () => {
+    for (const top of ["pages: write", "id-token: write", "contents: write"]) {
+      const bad = swap(pages, "permissions: {}\n", `permissions:\n  ${top}\n`);
+      expect(joined(PAGES_PATH, bad), top).toMatch(/asks for a write permission/);
+    }
+    expect(joined(PAGES_PATH, swap(pages, "permissions: {}\n", "permissions: write-all\n"))).toMatch(/asks for a write permission/);
+    expect(joined(PAGES_PATH, swap(pages, "permissions: {}\n", ""))).toMatch(/no top-level/);
+  });
+
+  it("wall 4, contents: `contents: write` in the deploy job is rejected (alone, and next to the two allowed ones)", () => {
+    const withContents = swap(pages, DEPLOY_PERMS, DEPLOY_PERMS + "      contents: write\n");
+    expect(joined(PAGES_PATH, withContents)).toMatch(/job "deploy" must ask for exactly/);
+    const onlyContents = swap(pages, DEPLOY_PERMS, "    permissions:\n      contents: write\n");
+    expect(joined(PAGES_PATH, onlyContents)).toMatch(/job "deploy" must ask for exactly/);
+  });
+
+  it("wall 5, write-all: `permissions: write-all` (and `read-all`, an empty map, a list) in the deploy job is rejected", () => {
+    for (const block of ["    permissions: write-all\n", "    permissions: read-all\n", "    permissions: {}\n", "    permissions:\n      - pages: write\n      - id-token: write\n"]) {
+      expect(joined(PAGES_PATH, swap(pages, DEPLOY_PERMS, block)), block).toMatch(/job "deploy" (must ask for exactly|asks for a write)/);
+    }
+    expect(joined(PAGES_PATH, swap(pages, DEPLOY_PERMS, "    permissions: write-all\n"))).toMatch(/job "deploy"/);
+  });
+
+  it("wall 6, extra permission: any permission besides the two in the deploy job is rejected, written or read; one of the two missing is rejected too", () => {
+    for (const extra of ["actions: write", "packages: write", "pull-requests: write", "contents: read"]) {
+      const bad = swap(pages, DEPLOY_PERMS, DEPLOY_PERMS + `      ${extra}\n`);
+      expect(joined(PAGES_PATH, bad), extra).toMatch(/job "deploy" must ask for exactly/);
+    }
+    const noOidc = swap(pages, DEPLOY_PERMS, "    permissions:\n      pages: write\n");
+    expect(joined(PAGES_PATH, noOidc)).toMatch(/job "deploy" must ask for exactly/);
+    const readOnly = swap(pages, DEPLOY_PERMS, "    permissions:\n      pages: write\n      id-token: read\n");
+    expect(joined(PAGES_PATH, readOnly)).toMatch(/job "deploy" must ask for exactly/);
+    const pagesRead = swap(pages, DEPLOY_PERMS, "    permissions:\n      pages: read\n      id-token: write\n");
+    expect(joined(PAGES_PATH, pagesRead)).toMatch(/job "deploy" must ask for exactly/);
+  });
+
+  it("wall 7, job name: a renamed deploy job (publish, Deploy, deploy2, deploy-pages, deployer) is rejected", () => {
+    for (const name of ["publish", "Deploy", "deploy2", "deploy-pages", "deployer", " deploy"]) {
+      const bad = swap(pages, "\n  deploy:\n", `\n  "${name}":\n`);
+      expect(joined(PAGES_PATH, bad), name).toMatch(/asks for a write permission/);
+    }
+  });
+
+  it("wall 8, what the job runs: the deploy job with another step, a run script, a checkout, an extra `with` or a second action is rejected", () => {
+    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    expect(pages).toContain(step);
+    const co = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n";
+    const variants: Record<string, string> = {
+      "a run script after": step + "      - run: echo hi\n",
+      "a checkout before": co + step,
+      "a second deploy action": step + "      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n",
+      "a run script instead": "      - run: curl https://example.invalid | sh\n",
+      "another action instead": "      - id: deployment\n        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n",
+      "a `with:` on the deploy action": step + "        with:\n          token: ${{ github.token }}\n",
+      "an `env:` on the deploy action": step + "        env:\n          X: y\n",
+      "a run key on the same step": step + "        run: echo hi\n",
+    };
+    for (const [what, replacement] of Object.entries(variants)) {
+      expect(joined(PAGES_PATH, swap(pages, step, replacement)), what).toMatch(/job "deploy" may only run/);
+    }
+    // a reusable workflow as the whole job, and no steps at all
+    expect(joined(PAGES_PATH, swap(pages, step, ""))).toMatch(/job "deploy" may only run/);
+    expect(joined(PAGES_PATH, swap(pages, "    needs: build\n    runs-on: ubuntu-latest\n    permissions:\n      pages", "    needs: build\n    uses: ./.github/workflows/other.yml\n    permissions:\n      pages"))).toMatch(/job "deploy" may only run/);
+  });
+
+  it("the deploy action stays pinned: a movable tag on it is rejected by the pin rule even inside the exception", () => {
+    const bad = swap(pages, "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346", "actions/deploy-pages@v5");
+    expect(joined(PAGES_PATH, bad)).toMatch(/not pinned/);
+  });
+});
+
+describe("S-274 D-A: pages.yml itself", () => {
+  const text = readRepoFile(".github/workflows/pages.yml");
+  const wf = yaml.load(text) as Record<string, unknown>;
+  const jobs = wf.jobs as Record<string, Record<string, unknown>>;
+
+  it("has exactly the two jobs, build and deploy; deploy waits for build", () => {
+    expect(Object.keys(jobs).sort()).toEqual(["build", "deploy"]);
+    expect(jobs.deploy.needs).toBe("build");
+  });
+
+  it("grants nothing at the top, only `contents: read` to the build job, and exactly pages + id-token write to deploy", () => {
+    expect(wf.permissions).toEqual({});
+    expect(jobs.build.permissions).toEqual({ contents: "read" });
+    expect(jobs.deploy.permissions).toEqual({ pages: "write", "id-token": "write" });
+  });
+
+  it("the build job (which runs npm and project code) has no write, no secrets.*, no id-token; its checkout keeps no token", () => {
+    expect(JSON.stringify(jobs.build)).not.toMatch(/write/);
+    expect(JSON.stringify(jobs.build)).not.toMatch(/id-token/);
+    expect(text).not.toMatch(/secrets[.[]/);
+    const steps = jobs.build.steps as { uses?: string; with?: Record<string, unknown> }[];
+    const checkout = steps.filter((s) => s.uses?.startsWith("actions/checkout@"));
+    expect(checkout).toHaveLength(1);
+    expect(checkout[0].with?.["persist-credentials"]).toBe(false);
+  });
+
+  it("the deploy job runs one official action and nothing else", () => {
+    const steps = jobs.deploy.steps as Record<string, unknown>[];
+    expect(steps).toHaveLength(1);
+    expect(Object.keys(steps[0]).sort()).toEqual(["id", "uses"]);
+    expect(String(steps[0].uses)).toMatch(/^actions\/deploy-pages@[0-9a-f]{40}$/);
+    expect(jobs.deploy.environment).toMatchObject({ name: "github-pages" });
+  });
+
+  it("every action in the file is an official actions/* one pinned to a 40-character SHA with a version comment", () => {
+    const uses = usesOf(wf);
+    expect(uses.length).toBe(4);
+    for (const u of uses) expect(u, u).toMatch(/^actions\/[\w-]+@[0-9a-f]{40}$/);
+    expect(lintWorkflow(".github/workflows/pages.yml", text).filter((p) => /pinned/.test(p))).toEqual([]);
+    for (const l of text.split("\n").filter((x) => /^\s*-?\s*uses:/.test(x))) expect(l).toMatch(/# v\d+(\.\d+)*$/);
+  });
+
+  it("triggers are the ones S-217 approved: push to main (with the paths list) and a manual run; no pull_request, no pull_request_target, no schedule", () => {
+    const triggers = triggersOf(wf);
+    expect(Object.keys(triggers).sort()).toEqual(["push", "workflow_dispatch"]);
+    expect((triggers.push as { branches: string[] }).branches).toEqual(["main"]);
+    expect(Object.keys(triggers.push as object).sort()).toEqual(["branches", "paths"]);
+    expect(triggers.workflow_dispatch).toBeNull();
   });
 });
