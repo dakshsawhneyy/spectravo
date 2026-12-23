@@ -61,6 +61,17 @@ keywords = ["postgres://", "postgresql://"]
   ]
 
 [[rules]]
+id = "spectravo-mcp-token"
+description = "An AI-access token for /api/mcp (spv_ + 43 base64url characters), anywhere: a client config, a shell history line, a fixture, a doc"
+# The `spectravo-bearer-token` rule above only fires after the word "Bearer"; a token pasted into an env file, a JSON config (`"Authorization": ...`),
+# a URL or a note has no such word. RE2 (gitleaks) has no lookarounds, and `\b` would not match a token whose last character is "-" (not a word
+# character), so the boundary is written as a class: the token must not touch another base64url character or "_" or "-" on either side. That also
+# means a LONGER base64url string that merely contains `spv_` + 43 characters does not match. (S-270; work/builder/mcp-design.md 2.2, S-224 F7.)
+regex = '''(?:^|[^A-Za-z0-9_-])(spv_[A-Za-z0-9_-]{43})(?:[^A-Za-z0-9_-]|$)'''
+secretGroup = 1
+keywords = ["spv_"]
+
+[[rules]]
 id = "spectravo-discord-webhook"
 description = "A Discord webhook URL (anyone holding it can post in the channel)"
 regex = '''https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d{17,20}/[A-Za-z0-9_-]{40,}'''
