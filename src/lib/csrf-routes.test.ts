@@ -28,6 +28,7 @@ vi.mock("@/lib/db", () => {
 //     A second, independent check imports every route module and compares its real exports with what the text scan found, and CALLS every
 //     non-GET handler with no cookie: it must answer 401 or 403 (a handler that answers anything else, or throws, fails) AND must not have
 //     touched the database (S-249, S-199 R1: a write before the refusal fails), and no database/write call may stand in the code before the check.
+//     A route file may be route.ts, route.tsx, route.js, route.jsx, route.mjs or route.cjs (S-249, S-199 R2: Next serves .js too); all are read.
 //   * The session check in an action or a non-GET route must be `const x = await getCurrentUser(); if (!x) ...` (comments do not count).
 //   * NOT seen: whether the `if (!x)` branch really refuses (the call-with-no-cookie test only runs route handlers, not Server Actions: those are
 //     covered by their own int tests), and Server Actions exported in a shape other than `export async function` (Next requires that shape in a
@@ -46,7 +47,12 @@ function walk(dir: string): string[] {
   });
 }
 const rel = (p: string) => path.relative(path.join(root, "src/app"), p).split(path.sep).join("/");
-const files = walk(path.join(root, "src/app")).filter((f) => /\.(ts|tsx)$/.test(f));
+/** Every source extension Next can serve a route or an action from (S-249, S-199 R2: it serves route.js as well as route.ts). */
+const SRC_EXT = "ts|tsx|js|jsx|mjs|cjs";
+const ROUTE_FILE = new RegExp(`(^|/)route\\.(${SRC_EXT})$`);
+/** A table key of a route handler, whatever the extension of its file: `api/x/route.ts#POST`, `api/x/route.js#POST`. */
+const isRouteKey = (key: string) => new RegExp(`(^|/)route\\.(${SRC_EXT})#`).test(key);
+const files = walk(path.join(root, "src/app")).filter((f) => new RegExp(`\\.(${SRC_EXT})$`).test(f));
 
 type Found = { key: string; body: string };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -85,7 +91,7 @@ function scan(): Found[] {
       unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
       for (const b of bodies(src, marks)) out.push({ key: `${rel(f)}#${b.name}`, body: b.body });
     }
-    if (/(^|\/)route\.ts$/.test(rel(f))) {
+    if (ROUTE_FILE.test(rel(f))) {
       const { marks, unseen } = exportMarks(src);
       unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
       for (const b of bodies(src, marks)) {
@@ -142,7 +148,7 @@ describe("S-136 CSRF route inventory", () => {
 
   it("finds the entry points (the scan itself works: 29 Server Actions, 3 route handlers today)", () => {
     expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(29);
-    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(3);
+    expect(found.filter((f) => isRouteKey(f.key))).toHaveLength(3);
   });
 
   it("every action and route handler in the code is listed in docs/security.md", () => {
@@ -187,16 +193,16 @@ describe("S-136 CSRF route inventory", () => {
   // S-184 item 1 (S-136 F1): /api/hello was a POST route anybody who could reach the port could call (queued a job, read the log). The rule
   // that closes the class, not only that route: a route handler that is not a plain read must check the session.
   it("every route handler that is not a GET checks the session (a write route with no session check is found, in every export shape the scanner can read)", () => {
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && !x.key.endsWith("#GET"))) {
+    for (const f of found.filter((x) => isRouteKey(x.key) && !x.key.endsWith("#GET"))) {
       expect(checksSession(f.body), f.key).toBe(true);
       expect(sideEffectBeforeCheck(f.body), `${f.key}: nothing may use the database, a job queue or the network before the session check`).toBeNull();
     }
   });
 
   it("the only route handlers that skip the session are the public health check and the OAuth callback (which is protected by its one-time state): nothing else is open", () => {
-    const open = rows.filter((r) => r.key.includes("route.ts#") && !r.session.startsWith("yes")).map((r) => r.key);
+    const open = rows.filter((r) => isRouteKey(r.key) && !r.session.startsWith("yes")).map((r) => r.key);
     expect(open).toEqual(["api/health/route.ts#GET"]);
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
+    for (const f of found.filter((x) => isRouteKey(x.key) && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
   });
 
   it("api/hello is gone: no folder, no row in docs/security.md, and nothing in the repo posts to it", () => {
@@ -216,11 +222,11 @@ describe("S-136 CSRF route inventory", () => {
     expect(unseenShapes).toEqual([]);
   });
 
-  const modules = import.meta.glob("../app/**/route.ts") as Record<string, () => Promise<Record<string, unknown>>>;
+  const modules = import.meta.glob("../app/**/route.{ts,tsx,js,jsx,mjs,cjs}") as Record<string, () => Promise<Record<string, unknown>>>;
   const routeRel = (k: string) => k.replace("../app/", "");
 
   it("what each route module REALLY exports (it is imported) is exactly what the text scan found: nothing is hidden from the table", async () => {
-    expect(Object.keys(modules).length).toBe(files.filter((f) => /(^|\/)route\.ts$/.test(rel(f))).length);
+    expect(Object.keys(modules).length).toBe(files.filter((f) => ROUTE_FILE.test(rel(f))).length);
     for (const [k, load] of Object.entries(modules)) {
       const real = Object.keys(await load()).filter((n) => METHODS.includes(n)).sort();
       const text = found.filter((f) => f.key.startsWith(`${routeRel(k)}#`)).map((f) => f.key.split("#")[1]).sort();
@@ -249,6 +255,14 @@ describe("S-136 CSRF route inventory", () => {
 
   // The helpers themselves: each way the Skeptic (S-185 K1c, K1d, K2b, K2c) and others could add a route that the old scan did not see.
   describe("the scanner's own helpers (fixtures: a route nobody can see by the old regex must be seen, a fake check must not pass)", () => {
+    it("S-249 R2: a route file is route.ts, .tsx, .js, .jsx, .mjs or .cjs (Next serves all of them), and nothing else", () => {
+      for (const ok of ["api/ping/route.js", "route.ts", "api/a/b/route.tsx", "api/x/route.jsx", "api/x/route.mjs", "api/x/route.cjs"]) expect(ROUTE_FILE.test(ok), ok).toBe(true);
+      for (const no of ["api/ping/reroute.js", "api/ping/route.json", "api/ping/route.test.ts", "api/ping/route.d.ts", "api/ping/routes.js"]) expect(ROUTE_FILE.test(no), no).toBe(false);
+      expect(isRouteKey("api/ping/route.js#POST")).toBe(true);
+      expect(isRouteKey("api/export/route.ts#GET")).toBe(true);
+      expect(isRouteKey("settings/actions.ts#saveAction")).toBe(false);
+    });
+
     it("S-249 R1: a database or write call BEFORE the session check is found; one after it, or in a comment, is not", () => {
       const checkThenWrite = "export async function POST() {\n  const user = await getCurrentUser();\n  if (!user) return new Response('no', { status: 401 });\n  await getPool().query('insert into hello_log (message) values ($1)', ['x']);\n  return new Response('ok');\n}";
       expect(sideEffectBeforeCheck(checkThenWrite)).toBeNull();

@@ -133,10 +133,11 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 and the cookie". It is not a change a stranger can cause: it needs the cookie, and a request the proxy refused never gets that far.)
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
 **What that test can and cannot see (S-185 F2)** — it does not prove the class closed, it makes the common slips fail:
-* *Seen:* in every `"use server"` file and every `route.ts`, the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
+* *Seen:* in every `"use server"` file and every route file (`route.ts`, and also `route.tsx`, `route.js`, `route.jsx`, `route.mjs`, `route.cjs`: Next
+  serves all of them, S-199 R2), the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
   and wrapped handlers included). *Not read, so it fails the build of the test instead of passing:* `export default`, `export { X }`, `export * from`
-  and re-exports, a class, and any export of a `route.ts` that is neither a method nor Next's route config. A second check **imports** every
-  `route.ts` and compares what it really exports with what the text scan found.
+  and re-exports, a class, and any export of a route file that is neither a method nor Next's route config. A second check **imports** every
+  route file and compares what it really exports with what the text scan found.
 * *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
   `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
   And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database** (a route that
