@@ -229,6 +229,16 @@ describe.skipIf(!url)("A6 rows 14, 15, 21: the OAuth callback of the BUILT app, 
     expect(creds.accessToken).toMatch(/^access-/);
     expect(rows[0].access_token_enc).not.toContain(creds.accessToken);
     expect(rows[0].refresh_token_enc).toBeNull();
+    // design 8c, the checklist the person sees after Connect: rendered by the BUILT server from what the callback saved. Facts held, no secret shown.
+    const page = await fetch(`${base}/connect/linkedin`, { headers: { cookie: c.cookie }, redirect: "manual" });
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(page.headers.get("cache-control")).toContain("no-store");
+    expect(html).toContain("Permission to post: LinkedIn says the login may post as you.");
+    expect(html).toContain(`Account read: ${li.account.name}.`);
+    expect(html).toContain("LinkedIn said this login ends on");
+    expect(html).toContain("None of this proves a post will work.");
+    for (const secret of [li.clientSecret, creds.accessToken, ...secrets]) expect(html, "the connect page").not.toContain(secret);
     expect(await stateRows(c)).toBe(1); // only the other user's remains
 
     const asked = tokenCalls();

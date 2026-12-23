@@ -47,6 +47,15 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
   const connAlerts = async () => (await p.pool.query("select kind, status from alerts where connection_id = $1", [s.liConnection])).rows as Array<{ kind: string; status: string }>;
   const status = async (id: string) => (await p.variant(id)).status as string;
   const loginEndedMessages = () => s.alerts.received.filter((m) => JSON.stringify(m.body).includes("login ended"));
+  // "delivered" = the worker's fake endpoint got it AND the worker wrote `sent` (a kill -9 between the two would, by design, deliver it again: at-least-once)
+  const loginEndedSent = async () => {
+    const rows = await connAlerts();
+    return loginEndedMessages().length >= 1 && rows.length >= 1 && rows.every((a) => a.status === "sent");
+  };
+  const missedSent = async (variantId: string, text: string) => {
+    const rows = (await p.pool.query("select status from alerts where post_variant_id = $1 and kind = 'missed'", [variantId])).rows as Array<{ status: string }>;
+    return s.delivered(text).length >= 1 && rows.length >= 1 && rows.every((a) => a.status === "sent");
+  };
   const failedAlerts = async (ids: string[]) => (await p.pool.query("select id from alerts where post_variant_id = any($1::uuid[]) and kind = 'failed'", [ids])).rowCount;
 
   it("row 11: the end date passes with 3 posts scheduled: the worker's health job pauses all 3 with ZERO requests to LinkedIn, ONE alert is delivered, none is failed, and more workers change nothing", async () => {
@@ -58,7 +67,7 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
     const w1 = s.worker();
     await w1.waitFor(/worker: started/);
     await s.until("all 3 are paused", async () => (await Promise.all(ids.map(status))).every((x) => x === "paused"));
-    await s.until("the alert is delivered", () => loginEndedMessages().length >= 1, 60_000);
+    await s.until("the alert is delivered", loginEndedSent, 60_000);
     expect(s.li.requests.length).toBe(0); // not one request of any kind to LinkedIn
     expect(await conn()).toMatchObject({ status: "expired", status_reason: "token_expired" });
     for (const id of ids) {
@@ -109,7 +118,7 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
     expect(await p.attempts(variantId)).toHaveLength(1);
     expect((await p.attempts(variantId))[0]).toMatchObject({ status: "failed", error_code: "connection_expired" });
     expect(await failedAlerts([variantId, sibling.variantId])).toBe(0);
-    await s.until("the alert is delivered", () => loginEndedMessages().length >= 1, 60_000);
+    await s.until("the alert is delivered", loginEndedSent, 60_000);
     expect(await connAlerts()).toEqual([{ kind: "connection_expired", status: "sent" }]); // the 401 road found the login already expired and wrote nothing more
     expect(loginEndedMessages()).toHaveLength(1);
 
@@ -134,7 +143,7 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
       const w = s.worker();
       await w.waitFor(/worker: started/);
       await s.until(`round ${round}: both are paused`, async () => (await status(variantId)) === "paused" && (await status(sibling.variantId)) === "paused", 60_000);
-      await s.until(`round ${round}: the alert is delivered`, () => loginEndedMessages().length >= 1, 60_000);
+      await s.until(`round ${round}: the alert is delivered`, loginEndedSent, 60_000);
       await s.sleep(2000);
       await s.killWorkers();
       expect(s.li.requests.length, `round ${round}`).toBe(0);
@@ -159,7 +168,7 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
     const w1 = s.worker();
     await w1.waitFor(/worker: started/);
     await s.until("all three are paused", async () => (await Promise.all([future, inGrace, late].map((x) => status(x.variantId)))).every((x) => x === "paused"));
-    await s.until("the login-ended alert is delivered", () => loginEndedMessages().length >= 1, 60_000);
+    await s.until("the login-ended alert is delivered", loginEndedSent, 60_000);
     expect(s.li.requests.length).toBe(0);
     // time passes while the person is away: one post is now 5 minutes late, one 40 minutes late (the clock is moved by editing the due times)
     await p.setDue(inGrace.variantId, -5 * 60_000);
@@ -172,12 +181,12 @@ describe.skipIf(!url)("A6 rows 11, 12, 13: the login ends and comes back, throug
     expect(await status(late.variantId)).toBe("missed"); // decided by the reconnect itself, in the same transaction
     await s.until("the 5-minutes-late post was sent by the worker", async () => (await status(inGrace.variantId)) === "published", 60_000);
     expect(await status(future.variantId)).toBe("scheduled");
-    const job = await p.pool.query("select start_after from pgboss.job where name = 'publish-variant' and data->>'variantId' = $1 and state = 'created' order by created_on desc limit 1", [future.variantId]);
-    expect(job.rowCount).toBe(1);
-    expect(new Date(job.rows[0].start_after).getTime()).toBeGreaterThan(Date.now() + 90 * 60_000); // its job waits for its own time
+    const job = await p.pool.query("select start_after from pgboss.job where name = 'publish-variant' and data->>'variantId' = $1 order by created_on desc limit 1", [future.variantId]);
+    expect(job.rowCount).toBe(1); // whatever state it is in by now (a worker may have looked at it already): it was QUEUED for the post's own time
+    expect(new Date(job.rows[0].start_after).getTime()).toBeGreaterThan(Date.now() + 90 * 60_000);
 
     // the Missed alert is delivered once, and says it was NOT posted late
-    await s.until("the missed alert is delivered", () => s.delivered(tLate).length >= 1, 60_000);
+    await s.until("the missed alert is delivered", () => missedSent(late.variantId, tLate), 60_000);
     // more workers, more rounds: nothing is posted late, nothing twice
     await s.killWorkers();
     const [w2, w3] = [s.worker(), s.worker()];

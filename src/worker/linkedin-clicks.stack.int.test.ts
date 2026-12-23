@@ -53,7 +53,10 @@ describe.skipIf(!url)("A6 rows 7, 8, 10: the human check's clicks with a REAL wo
     const x = await stuck("dbl-again");
     await s.age(x.attemptId, GATE + 1000);
     const posts = s.li.postCount;
-    const r = await Promise.all([sendAgain({ ...pass(x), confirmed: true }), sendAgain({ ...pass(x), confirmed: true }), sendAgain({ ...pass(x), confirmed: true })]);
+    // every click holds the attempt for 300 ms right before its compare-and-set, so three clicks really overlap (without the row lock they would
+    // all pass the first look and two would lose the set); with it they line up and the later ones find the work done
+    const hold = { beforeCas: async () => void (await s.sleep(300)) };
+    const r = await Promise.all([1, 2, 3].map(() => sendAgain({ ...pass(x), confirmed: true, testHooks: hold })));
     expect(r.every((k) => k.ok)).toBe(true);
     expect(r.filter((k) => k.ok && !k.alreadyDone)).toHaveLength(1);
     await s.until("the worker published the resend", async () => (await p.variant(x.variantId)).status === "published");

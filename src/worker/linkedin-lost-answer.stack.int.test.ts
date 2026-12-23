@@ -7,7 +7,7 @@
 //   row 9: the worker is killed in the middle of the call -> `started` -> `unknown` (interrupted), never sent again; double job delivery plus
 //          two sweepers plus two workers = one claim.
 // Skipped when TEST_DATABASE_URL is not set (CI sets it). Nothing reaches LinkedIn: FakeLinkedIn is on 127.0.0.1.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setupStack, type Stack } from "@/test-support/linkedin-stack";
 import type { PostBehavior } from "@/test-support/fake-linkedin";
 import { PUBLISH_QUEUE } from "@/lib/queue";
@@ -24,6 +24,10 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
   afterAll(async () => {
     await s?.cleanup();
   }, 90_000);
+  // a test that fails half way must not leave its workers running into the next one
+  afterEach(async () => {
+    await s?.killWorkers();
+  }, 60_000);
 
   const lastAttempt = async (variantId: string) => (await s.p.attempts(variantId)).at(-1)!;
   const checkNeeded = async (variantId: string) => (await s.p.alertRows(variantId)).filter((a) => a.kind === "check_needed");
@@ -67,7 +71,12 @@ describe.skipIf(!url)("A6 rows 6 and 9: a lost LinkedIn answer and a killed work
       await s.age(a.id as string, GATE + 1000);
       const w3 = s.worker();
       await started(w3);
-      await s.until("the check_needed alert is delivered", async () => s.delivered(text).length >= 1, 60_000);
+      // wait until the worker has also written `sent` (a kill -9 between the delivery and that write would, by design, deliver the alert a second time:
+      // at-least-once, the same rule as every alert since M3)
+      await s.until("the check_needed alert is delivered and marked sent", async () => {
+        const rows = await checkNeeded(variantId);
+        return s.delivered(text).length >= 1 && rows.length >= 1 && rows.every((a) => a.status === "sent");
+      }, 60_000);
       await w3.kill9();
       expect(await checkNeeded(variantId)).toHaveLength(1);
       const msg = JSON.stringify(s.delivered(text)[0].body);
