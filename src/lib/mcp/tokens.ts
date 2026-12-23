@@ -130,6 +130,7 @@ export async function listTokens(workspaceId: string, userId: string, db: Querya
 
 /** Revokes one live token of this person (reason `owner`). True when a live token was ended. Needs no password: it only ever removes access. */
 export async function revokeToken(workspaceId: string, userId: string, id: string, db: Queryable = getPool()): Promise<boolean> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return false; // a typed or forged id that is no uuid: nothing to revoke, no database error
   const r = await db.query(
     "update api_tokens set revoked_at = now(), revoked_reason = 'owner' where id = $1 and workspace_id = $2 and user_id = $3 and revoked_at is null returning id",
     [id, workspaceId, userId],
