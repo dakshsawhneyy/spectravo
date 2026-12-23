@@ -52,8 +52,8 @@ export function connectMessage(code: string | undefined, platform: string): stri
       `The address ${name} must call back to has changed since you saved your keys. Update it in ${name}'s developer portal, then say so below. ` +
       "Connect stays blocked until you do, because a callback that does not match is refused.",
     non_loopback:
-      "Spectravo is set up to be reached from the internet, but its login has no rate limiting yet (planned for M8). " +
-      "Use the SSH tunnel below, or wait. Connect is blocked.",
+      "Spectravo is set up to be reached from the internet, but its login is basic: failed sign-ins are rate limited, but there is no password reset (see docs/security.md). " +
+      "Use the SSH tunnel below. Connect is blocked on a public address.",
     origin_mismatch: "You opened Spectravo at one address, but the platform must call back to another. Your login only exists on the address you signed in at.",
     no_base_url: "APP_BASE_URL is not set. Set it in your .env file (for example http://127.0.0.1:3000), restart Spectravo, and come back.",
     bad_base_url: "APP_BASE_URL is not a plain web address (like http://127.0.0.1:3000, with no path). Fix it in your .env file and restart Spectravo.",

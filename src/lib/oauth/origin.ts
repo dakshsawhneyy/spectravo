@@ -42,8 +42,9 @@ export type ConnectBlock =
 /**
  * May the Connect button work at all? Three reasons it may not:
  *  - APP_BASE_URL is missing or not a plain http(s) origin;
- *  - its host is not loopback (D14): the Spectravo login has no rate limiting yet (M8), so Connect is blocked on a public address until
- *    the operator writes M5_ALLOW_NON_LOOPBACK=1 ("I accept an unprotected login"). One env line, no UI switch;
+ *  - its host is not loopback (D14): the Spectravo login is basic (failed sign-ins are rate limited, src/lib/login-limit.ts, but there is no
+ *    password reset), so Connect is blocked on a public address until the operator writes M5_ALLOW_NON_LOOPBACK=1 ("I accept a basic
+ *    login on a public address"). One env line, no UI switch;
  *  - the page the person is looking at is on another origin than the callback (localhost vs 127.0.0.1): the session cookie is per host,
  *    so the callback would arrive logged out.
  * `pageOrigin` is the Origin the browser sent (a Server Action) or the origin of the page (a render). null = unknown = blocked, because a

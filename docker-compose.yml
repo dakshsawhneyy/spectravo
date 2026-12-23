@@ -78,7 +78,7 @@ services:
       ENCRYPTION_KEY_VERSION: ${ENCRYPTION_KEY_VERSION:-1}
       SPECTRAVO_PORT: ${SPECTRAVO_PORT:-3000} # same value as the port mapping below (shell wins over .env): the app's Host check needs it
     ports:
-      # 127.0.0.1 only: the login is basic (no rate limiting yet), so keep it on your own machine.
+      # 127.0.0.1 only: the login is basic (failed sign-ins are rate limited, but there is no password reset and the page is plain http), so keep it on your own machine.
       # Port 3000 busy? Set SPECTRAVO_PORT=3001 (in .env or the shell) to use another host port.
       - "127.0.0.1:${SPECTRAVO_PORT:-3000}:3000"
     depends_on:

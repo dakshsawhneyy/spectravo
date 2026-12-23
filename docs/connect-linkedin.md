@@ -18,9 +18,10 @@ Spectravo tells LinkedIn to send you back to **one address**, written exactly th
   `sh install.sh` again changes only the exact old default and prints one line saying so; a value you chose is kept.
 - **Changed `APP_BASE_URL` after saving your keys?** The wizard says the callback changed and **Connect stays blocked** until you tell it you
   updated the address in LinkedIn ("I updated it in LinkedIn").
-- **A server on the internet** (an `APP_BASE_URL` that is not `127.0.0.1` or `localhost`): Connect is blocked, because Spectravo's own login has
-  no rate limiting yet (planned: M8). Use an SSH tunnel (three lines are on the page). `M5_ALLOW_NON_LOOPBACK=1` in `.env` lifts the block;
-  it means "I accept an unprotected login".
+- **A server on the internet** (an `APP_BASE_URL` that is not `127.0.0.1` or `localhost`): Connect is blocked, because Spectravo's own login is
+  basic: failed sign-ins are rate limited (see [security.md](security.md), "Login rate limiting"), but there is no password reset. Use an SSH
+  tunnel (three lines are on the page). `M5_ALLOW_NON_LOOPBACK=1` in `.env` lifts the block;
+  it means "I accept a basic login on a public address".
 
 **Not confirmed yet (UNKNOWN):** whether LinkedIn accepts a `127.0.0.1` address in its redirect list, or only
 `localhost`. The first live check (18 Dec 2026) did not record it. The wizard says so in step 5 and does not promise either; the first real connect will show it.
