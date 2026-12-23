@@ -139,7 +139,8 @@ and the cookie". It is not a change a stranger can cause: it needs the cookie, a
   `route.ts` and compares what it really exports with what the text scan found.
 * *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
   `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
-  And every non-GET route handler is **called with no cookie** and must answer 401 or 403.
+  And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database** (a route that
+  writes first and checks the session after fails, S-199 R1); the code before the session check may not mention the database, a job queue or a network call.
 * *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
   or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
   a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`.
