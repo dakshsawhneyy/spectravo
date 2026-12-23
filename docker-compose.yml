@@ -56,6 +56,10 @@ services:
   web:
     image: ${COMPOSE_PROJECT_NAME}:local
     restart: unless-stopped
+    # The image is built by `migrate` (the only service with `build:`). Without this, `docker compose up --build` first tries to
+    # PULL <name>:local from Docker Hub and prints "Error pull access denied" twice before it builds: harmless but it looks like
+    # the install failed. `never` = use the local image (the one `migrate` builds); never go to the internet for it.
+    pull_policy: never
     command: ["node", "server.js"]
     # Every variable in .env reaches the container, INCLUDING retired encryption
     # keys (ENCRYPTION_KEY_V1, _V2, ...). Listing them one by one under
@@ -90,6 +94,7 @@ services:
   worker:
     image: ${COMPOSE_PROJECT_NAME}:local
     restart: unless-stopped
+    pull_policy: never # same reason as for web
     command: ["node", "dist/worker.mjs"]
     # Same reason as for web: retired encryption keys must reach the worker too
     # (the worker is the one that decrypts tokens to publish).

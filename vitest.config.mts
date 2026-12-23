@@ -15,6 +15,10 @@ export default defineConfig({
     fileParallelism: false,
     // S-190: after each integration file, look at the publish queue and fail the file that leaves too many due jobs behind.
     setupFiles: ["./src/test-support/queue-backlog-guard.ts"],
+    // S-204 (F1): install.sh asks Windows' curl.exe about the port when it runs inside WSL. On a Linux-in-WSL machine a test would reach
+    // the REAL Windows (Daksh's own Spectravo on port 3000 answers there) and fail. A name that is no command: tests never ask Windows.
+    // The installer harness sets its own per test (src/repo-safety/installer-harness.ts).
+    env: { SPECTRAVO_WINDOWS_CURL: "spectravo-tests-no-windows-curl" },
     // The Postgres-restart test is not part of `npm test`: it restarts the whole database server,
     // which would break every other test. It has its own command (npm run test:breakit).
     exclude: ["**/node_modules/**", "**/*.breakit.test.ts"],
