@@ -144,7 +144,7 @@ describe.skipIf(!url)("S-270 the AI-token actions (real Postgres)", () => {
     expect((await act.createMcpTokenAction({ ok: false }, good({ code: "123456" }))).ok).toBe(true);
   });
 
-  it("a bad name, scope or number of days is refused with its own sentence BEFORE any password attempt is spent; nothing is made", async () => {
+  it("a bad name, scope or number of days is refused with its own sentence BEFORE any password attempt is spent (sent here with a WRONG password: it must not be counted); nothing is made", async () => {
     await signedIn();
     const cases: [Record<string, string>, keyof typeof M.MCP_TOKEN_MESSAGES][] = [
       [{ name: "" }, "bad_name"],
@@ -156,7 +156,7 @@ describe.skipIf(!url)("S-270 the AI-token actions (real Postgres)", () => {
       [{ days: "never" }, "bad_expiry"],
       [{ days: "" }, "bad_expiry"],
     ];
-    for (const [over, word] of cases) expect((await act.createMcpTokenAction({ ok: false }, good(over))).message, JSON.stringify(over)).toBe(M.MCP_TOKEN_MESSAGES[word]);
+    for (const [over, word] of cases) expect((await act.createMcpTokenAction({ ok: false }, good({ password: "not-the-password", ...over }))).message, JSON.stringify(over)).toBe(M.MCP_TOKEN_MESSAGES[word]);
     expect(await liveCount()).toBe(0);
     expect(await attempts()).toBe(0);
   });

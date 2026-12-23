@@ -72,6 +72,16 @@ describe.skipIf(!url)("S-270 A1: api_tokens, mcp_calls and the password-change t
     expect(await row(o)).toEqual({ revoked_at: null, revoked_reason: null });
   });
 
+  it("two people in ONE workspace: only the one whose hash changed loses their tokens (the schema allows more than one user per workspace)", async () => {
+    const me = await person();
+    const second = (await pool.query("insert into users (workspace_id, email, password_hash) values ($1, $2, 'scrypt$old') returning id", [me.ws, `second-${randomUUID()}@example.test`])).rows[0].id as string;
+    const mine = await token(me);
+    const theirs = await token({ ws: me.ws, user: second });
+    await pool.query("update users set password_hash = 'scrypt$changed' where id = $1", [me.user]);
+    expect((await row(mine)).revoked_reason).toBe("password_changed");
+    expect(await row(theirs)).toEqual({ revoked_at: null, revoked_reason: null });
+  });
+
   it("a token is revoked with a reason or not at all: either column alone, an unknown reason, an unknown scope and a bad name are refused by the database", async () => {
     const p = await person();
     const a = await token(p);

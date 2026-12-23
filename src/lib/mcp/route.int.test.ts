@@ -360,8 +360,8 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(two?.code).toBe("cap_day_drafts");
     expect(two?.message).toMatch(/has 1 left; this call would make 2\. Nothing was saved/);
     expect(two!.retryAfterSeconds).toBeGreaterThan(0);
-    // 25 hours old: does not count
-    await pool.query("update mcp_calls set at = now() - interval '25 hours' where token_id = $1", [c.id]);
+    // 24 hours and a half old (a 25-hour window would still count it): does not count
+    await pool.query("update mcp_calls set at = now() - interval '24 hours 30 minutes' where token_id = $1", [c.id]);
     expect(await limits.dayCapRefusal(pool, c.id, 100)).toBeNull();
     expect((await limits.dayCapRefusal(pool, c.id, 101))?.code).toBe("cap_day_drafts");
   });
