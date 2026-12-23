@@ -115,8 +115,8 @@ export function WeekCalendar(props: {
   listHref: string;
   later: string | null;
   truncatedLine: React.ReactNode;
-  /** More lines need the person than the week reads: the lane "From other days" holds only the newest of them (S-200 N1). */
-  attentionCut: boolean;
+  /** How many lines belong to no day of this week, read or not: the lane "From other days" holds only the newest of them when the week was cut (S-219 N5). */
+  laneMatched: number;
   hasAnyPost: boolean;
   moving: boolean;
   marker: LoginMarker | null;
@@ -134,7 +134,7 @@ export function WeekCalendar(props: {
       <Attention lines={props.lines} listHref={props.listHref} />
       {empty && !props.hasAnyPost ? <FirstSteps /> : null}
       {empty && props.hasAnyPost ? <p className="empty cal-empty" data-testid="cal-empty">{emptyWords("week", range.tense)}</p> : null}
-      <OutsideLane chips={grid.outside} cut={props.attentionCut} unit="week" />
+      <OutsideLane chips={grid.outside} count={props.laneMatched} unit="week" />
       {showGrid(grid.total, props.hasAnyPost, props.marker) ? <WeekGridView grid={grid} label={range.label} /> : null}
       <Footnotes later={props.later} laterHref={hrefOf(range.next)} laterText="See next week" moving={props.moving} />
     </>

@@ -539,12 +539,18 @@ export function dayCountWords(matched: number, shown: number, posts: number | nu
 }
 
 /**
- * The title of the lane when it holds only the newest few of its lines. `moreUncounted`: the week knows it left some out but did not count them
- * (S-200 N1), so it says so instead of a number it does not have.
+ * The title of the lane when it holds only the newest few of its lines (`matched` is the lane's own true count, from the database). When not one line
+ * of it was read, the title says how many are not shown (S-219 N5, R1-H5e).
  */
-export function laneCountWords(shown: number, matched: number, moreUncounted = false): string {
+export function laneCountWords(shown: number, matched: number): string {
+  if (shown === 0 && matched > 0) return `${grouped(matched)} not shown`;
   if (shown < matched) return `showing the newest ${grouped(shown)} of ${grouped(matched)}`;
-  return moreUncounted ? `showing the newest ${grouped(shown)}, there are more` : String(matched);
+  return String(matched);
+}
+
+/** The sentence of a lane in which no line was read (the week left them all out because more than 300 lines need you). */
+export function laneNoneShownWords(matched: number): string {
+  return matched === 1 ? "1 line from another day is not shown." : `${grouped(matched)} lines from other days are not shown.`;
 }
 
 /** "3 more posts are scheduled after this month." null for 0. (For the week the list's own sentence, laterLine, is used.) */

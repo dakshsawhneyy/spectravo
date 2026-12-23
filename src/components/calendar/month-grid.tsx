@@ -3,7 +3,7 @@ import { CalKeys } from "@/components/calendar/cal-keys";
 import { CalChipView } from "@/components/calendar/chip";
 import { PIcon } from "@/components/sv/icons";
 import { LoginFlag } from "@/components/calendar/week-grid";
-import { countWords, dayCountWords, dayLong, dayVisible, laneCountWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
+import { countWords, dayCountWords, dayLong, dayVisible, laneCountWords, laneNoneShownWords, MONTH_DOT_LIMIT, weekdayShort, type CalChip, type MonthCell, type MonthGrid, type MonthRange } from "@/lib/week-view-calendar";
 
 /**
  * What a day link says to a screen reader: first what is drawn on it (the number, and the month word on the first of a month; WCAG 2.5.3 Label in Name, S-197 L3),
@@ -100,20 +100,26 @@ export function DayPanel({ ymd, chips, matched, posts, marker, weekHref, closeHr
 
 /**
  * Posts that belong to no day on screen (carried from before, or paused until later). Shown above the grid with their date, never moved onto a day.
- * `count` is how many there really are (the month reads only the newest few). The week does not count them: it says `cut` when it left some out (S-200 N1).
+ * `count` is how many there really are, counted by the database in the same query as the lines (the month and the week read only the newest few). It is the
+ * lane's own number, never a week-wide flag (S-219 N5); when it is more than the chips, the lane says so with the true numbers. When not one line was read, the lane
+ * still shows and says how many are not shown.
  */
-export function OutsideLane({ chips, count, cut: cutByLoader, unit }: { chips: readonly CalChip[]; count?: number; cut?: boolean; unit: "week" | "month" }) {
+export function OutsideLane({ chips, count, unit }: { chips: readonly CalChip[]; count?: number; unit: "week" | "month" }) {
   const total = Math.max(count ?? 0, chips.length);
   if (total === 0) return null;
-  const cut = chips.length < total || cutByLoader === true;
+  const cut = chips.length < total;
+  const none = chips.length === 0;
+  const lead = `These are not on a day of this ${unit}`;
   return (
     <section className="cal-outside" aria-labelledby="cal-outside-h" data-testid="cal-outside">
       <div className="stack-gap">
-        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line" data-testid="cal-outside-count">({laneCountWords(chips.length, total, cutByLoader === true)})</span></h2>
+        <h2 className="sec" id="cal-outside-h">From other days <span className="note-line" data-testid="cal-outside-count">({laneCountWords(chips.length, total)})</span></h2>
         <p className="sec-sub">
-          {cut
-            ? `These are not on a day of this ${unit}, so they are listed here with their own date. Only the newest are listed here.`
-            : `These are not on a day of this ${unit}, so they are listed here with their own date. Nothing is hidden.`}
+          {none
+            ? `${lead}. ${laneNoneShownWords(total)}`
+            : cut
+              ? `${lead}, so they are listed here with their own date. Only the newest are listed here.`
+              : `${lead}, so they are listed here with their own date. Nothing is hidden.`}
         </p>
       </div>
       <ul className="cal-plist">

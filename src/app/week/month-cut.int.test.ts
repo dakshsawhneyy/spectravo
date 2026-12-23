@@ -288,7 +288,7 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(chipCount(lane), "the lane holds only what was read").toBe(300);
     expect(strip(lane), "a lane that was cut must not say nothing is hidden").not.toContain("Nothing is hidden");
     expect(strip(lane)).toContain("Only the newest are listed here.");
-    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(week)![0])).toContain("showing the newest 300, there are more");
+    expect(strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(week)![0])).toContain("showing the newest 300 of 302");
     expect(strip(week), "the top of the week already said it").toContain("More than 300 lines need you");
     // the lane says 'the newest' and keeps them: the 2 lines of the OLDEST post (CARRIED 1, the earliest) are the ones left out (S-214 N3 mutant: oldest first survived without this)
     const hasPost = (html: string, body: string) => new RegExp(`\\b${body}\\b`).test(html);
@@ -309,6 +309,56 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     expect(fewLane).toContain("(2)");
     expect(fewLane).toContain("Nothing is hidden.");
   }, 120_000);
+
+  it("N5 (S-215): the week's 'From other days' lane says 'there are more' only when ITS OWN lines were cut, and it says the true numbers (a lane count from the same query, not the week-wide cut flag)", async () => {
+    const laneOf = (html: string) => /data-testid="cal-outside"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    const titleOf = (html: string) => strip(/data-testid="cal-outside"[\s\S]*?<\/h2>/.exec(html)?.[0] ?? "");
+    // R1-H5d: 303 lines need you (301 failed on Tue 15 Dec + 2 paused posts due in Jan/Feb), so the week-wide flag 'more than 300 need you' is TRUE;
+    // but the two paused lines are the newest of the lines that need you, so both are read: the lane is complete
+    const d = await newWs("laneH5d");
+    await bulk(d.ws, { n: 301, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "H5D FAIL", attempt: true });
+    await bulk(d.ws, { n: 1, from: "2027-01-20 04:00", stepMinutes: 1, status: "paused", platforms: ["bluesky"], label: "H5D JAN" });
+    await bulk(d.ws, { n: 1, from: "2027-02-10 04:00", stepMinutes: 1, status: "paused", platforms: ["bluesky"], label: "H5D FEB" });
+    const h5d = await render({});
+    expect(strip(h5d), "the week really was cut for lines that need you").toContain("More than 300 lines need you");
+    expect(chipCount(laneOf(h5d))).toBe(2);
+    expect(titleOf(h5d)).toContain("(2)");
+    expect(strip(laneOf(h5d)), "both lane lines were read: nothing is hidden").toContain("Nothing is hidden.");
+    expect(strip(laneOf(h5d))).not.toContain("there are more");
+    expect(strip(laneOf(h5d))).not.toContain("Only the newest");
+    // R1-H5f: an ordinary busy week (400 scheduled lines, so the week IS cut) with nothing that needs you cut + 2 missed posts carried from November: the lane is complete
+    const f = await newWs("laneH5f");
+    await bulk(f.ws, { n: 200, from: "2026-12-18 04:00", stepMinutes: 1, label: "H5F BUSY" }); // 400 scheduled lines on Fri 18 Dec
+    await bulk(f.ws, { n: 2, from: "2026-11-20 04:00", stepMinutes: 1, status: "missed", platforms: ["bluesky"], label: "H5F MISSED" });
+    const h5f = await render({});
+    expect(strip(h5f), "the week was cut").toContain("Showing the first 300 of 402 lines");
+    expect(strip(h5f)).not.toContain("More than 300 lines need you");
+    expect(chipCount(laneOf(h5f))).toBe(2);
+    expect(titleOf(h5f), "the lane count is the lane's own, not the week's").toContain("From other days (2)");
+    expect(strip(laneOf(h5f))).toContain("Nothing is hidden.");
+    expect(strip(laneOf(h5f))).not.toContain("there are more");
+    expect(strip(laneOf(h5f))).not.toContain("showing the newest");
+    // 302 lines that need you, the 2 OLDEST are carried (4 carried in all): the lane holds the newest 2 and says the TRUE numbers
+    const c = await newWs("laneCut2of4");
+    await bulk(c.ws, { n: 4, from: "2026-11-20 04:00", stepMinutes: 1, status: "failed", platforms: ["bluesky"], label: "C OLD", attempt: true });
+    await bulk(c.ws, { n: 298, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "C NEW", attempt: true });
+    const cut = await render({});
+    expect(chipCount(laneOf(cut))).toBe(2);
+    expect(titleOf(cut)).toContain("showing the newest 2 of 4");
+    expect(strip(laneOf(cut))).toContain("Only the newest are listed here.");
+    expect(strip(laneOf(cut))).not.toContain("Nothing is hidden");
+    expect(strip(laneOf(cut))).not.toContain("there are more");
+    // R1-H5e: 301 failed lines inside the week and 2 carried missed lines from November: the carried ones are the oldest, so both are cut and no chip is left in the lane;
+    // the lane does not vanish: it says how many are not shown
+    const e = await newWs("laneH5e");
+    await bulk(e.ws, { n: 301, from: "2026-12-15 04:00", stepMinutes: 0, status: "failed", platforms: ["bluesky"], label: "H5E FAIL", attempt: true });
+    await bulk(e.ws, { n: 2, from: "2026-11-20 04:00", stepMinutes: 1, status: "missed", platforms: ["bluesky"], label: "H5E MISSED" });
+    const h5e = await render({});
+    expect(laneOf(h5e), "the lane is still there").not.toBe("");
+    expect(chipCount(laneOf(h5e))).toBe(0);
+    expect(strip(laneOf(h5e))).toContain("2 lines from other days are not shown.");
+    expect(strip(laneOf(h5e))).not.toContain("Nothing is hidden");
+  }, 180_000);
 
   it("T1 (S-200, kills mutant X2): LinkedIn posts that are 'not sure yet' (being sent, never confirmed) and are NOT among the chips drawn for their day still bring the month's 'not confirmed by their platform' line", async () => {
     const { ws, user } = await newWs("unsure");

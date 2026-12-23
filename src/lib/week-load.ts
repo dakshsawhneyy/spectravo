@@ -89,6 +89,8 @@ export type WeekData = {
   matched: number;
   /** More lines need the person than WEEK_ROW_LIMIT: even the lines at the top count only the ones that were read. */
   attentionCut: boolean;
+  /** How many lines belong to no day of this week (the lane "From other days"), read or not. All of them need the person, so they are read before every other line. */
+  laneMatched: number;
   /** Posts still waiting for a time after this week (only asked for on the current week). */
   later: number;
   /** Has this person ever written a post? (An empty week for someone with no posts says how to start.) */
@@ -139,7 +141,9 @@ export async function loadWeek(workspaceId: string, range: WeekRange, now: Date 
   const pool = getPool();
   const r = await pool.query(
     `${VARIANT_ROWS_SQL}, w as (select v.*, ${attentionSql("$7")} as needs_person from v where ${IN_WINDOW_SQL})
-     select w.*, count(*) over ()::int as matched, (count(*) filter (where needs_person) over ())::int as attention_matched
+     select w.*, count(*) over ()::int as matched, (count(*) filter (where needs_person) over ())::int as attention_matched,
+            -- S-219 N5: the lines that belong to no day of this week (carried from before, or paused for later): the lane "From other days" and its own true count
+            (count(*) filter (where at < $2::timestamptz or at >= $3::timestamptz) over ())::int as lane_matched
        from w
       order by needs_person desc, ${CUT_ORDER_SQL}, variant_id
       limit $6`,
@@ -149,5 +153,5 @@ export async function loadWeek(workspaceId: string, range: WeekRange, now: Date 
   const rows = r.rows.map(toRowInput);
   const attentionShown = r.rows.filter((x) => x.needs_person === true).length;
   const { later, hasAnyPost } = await loadLaterAndAny(workspaceId, range.end, range.isCurrent);
-  return { rows, truncated: matched > rows.length, matched, attentionCut: ((r.rows[0]?.attention_matched as number | undefined) ?? 0) > attentionShown, later, hasAnyPost };
+  return { rows, truncated: matched > rows.length, matched, attentionCut: ((r.rows[0]?.attention_matched as number | undefined) ?? 0) > attentionShown, laneMatched: (r.rows[0]?.lane_matched as number | undefined) ?? 0, later, hasAnyPost };
 }

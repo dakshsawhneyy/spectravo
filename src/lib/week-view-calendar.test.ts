@@ -26,6 +26,7 @@ import {
   hasMovingChip,
   hourSpan,
   laneCountWords,
+  laneNoneShownWords,
   laterAfterMonth,
   loginMarker,
   monthRange,
@@ -515,9 +516,16 @@ describe("S-197: the words when something was not read", () => {
     ]);
     expect(laneCountWords(3, 3)).toBe("3");
     expect(laneCountWords(10, 57)).toBe("showing the newest 10 of 57");
-    // S-200 N1: the week does not count the lane, but it knows when it left some out
-    expect(laneCountWords(300, 300, true)).toBe("showing the newest 300, there are more");
-    expect(laneCountWords(300, 300, false)).toBe("300");
+    // S-219 N5: the week counts its lane in the same query, so the words carry true numbers; no line read = how many are not shown
+    expect(laneCountWords(2, 4)).toBe("showing the newest 2 of 4");
+    expect(laneCountWords(300, 302)).toBe("showing the newest 300 of 302");
+    expect(laneCountWords(300, 300)).toBe("300");
+    expect(laneCountWords(0, 2)).toBe("2 not shown");
+    expect([laneNoneShownWords(2), laneNoneShownWords(1), laneNoneShownWords(1234)]).toEqual([
+      "2 lines from other days are not shown.",
+      "1 line from another day is not shown.",
+      "1,234 lines from other days are not shown.",
+    ]);
   });
   it("a cut week's empty day does not say 'Nothing on this day'; the sentence for the cut never claims emptiness", () => {
     expect(DAY_CUT_WORDS).not.toMatch(/nothing/i);
