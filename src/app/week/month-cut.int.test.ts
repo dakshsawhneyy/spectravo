@@ -439,18 +439,22 @@ describe.skipIf(!url)("the month with more lines than it can draw (S-197 F1; the
     const has = (text: string, body: string) => new RegExp(`\\b${body}\\b`).test(text); // "FAR 1" is not "FAR 10"
     const edge = async (ws: string, label: string, dir: "asc" | "desc") =>
       (await p.pool.query(`select body from post_variants where workspace_id = $1 and body like $2 || '%' order by scheduled_at ${dir} limit 1`, [ws, label])).rows[0].body as string;
-    // CURRENT week (today Thu 17 Dec): 3 posts (6 lines) this afternoon, 310 lines far on Sat 19 Dec
+    // CURRENT week (today Thu 17 Dec): 3 posts (6 lines) this afternoon, 310 lines far on Sat 19 Dec, and 310 EARLIER lines already published on Mon 14 Dec (S-215 T4:
+    // "keep the earliest" would keep Monday's 300 and drop today's; the nearest to now keeps today and the Saturday lines nearest to it)
     const cur = await newWs("nearest");
     await bulk(cur.ws, { n: 3, from: "2026-12-17 10:00", stepMinutes: 10, label: "TODAY" });
     await bulk(cur.ws, { n: 155, from: "2026-12-19 03:00", stepMinutes: 1, label: "FAR" });
+    await bulk(cur.ws, { n: 155, from: "2026-12-14 03:00", stepMinutes: 1, status: "published", label: "EARLIER" });
     const week = strip(await render({}));
-    expect(week).toContain("Showing the first 300 of 316 lines. The ones that need you come first, then the ones nearest to now; the rest are left out here.");
+    expect(week).toContain("Showing the first 300 of 626 lines. The ones that need you come first, then the ones nearest to now; the rest are left out here.");
     for (const i of [1, 2, 3]) expect(week, `today's post ${i} is kept`).toContain(`TODAY ${i}`);
     expect(has(week, await edge(cur.ws, "FAR", "asc")), "the nearest of the far ones is kept").toBe(true);
     expect(has(week, await edge(cur.ws, "FAR", "desc")), "the furthest is the one left out").toBe(false);
+    expect(week, "Monday's lines are the farthest from now: none of them is kept (the current week does not keep the earliest)").not.toContain("EARLIER");
     const list = strip(await render({ view: "list" }));
     expect(list).toContain("then the ones nearest to now");
     expect(list).toContain("TODAY 1");
+    expect(list).not.toContain("EARLIER");
     // FUTURE week (Mon 21 - Sun 27 Dec): 6 lines early on Monday, 310 lines on Sat 26 Dec
     const fut = await newWs("earliest");
     await bulk(fut.ws, { n: 3, from: "2026-12-21 04:00", stepMinutes: 10, label: "EARLY" });
