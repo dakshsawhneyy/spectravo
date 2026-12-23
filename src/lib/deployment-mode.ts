@@ -19,7 +19,7 @@ export type ModePolicy = {
   readonly showConnectWizard: true;
   /** Who pays X: used only for the words on screen ("your X credit"). */
   readonly costOwner: "user";
-  /** Must a login rate limiter exist before the app may be reachable from the internet? (Not built; M8. Connect is blocked on a public address instead.) */
+  /** Must a login rate limiter exist before the app may be reachable from the internet? (The limiter exists, src/lib/login-limit.ts; this flag stays false because Connect is blocked on a public address instead, D14.) */
   readonly requireLoginRateLimit: false;
   /** Nothing is sent to Spectravo or anyone else. */
   readonly telemetry: "none";
