@@ -141,11 +141,14 @@ and the cookie". It is not a change a stranger can cause: it needs the cookie, a
   route file and compares what it really exports with what the text scan found.
 * *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
   `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
-  And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database** (a route that
-  writes first and checks the session after fails, S-199 R1); the code before the session check may not mention the database, a job queue or a network call.
+  And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database through `@/lib/db`** (a route that
+  writes through `getPool()`/`getDb()` first and checks the session after fails, S-199 R1; other ways to write are listed under *Not seen*); the code before the session check may not mention the database, a job queue or a network call.
 * *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
   or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
-  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`.
+  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`; and, for the
+  no-cookie call (S-250 L2, shown by two mutants that passed the full suite): a write that does not go through `getPool()`/`getDb()` of `@/lib/db`
+  (a route or helper that opens its own `pg` client), or one scheduled to run after the handler already answered (`setTimeout`), is not recorded by
+  that call; the text check only sees such words in the handler's own body, not in a helper it calls.
 
 | Entry | Kind | Changes data | Session check | CSRF |
 |---|---|---|---|---|

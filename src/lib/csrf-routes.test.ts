@@ -33,7 +33,8 @@ vi.mock("@/lib/db", () => {
 //   * NOT seen: whether the `if (!x)` branch really refuses (the call-with-no-cookie test only runs route handlers, not Server Actions: those are
 //     covered by their own int tests), and Server Actions exported in a shape other than `export async function` (Next requires that shape in a
 //     "use server" file, which is why the text scan is enough there). A handler that is wrapped (`export const POST = withAuth(...)`) is found, but
-//     its body is the wrapper call: the no-cookie call is what proves it.
+//     its body is the wrapper call: the no-cookie call is what proves it. The no-cookie call also does not see a write that bypasses `@/lib/db`
+//     (a route or helper with its own `pg` client) or one deferred past the answer (`setTimeout`) (S-280 L2; docs/security.md "Not seen").
 
 const root = path.resolve(__dirname, "../..");
 /** The one GET that writes (M5): the platform redirects the browser to it; the one-time `state` is its protection (see docs/security.md). */
