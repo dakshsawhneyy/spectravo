@@ -309,6 +309,63 @@ try {
     }
   }
 
+  // ---- S-270 (live): POST /api/mcp on the real built server (design test 22) ------------------------------------------------------------
+  // No database here (DATABASE_URL names a host that does not exist), so everything below is decided BEFORE a token is looked up, or fails with the fixed
+  // "cannot reach the database" answer. The 200-with-a-real-token and the call log are src/lib/mcp/route.int.test.ts and protocol.int.test.ts.
+  // A token-shaped value for the checks that must never echo it back: built here from pieces, random, not a real token of any database.
+  {
+    const fakeToken = ["spv", "_", randomBytes(32).toString("base64url")].join("");
+    const mcp = (host, headers = {}, body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }), method = "POST") =>
+      new Promise((resolve, reject) => {
+        const r = http.request({ host: "127.0.0.1", port, path: "/api/mcp", method, headers: { host, "content-type": "application/json", accept: "application/json, text/event-stream", ...headers } }, (res) => {
+          let text = "";
+          res.on("data", (d) => (text += d));
+          res.on("end", () => resolve({ status: res.statusCode, refused: res.headers["x-spectravo-refused"], www: res.headers["www-authenticate"], cache: res.headers["cache-control"], text }));
+        });
+        r.on("error", reject);
+        if (body !== null) r.write(body);
+        r.end();
+      });
+    const mcpRow = async (label, host, headers, want, body, method) => {
+      try {
+        const a = await mcp(host, headers, body, method);
+        const problems = [];
+        if (a.status !== want.status) problems.push(`HTTP ${a.status}, wanted ${want.status}`);
+        if (want.refused && a.refused !== want.refused) problems.push(`refused: ${a.refused ?? "none"}, wanted ${want.refused}`);
+        if (want.www && a.www !== want.www) problems.push(`WWW-Authenticate: ${a.www ?? "none"}`);
+        if (a.text.includes(fakeToken) || a.text.includes("evil.example")) problems.push("the answer echoes a request value");
+        check(`MCP: ${label}`, problems.length === 0, problems.join("; ") || `HTTP ${a.status}${a.refused ? `, refused: ${a.refused}` : ""}`);
+      } catch (e) {
+        check(`MCP: ${label}`, false, e.message);
+      }
+    };
+    const own1 = `127.0.0.1:${port}`;
+    await mcpRow("another Host (DNS rebinding) gets the plain 400 before anything else, even with a token", `evil.example:${port}`, { authorization: `Bearer ${fakeToken}` }, { status: 400, refused: "host_not_allowed" });
+    await mcpRow("no Authorization header answers 401 with `WWW-Authenticate: Bearer` (the route is reached and refuses)", own1, {}, { status: 401, www: "Bearer" });
+    await mcpRow("a malformed token answers the same 401", own1, { authorization: "Bearer not-a-token" }, { status: 401, www: "Bearer" });
+    await mcpRow("another site's Origin is refused by the proxy (403 origin_mismatch)", own1, { origin: "https://evil.example", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "origin_mismatch" });
+    await mcpRow("Sec-Fetch-Site: cross-site is refused by the proxy (403)", own1, { "sec-fetch-site": "cross-site", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "cross_site_fetch" });
+    await mcpRow("a cookie and no Origin is refused by the proxy (403)", own1, { cookie: "spectravo_session=fake-value-for-this-check", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "no_origin_with_cookie" });
+    // the proxy lets the app's OWN Origin through; the ROUTE still refuses it (a browser must never use this door), and says nothing about the token
+    await mcpRow("the app's own Origin passes the proxy and the route itself answers 403 (no X-Spectravo-Refused: it is the route)", own1, { origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${fakeToken}` }, { status: 403 });
+    try {
+      const a = await mcp(own1, { origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${fakeToken}` });
+      check("MCP: that 403 comes from the route, not the proxy", a.status === 403 && !a.refused && /AI clients/.test(a.text), `refused header: ${a.refused ?? "none"}`);
+    } catch (e) {
+      check("MCP: that 403 comes from the route, not the proxy", false, e.message);
+    }
+    await mcpRow("a Content-Length over 256 KB is 413 without a database (the token is only shaped right, and the database is not there)", own1, { authorization: `Bearer ${fakeToken}`, "content-length": String(300_000) }, { status: 413 }, "x".repeat(300_000));
+    await mcpRow("a well-shaped token with no database behind it gets a fixed refusal, never a stack or the token", own1, { authorization: `Bearer ${fakeToken}` }, { status: 503 });
+    await mcpRow("GET /api/mcp is 405 (no stream, no session)", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "GET");
+    await mcpRow("DELETE /api/mcp is 405", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "DELETE");
+    try {
+      const a = await mcp(own1, { authorization: `Bearer ${fakeToken}` });
+      check("MCP: the answers are not cacheable", /no-store/.test(a.cache ?? ""), `cache-control: ${a.cache ?? "none"}`);
+    } catch (e) {
+      check("MCP: the answers are not cacheable", false, e.message);
+    }
+  }
+
   // ---- S-136 step 4 (live): the real built app's Content-Security-Policy and HSTS, read off the wire ---------------------
   const dirsOf = (csp) =>
     Object.fromEntries(

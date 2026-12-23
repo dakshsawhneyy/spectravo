@@ -384,6 +384,24 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(await countRows(c.id)).toBe(3 + 2); // the second call removed the last 100 old ones
   });
 
+  it("the prune never waits for rows another session holds (`skip locked`): with two old rows locked elsewhere, a call returns at once, deletes the other old rows and leaves the locked two", async () => {
+    const c = await newToken();
+    await seed(c.id, 5, "ping", "100 days");
+    const holder = await pool.connect();
+    await holder.query("begin");
+    await holder.query("select id from mcp_calls where token_id = $1 and at < now() - interval '90 days' order by id limit 2 for update", [c.id]);
+    try {
+      const res = await Promise.race([route.POST(post(c.token, PING)), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      expect(res, "the call must not wait for the locked rows").not.toBeNull();
+      expect(res!.status).toBe(200);
+      const old = (await pool.query("select count(*)::int as n from mcp_calls where token_id = $1 and at < now() - interval '90 days'", [c.id])).rows[0].n;
+      expect(old).toBe(2); // the three unlocked ones are gone, the two locked ones are still there
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+  });
+
   // ---- failure and secrecy ----------------------------------------------------------------------------------------------------------------------------------
   it("a database failure inside the call becomes a fixed 500 sentence with no detail, and the call leaves a row saying internal_error", async () => {
     const c = await newToken();
