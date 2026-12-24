@@ -15,6 +15,18 @@ Scope (Daksh, 22 Dec, `shared/v1-remaining.md` 4.2): four tiles and one card per
 - **[D]** DESIGN CHOICE: mine. Not a founder decision until Daksh says so (section 11).
 ---
 
+## BUILD NOTES, slice AN2 (S-299, 24 Dec 2026): what the code does that this text did not say, or says differently
+
+Branch `m-analytics-2` on main d145b3d. The design is unchanged; these are the places where building it fixed a detail. Each is pinned by a test named in the report (`work/builder/s299-report.md`).
+
+- **[S-299 N1] The follower retry survives one transient answer** (Skeptic S-292 N1; the Orchestrator's recommendation, **Daksh may overrule**). 5.3a step 4 said the retry is spent at the reservation and that a retry that is not `unreadable` clears the stop. A retry that ends in a timeout, a 429, a 5xx, or a next-midnight answer (a 403, an account state) neither clears the stop nor is `unreadable`: before this change follower reading ended for good on a network glitch. Now the stop stays armed and the retry is **re-armed for 24 h later**, so there is at most one follower call a day and a crash still cannot give a second one in a day (the reservation spent this one). An `unreadable` answer on the retry still ends follower reading with no date (the same request would be answered the same way); the residual (an unreadable glitch on days 4 to 6) is pinned by a test, not changed. Posts are not re-armed (they have the daily probe).
+- **The page is made from our own database only** (`src/lib/analytics/load.ts`): no platform is called when it renders and nothing is written; `src/repo-safety/analytics-boundary.test.ts` walks the import graph of the page and of `src/lib/analytics/**` and finds no provider, no `provider-http`, no queue, no worker. The shared page frame (`sv-shell`, whose Sign out form imports the Server Actions) is a named leaf of that walk, because every signed-in page wears it.
+- **"All" means the networks that are connected** (Views, 1.2): a person with only Bluesky is told "Not given by Bluesky", not "X is not read yet" about an account they never made.
+- **The follower comparison** (1.2, R7) needs a snapshot on the previous period's first day **and** on this period's first day; the separate test of the common start day was dead code and is gone.
+- **`late`** is 26 h written out in a test (not the constant compared with itself); **`login_ended`** names the day the connection last changed (`connections.updated_at`, in the person's zone), the design's "ended on 18 Dec".
+- **The nav has six links** (Q11 default): the phone layout was re-fitted (320 to 480 px, measured in Chrome): `Security` was cut off with six.
+- **Test walls:** a tick reads every connection of its platform; the tests name their own (`onlyConnections`), and a worker started by a test is walled in (a closed loopback Bluesky host unless a fake is named, and the loopback-only socket guard), because the worker now reads Bluesky for every connection in the database.
+
 ## CHANGE LOG, revision 3.1 (S-283, 24 Dec 2026): the Skeptic's J1 to J3 (S-279, APPROVE)
 
 Source: `work/skeptic/s279-analytics-recheck3.md`. Three Low items, three text edits, **no column, no cost bound, no founder question changes** (the Skeptic said so; the one number that moves is the probe count in J2, stated there). Each place carries `[S-279 Jn]`. The code of slice AN1 (branch `m-analytics`) is written against this text.
