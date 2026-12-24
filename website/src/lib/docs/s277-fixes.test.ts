@@ -76,6 +76,41 @@ describe("S-277 L1: the install time on the page is the range of every timed run
   });
 });
 
+describe("S-277 L2: the installer table has the words a WSL user really sees, and each row sends you to the right step", () => {
+  const stepsUnder = (id: string) => {
+    const b = DOCS.install.blocks;
+    const at = b.findIndex((x) => x.t === "h2" && x.id === id);
+    const s = b.slice(at + 1).find((x) => x.t === "steps");
+    return s && s.t === "steps" ? s.items.map(plainText) : [];
+  };
+  const stepOf = (id: string, re: RegExp) => stepsUnder(id).findIndex((x) => re.test(x)) + 1;
+  const installerRows = () => {
+    const tb = DOCS.troubleshooting.blocks.find((b) => b.t === "table" && b.head[0] === "You see");
+    return tb && tb.t === "table" ? tb.rows.map((r) => r.map(plainText)) : [];
+  };
+
+  it("the step numbers are looked up on the Install page, not typed twice (not vacuous: all three exist)", () => {
+    expect(stepOf("windows", /Get Docker inside Ubuntu/)).toBeGreaterThan(0);
+    expect(stepOf("macos", /Docker Desktop for Mac/)).toBeGreaterThan(0);
+    expect(stepOf("linux", /Docker Engine and the Compose plugin/)).toBeGreaterThan(0);
+  });
+
+  it("has a row for 'Docker is not available inside WSL' (the sentence install.sh prints in Ubuntu on Windows)", () => {
+    expect(fact("install.noWslDocker")).toBe("Docker is not available inside WSL (no 'docker' command found).");
+    expect(installerRows().map((r) => r[0])).toContain(fact("install.noWslDocker"));
+  });
+
+  it("the WSL row says step 2 under Windows 11, and the plain 'not installed' row says the macOS and Linux steps (it is step 1 there, not step 2)", () => {
+    const rows = installerRows();
+    const wsl = rows.find((r) => r[0] === fact("install.noWslDocker"));
+    const plain = rows.find((r) => r[0] === fact("install.noDocker"));
+    expect(wsl?.[1]).toContain(`step ${stepOf("windows", /Get Docker inside Ubuntu/)} under Windows 11`);
+    expect(plain?.[1]).toContain(`step ${stepOf("macos", /Docker Desktop for Mac/)} under macOS`);
+    expect(plain?.[1]).toContain(`step ${stepOf("linux", /Docker Engine and the Compose plugin/)} under Linux`);
+    expect(plain?.[1]).not.toContain("step 2 of your computer");
+  });
+});
+
 describe("S-277 F2: what the app really does with paused LinkedIn posts after a reconnect (up to 15 minutes late goes out; it is not 'never sent late')", () => {
   const grace = Number(/DEFAULT_MISSED_GRACE_MINUTES = (\d+);/.exec(readRepoFile("src/lib/schedule-policy.ts") ?? "")?.[1]);
 

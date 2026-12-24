@@ -53,7 +53,8 @@ export const TROUBLESHOOTING: DocPage = {
       t: "table",
       head: ["You see", "Do this"],
       rows: [
-        [fact("install.noDocker"), "Install Docker first: step 2 of your computer in [Install](/docs/install/)."],
+        [fact("install.noDocker"), "Install Docker first: step 1 under macOS or step 1 under Linux in [Install](/docs/install/)."],
+        [fact("install.noWslDocker"), "You are in Ubuntu on Windows, and Docker is not in it yet. Install Docker inside Ubuntu: step 2 under Windows 11 in [Install](/docs/install/). Then open a NEW Ubuntu window and run the installer again. (The installer also names Docker Desktop's WSL integration; that way is untested.)"],
         [fact("install.dockerStopped"), "Start it. Linux: `sudo systemctl start docker`. Docker Engine inside WSL: `sudo service docker start`. Docker Desktop: open it and wait until it says it is running."],
         [fact("install.permission"), "Linux: `sudo usermod -aG docker \"$USER\"`, then log out and in."],
         [fact("install.portBusy"), "Run the command the installer prints, or use the next port, as it says."],

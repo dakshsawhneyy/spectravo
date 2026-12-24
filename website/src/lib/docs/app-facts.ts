@@ -42,7 +42,7 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "install.portWindows", file: "docs/install.md", text: "Port 3000 is already in use by a program on Windows." },
   { id: "install.dockerStopped", file: "docs/install.md", text: "Docker is installed but not running." },
   { id: "install.noDocker", file: "docs/install.md", text: "Docker is not installed (no 'docker' command found)." },
-  { id: "install.noWslDocker", file: "docs/install.md", text: "Docker is not available inside WSL" },
+  { id: "install.noWslDocker", file: "install.sh", text: "Docker is not available inside WSL (no 'docker' command found)." },
   { id: "install.permission", file: "docs/install.md", text: "Docker is installed, but your user is not allowed to talk to it." },
   { id: "install.gitBash", file: "docs/install.md", text: "This is Git Bash on Windows, and there is no Docker here." },
   { id: "install.macUntested", file: "docs/install.md", text: "**Untested**: nobody has run this on a Mac." },
