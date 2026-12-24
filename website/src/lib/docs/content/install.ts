@@ -105,7 +105,7 @@ export const INSTALL: DocPage = {
       ],
     },
     { t: "p", text: "The first time you open the address, Spectravo asks you to create the one account it will have. After that, [connect Bluesky](/docs/connect-bluesky/)." },
-    { t: "p", text: "**How long?** On the test PC (20 CPU cores), an install took 19 to 65 seconds once Docker's base images were downloaded, and 118 seconds when built from nothing. The first download of the base images is not in those numbers, and no slower computer was timed. If you would rather read the script first, it is [install.sh](repo:install.sh): plain shell, a few minutes to read." },
+    { t: "p", text: "**How long?** Plan for a few minutes. On the test PC (20 CPU cores), timed installs took between 19 and 144 seconds. The longest, 144 seconds, was with Docker's base images already downloaded, so how long yours takes depends on your computer, on what Docker has already stored, and on how busy the computer is. The first download of the base images is not in those numbers, and no slower computer was timed. If you would rather read the script first, it is [install.sh](repo:install.sh): plain shell, a few minutes to read." },
 
     { t: "h2", id: "back-up", text: "Back up .env" },
     {

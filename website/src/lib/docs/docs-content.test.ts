@@ -146,13 +146,10 @@ describe("plain words, and nothing that is not true today", () => {
     expect(phrases.some((p) => visible("Install in 10 minutes").includes(p))).toBe(true);
   });
 
-  it("the install page's numbers are the README's numbers, and it does not promise a time", () => {
+  it("the install page does not promise a time (the timed seconds it does name are checked in s277-fixes.test.ts, S-277 L1)", () => {
     const t = text("install");
-    for (const n of ["19 to 65 seconds", "118 seconds"]) {
-      expect(t).toContain(n);
-      expect(fact("readme.timing")).toContain(n);
-    }
     expect(t).toContain("Plan for a few minutes");
+    expect(fact("readme.timing")).toContain("19 to 65 seconds");
   });
 
   it("the front page's platform table is the site's own list", () => {

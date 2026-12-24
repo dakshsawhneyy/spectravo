@@ -1,7 +1,7 @@
 {
   "_about": "Phrases the docs pages must NOT say, because they are not true today or are a promise nobody has made (S-276). Read by src/lib/docs/docs-content.test.ts and by scripts/check-export.mjs (the built docs pages' visible text, together with src/lib/tools/not-true-yet.json). When one becomes true, delete its row and rewrite the page on purpose.",
   "claims": [
-    { "phrase": "10 minutes", "why": "no install was timed at 10 minutes: the timed runs were 19 to 118 seconds on one fast PC, and Docker setup was not timed" },
+    { "phrase": "10 minutes", "why": "no install was timed at 10 minutes: the timed runs were 19 to 144 seconds on one fast PC, and Docker setup was not timed" },
     { "phrase": "ten minutes", "why": "same as '10 minutes'" },
     { "phrase": "X works", "why": "there is no X provider in the app yet" },
     { "phrase": "works with X", "why": "there is no X provider in the app yet" },

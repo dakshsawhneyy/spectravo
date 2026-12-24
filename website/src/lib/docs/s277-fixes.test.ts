@@ -40,6 +40,42 @@ describe("S-277 F1: the second-copy command works as written, in the folder wher
   });
 });
 
+describe("S-277 L1: the install time on the page is the range of every timed run on the test PC, not the README's two numbers", () => {
+  // every install ever timed on the test PC (20 cores): README's runs, and the two later ones that were longer than the README said
+  const RUNS = [
+    { seconds: 19, where: "README, base images downloaded" },
+    { seconds: 65, where: "README, base images downloaded" },
+    { seconds: 118, where: "README, built from nothing" },
+    { seconds: 144, where: "S-277 Skeptic run1, base image and npm layer cached" },
+    { seconds: 74, where: "S-287 second-copy run, base image cached" },
+  ];
+  const howLong = () => {
+    const l = lines("install").find((x) => x.startsWith("How long?"));
+    expect(l, "the 'How long?' paragraph").toBeDefined();
+    return l as string;
+  };
+
+  it("names the shortest and the longest timed run, and no second that was not timed", () => {
+    const secs = RUNS.map((r) => r.seconds);
+    const [lo, hi] = [Math.min(...secs), Math.max(...secs)];
+    expect(howLong()).toContain(`between ${lo} and ${hi} seconds`);
+    const named = [...howLong().matchAll(/(\d+) seconds/g)].map((m) => Number(m[1]));
+    expect(named.length).toBeGreaterThan(0);
+    for (const n of named) expect(secs, `${n} seconds is not a timed run`).toContain(n);
+  });
+
+  it("does not repeat the README's too-short range, and still says to plan for a few minutes", () => {
+    expect(text("install")).not.toContain("19 to 65 seconds");
+    expect(text("install")).toContain("Plan for a few minutes");
+    expect(howLong()).toContain("no slower computer was timed");
+  });
+
+  it("the README's own two numbers are among the runs (so the list above is the README's plus the later runs)", () => {
+    expect(fact("readme.timing")).toContain("19 to 65 seconds");
+    expect(fact("readme.timing")).toContain("118 seconds");
+  });
+});
+
 describe("S-277 F2: what the app really does with paused LinkedIn posts after a reconnect (up to 15 minutes late goes out; it is not 'never sent late')", () => {
   const grace = Number(/DEFAULT_MISSED_GRACE_MINUTES = (\d+);/.exec(readRepoFile("src/lib/schedule-policy.ts") ?? "")?.[1]);
 
