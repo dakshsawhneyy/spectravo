@@ -86,6 +86,15 @@ describe("the numbers (R1, R6)", () => {
     const bad2 = JSON.parse(JSON.stringify(s));
     bad2.platforms.x.n = 1;
     expect(sumProblems(bad2).length).toBeGreaterThan(0);
+    // each rule on its own: a platform whose own boxes do not add up (the total and the platform total still agree) ...
+    const bad3 = JSON.parse(JSON.stringify(s));
+    bad3.platforms.bluesky.boxes.sent += 1;
+    expect(sumProblems(bad3).join()).toMatch(/bluesky: the six boxes add up/);
+    // ... and platforms that do not add up to the total (every set of boxes is right on its own)
+    const bad4 = JSON.parse(JSON.stringify(s));
+    bad4.platforms.bluesky.boxes.sent += 1;
+    bad4.platforms.bluesky.n += 1;
+    expect(sumProblems(bad4).join()).toMatch(/the platforms add up to 10, not to 9/);
   });
   it("a valid ledger made of these lines passes the schema (the fixture builder is honest)", () => {
     expect(validateLedger(ledgerOf([L(), L({ outcome: "waiting" })]))).toEqual([]);
