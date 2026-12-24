@@ -11,7 +11,9 @@
     "test": "vitest run",
     "check:export": "node scripts/check-export.mjs",
     "check:browser": "node scripts/check-browser.mjs",
-    "check:sources": "node scripts/check-sources.mjs"
+    "check:sources": "node scripts/check-sources.mjs",
+    "check:record": "node scripts/check-record.mjs",
+    "record": "node scripts/make-record.mjs"
   },
   "dependencies": {
     "geist": "^1.9.2",
