@@ -60,7 +60,7 @@
     },
     "website/public/art/buddy-live.webp": {
       "sha256": "911526bd12b37e34f61377959e88f447f7ee239c6e5d1bcaa99e1a9e4a3a0fea",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/art/buddy-post.webp": {
       "sha256": "b7998084944f74cadaae08c238502686dfbf3c7996aa075b2600a843f19b1790",
@@ -84,7 +84,7 @@
     },
     "website/public/art/face-live.webp": {
       "sha256": "be730b4db621d5bef3bc5ee68a81a49a102ca24f8b188bef4f5869afd8cc1a95",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/art/face-post.webp": {
       "sha256": "d0514c003bcc4cb431bd16cf82fc7d463ed479baf1c9366ade4cd0051c4bec58",
@@ -104,59 +104,59 @@
     },
     "website/public/og.png": {
       "sha256": "84565114a8b35980156ea7a6665830fd6d79d230b188f47f59f75627d995d13b",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/app-posts.webp": {
       "sha256": "47a16ac6ce3ae5d652e357417e540149875d990ecb487a1f09f7562804ba737c",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/app-schedule.webp": {
       "sha256": "143ab100f381fb2aaf1313efd72654386c80b332fa827454e4f6b83e61ad1b2d",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/crop-failed.png": {
       "sha256": "63e23e0704d957fca83c9df3f3347a97bc671859e292b1842ff32330ee1e039a",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/crop-scheduled.png": {
       "sha256": "d17de449564efc9bf66f6597e31528e766d1baa725a9a95faa4f2aad7635a3a7",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/crop-unsure.png": {
       "sha256": "6a1e340d9392f7cff1c838251ca6844cd2bff49a7425b68bd3d4a93c2b67bf67",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/home-empty.webp": {
       "sha256": "eb7192402c509ad75a2275fa3844abc6b305a583163244e5f7175b0152349010",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/page-failed.webp": {
       "sha256": "2368c79733931fc10c25a83791477213314d55009984e9dfc6c790d1ed67f9ce",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/page-live.webp": {
       "sha256": "4563be3957f03ce85697902c9804c879047dd70bf8bd7c33419d716f50c77879",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/page-scheduled.webp": {
       "sha256": "46c63c3327b2fd0f1ab8a2c4e40ce8e393e76d4e705a10eaf0ef2b789f2aeca9",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/page-unsure.webp": {
       "sha256": "2c588c53970078392a37d9c8a1459d124e78e9b33d34022e3f7b9c4bb6f987ec",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/posts-list.webp": {
       "sha256": "2fef2d6654f233d0f52f22ab2318a0ccc927b3419e96928adf7b3146fce4908f",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/public/shots/schedule.webp": {
       "sha256": "6f603023d1190fb36fc539494904cc9146dd092861ead46ea145322d3e75c317",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     },
     "website/src/app/icon.svg": {
       "sha256": "5099b582f790f4ce4c667c37dc9f7761614e0b5eabeade0d59bf1ea866805d79",
-      "signoff": "PENDING"
+      "signoff": "Daksh 2026-12-23 (looked at all 16 on the contact sheet)"
     }
   }
 }
