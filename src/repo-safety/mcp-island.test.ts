@@ -96,3 +96,17 @@ describe("S-270 the MCP code is an island (direct imports, no print, no session,
     });
   });
 });
+
+// S-297 (design 2.6, R5): a platform's own words for why a post failed (`publish_attempts.error_message`) never reach an AI client: no MCP file selects the column, and the one
+// place the status words take it is given `null`. A behaviour test (cannot-publish / tools.int) sees only what is RETURNED; this sees what is SELECTED.
+describe("S-297: publish_attempts.error_message is never selected by MCP code", () => {
+  it("no non-test MCP file mentions the column, and the only errorMessage in the status-word input is the literal null", () => {
+    const offenders: string[] = [];
+    for (const f of files) {
+      const code = strip(readFileSync(f, "utf8"));
+      if (/error_message/i.test(code)) offenders.push(`${path.relative(root, f)}: error_message`);
+      for (const m of code.matchAll(/errorMessage\s*:\s*([^,}\s]+)/g)) if (m[1] !== "null") offenders.push(`${path.relative(root, f)}: errorMessage: ${m[1]}`);
+    }
+    expect(offenders).toEqual([]);
+  });
+});

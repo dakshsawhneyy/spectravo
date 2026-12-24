@@ -197,6 +197,35 @@ describe.skipIf(!url)("S-297: the guarded write path (real Postgres)", () => {
     expect(again.result!.structuredContent.rejected[0].message).toMatch(/already used for a different draft/);
   });
 
+  it("12 (W2): the owner saves and then puts the SAME words back (the revision moved, the content is the AI's again): the same request_id is still refused, not 'replayed'; update and discard stay refused", async () => {
+    const request_id = randomUUID();
+    const made = await create([{ text: "words that come back", platforms: ["bluesky"], request_id }]);
+    const id = made.result!.structuredContent.cards[0].post_id as string;
+    await ownerEdits(id, "something else for a moment");
+    await ownerEdits(id, "words that come back");
+    const before = await post(id);
+    expect(before).toMatchObject({ body: "words that come back", revision: 3 });
+    const again = await create([{ text: "words that come back", platforms: ["bluesky"], request_id }]);
+    expect(again.result!.isError).toBe(true);
+    expect(again.result!.structuredContent.summary.replayed).toBe(0);
+    expect(again.result!.structuredContent.rejected[0].message).toMatch(/already used for a different draft/);
+    expect(reasonOf(await update({ post_id: id, base_revision: 3, text: "AI rewrites after the owner" }))).toBe("touched");
+    expect(await post(id)).toEqual(before);
+  });
+
+  it("12 (W13): discard_draft with a revision that is not the draft's is refused as stale and deletes nothing; with the right one it deletes", async () => {
+    const made = await create([{ text: "discard needs the revision", platforms: ["bluesky"] }]);
+    const id = made.result!.structuredContent.cards[0].post_id as string;
+    for (const wrong of [2, 99]) {
+      const r = await discard({ post_id: id, base_revision: wrong });
+      expect(r.result!.isError, `base ${wrong}`).toBe(true);
+      expect(reasonOf(r), `base ${wrong}`).toBe("stale");
+    }
+    expect(await countPostsOf(id)).toBe(1);
+    expect(reasonOf(await discard({ post_id: id, base_revision: 1 }))).toBeUndefined();
+    expect(await countPostsOf(id)).toBe(0);
+  });
+
   it("12: a post that was not made through MCP (a composer draft) is refused by update and discard, with the same sentence for a post that does not exist in this workspace", async () => {
     const own = await p.draft("the owner's composer draft");
     const before = await post(own.postId);

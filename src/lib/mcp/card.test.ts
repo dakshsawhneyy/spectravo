@@ -60,7 +60,8 @@ describe("shapeCard", () => {
     const main = "w".repeat(500);
     const c = shapeCard(input({ main, tabs: [tab("bluesky"), tab("x", { included: false, used: undefined, limit: undefined, ok: undefined, problems: undefined }), tab("linkedin")] }), BASE);
     expect(c.status).toBe("draft");
-    expect(c.tile.title).toHaveLength(TITLE_CHARS);
+    expect(TITLE_CHARS).toBe(80); // the number itself is the contract: a tile title is 80 characters
+    expect(c.tile.title).toHaveLength(80);
     expect(c.tile.snippet).toHaveLength(SNIPPET_CHARS);
     expect(c.tile.badges).toEqual(["bluesky", "linkedin"]);
     expect(c.open_url).toBe(`${BASE}/compose/${ID}`);
