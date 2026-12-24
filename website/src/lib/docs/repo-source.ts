@@ -1,8 +1,8 @@
 // Reads a file of the repository the way the docs tests need it (tests only; never imported by a page).
 //   - If this checkout already contains the commit the docs were written against (the commit named in DOCS_WRITTEN_AGAINST), the WORKING TREE is the truth: when the app's
 //     words change later, a test fails and names the page to update.
-//   - If it does not (this branch was cut before that commit), the file is read AT that commit with `git show`, so quotes are checked against the
-//     app they describe and not against an older copy.
+//   - If it does not (this branch was cut before that commit), the file is read AT that commit with `git show`, so a lookup still works; but
+//     s293-fixes.test.ts then FAILS on purpose (S-288 N1): the facts would be checked against a tree that never ships, so merge main first.
 //   - If the commit is not in the clone at all (a shallow CI clone), the working tree is used.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";

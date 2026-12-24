@@ -52,6 +52,11 @@ describe("S-288 N1 (why it stayed hidden): the facts are read from the working t
     expect(onDisk.length).toBeGreaterThan(1000);
     expect(readRepoFile("src/lib/status-words.ts")).toBe(onDisk);
   });
+
+  it("the website README names the same commit as the footer (it said 11e4c18 after the footer moved on)", () => {
+    const readme = fs.readFileSync(path.join(ROOT, "website/README.md"), "utf8");
+    expect(readme).toContain(`main ${DOCS_WRITTEN_AGAINST.commit}`);
+  });
 });
 
 describe("S-288 N2: the where-to-run page does not say the home page has a sentence only Settings has", () => {
