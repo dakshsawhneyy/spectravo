@@ -58,13 +58,13 @@ export function Blocks({ blocks }: { blocks: Block[] }) {
           case "note": {
             const t = TONE[b.tone];
             return (
-              <aside key={i} className={`mt-6 rounded-2xl p-5 ${t.box}`}>
+              <div key={i} role="note" className={`mt-6 rounded-2xl p-5 ${t.box}`}>
                 <p className={`font-mono text-[12px] uppercase tracking-wider ${t.chip}`}>{t.label}</p>
                 <p className="mt-1 text-[16px] font-semibold text-fg">{b.title}</p>
                 <p className="mt-1 text-[15.5px] leading-relaxed text-fg/80">
                   <Inline text={b.text} />
                 </p>
-              </aside>
+              </div>
             );
           }
           case "table":
