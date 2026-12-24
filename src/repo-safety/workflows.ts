@@ -10,6 +10,11 @@ function asObject(value: unknown): Json {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 }
 
+/** S-275 L4: which files in `.github/workflows/` the repository lints. Case-insensitive, so a `x.YML` is never skipped (failing closed costs nothing). */
+export function isWorkflowFileName(file: string): boolean {
+  return /\.ya?ml$/i.test(file);
+}
+
 /** Triggers as an object whatever shape the YAML used (`on: push`, `on: [push, pull_request]`, `on: {push: ...}`). */
 export function triggersOf(workflow: Json): Json {
   const on = workflow.on ?? workflow.true; // YAML 1.1 parsers turn `on` into the boolean true

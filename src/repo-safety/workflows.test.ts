@@ -3,7 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { listRepoFiles, readRepoFile, repoRoot } from "./repo";
-import { lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow, triggersOf, usesOf } from "./workflows";
+import { isWorkflowFileName, lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow, triggersOf, usesOf } from "./workflows";
 
 const SHA = "11d5960a326750d5838078e36cf38b85af677262";
 
@@ -113,7 +113,12 @@ describe("62a the secret-scan workflow rules (break-it)", () => {
 
 describe("62g the real workflows in this repository", () => {
   const dir = path.join(repoRoot, ".github", "workflows");
-  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
+  const files = readdirSync(dir).filter(isWorkflowFileName);
+
+  it("S-275 L4: the file filter ignores case (a `.YML` or `.Yaml` file is linted too, nothing that is not a yml/yaml file is)", () => {
+    for (const f of ["x.yml", "x.yaml", "x.YML", "x.YAML", "x.Yml", "pages.yml"]) expect(isWorkflowFileName(f), f).toBe(true);
+    for (const f of ["x.yml.bak", "x.txt", "yml", "x.yml ", "x.ymll", "README.md", ""]) expect(isWorkflowFileName(f), f).toBe(false);
+  });
 
   it("finds the workflows", () => {
     expect(files).toContain("secret-scan.yml");
