@@ -322,4 +322,30 @@ describe("reserveCall: the retry is spent by the CALL (5.3a step 4)", () => {
     expect(reserveCall(armed, "posts", "normal")).toBe(armed);
     expect(kindOf(reserveCall(armed, "followers", "retry"), "followers")).toEqual(emptyKindState());
   });
+
+  // [S-292 N2] the worker contract (S-291 report 4a) says the FOLLOWER retry is spent at reservation too. Mutant N5 (`reserveCall` leaves the follower
+  // retry alone) survived the full suite: nothing armed the follower kind and then reserved. Here it is armed, reserved, and the answer is a timeout.
+  describe("[S-292 N2] the FOLLOWER retry is spent at reservation", () => {
+    const armedF = apply(emptyState(), fol("unreadable"), fol("unreadable", at(10, 9, 25)));
+    it("armed followers state: the stop and its retry date are there", () => {
+      expect(armedF.followers).toMatchObject({ unreadableVersion: READER_VERSION, unreadableRetryAt: at(11, 9, 25) });
+    });
+    it("reserveCall(.., followers, retry) clears the FOLLOWER retry date at once, keeps the stop, and leaves the posts kind alone", () => {
+      const r = reserveCall(armedF, "followers", "retry");
+      expect(r.followers.unreadableRetryAt).toBeNull();
+      expect(r.followers.unreadableVersion).toBe(READER_VERSION);
+      expect(r.posts).toEqual(armedF.posts);
+    });
+    it("a crash between the reservation and the answer leaves NO retry: the reserved state is what the next tick reads", () => {
+      expect(reserveCall(armedF, "followers", "retry").followers.unreadableRetryAt).toBeNull();
+      // a probe or a normal call never spends it, for this kind too
+      expect(reserveCall(armedF, "followers", "normal")).toBe(armedF);
+    });
+    it("the state right after the reservation (before any answer) holds the stop with NO retry date", () => {
+      const reserved = reserveCall(armedF, "followers", "retry");
+      // no answer was applied: this is the state a restarted worker reads
+      expect(stopHolds(reserved.followers)).toBe(true);
+      expect(reserved.followers.unreadableRetryAt).toBeNull();
+    });
+  });
 });
