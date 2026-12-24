@@ -236,7 +236,8 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
         process.env.APP_BASE_URL = base;
         jar.headers = new Headers({ host, "x-forwarded-proto": base.startsWith("https") ? "https" : "http" });
         const html = await render();
-        expect(html, base).toContain("its login has no rate limiting yet");
+        expect(html, base).toContain("failed sign-ins are rate limited");
+        expect(html, base).not.toContain("no rate limiting");
         expect(html, base).toContain("ssh -L 3000:127.0.0.1:3000 you@your-server");
         expect(disabled(html, "Connect LinkedIn"), base).toBe(true);
       }
@@ -244,7 +245,7 @@ describe.skipIf(!url)("the LinkedIn connect page (tests 23, 24, 28, 43, 65)", ()
       process.env.M5_ALLOW_NON_LOOPBACK = "1";
       jar.headers = new Headers({ host: "spectravo.example.com", "x-forwarded-proto": "https" });
       const html = await render();
-      expect(html).not.toContain("its login has no rate limiting yet");
+      expect(html).not.toContain("failed sign-ins are rate limited");
     });
   });
 

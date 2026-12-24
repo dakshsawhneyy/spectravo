@@ -5,6 +5,18 @@ import { describe, expect, it, vi } from "vitest";
 // A route handler is imported and CALLED below (with no session), so the headers/cookies it reads must be an empty jar.
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => {}, delete: () => {} }), headers: async () => ({ get: () => null }) }));
 
+// S-249 (S-199 R1): a handler called with no cookie must refuse BEFORE it touches the database. Any use of the pool or of drizzle is recorded
+// here and throws, so a route that writes first and checks the session after is caught even when it swallows the error (the record stays).
+// (With no cookie, getCurrentUser() answers null without a query, so a correct handler never gets here.)
+const dbTouches = vi.hoisted(() => [] as string[]);
+vi.mock("@/lib/db", () => {
+  const touch = (what: string): never => {
+    dbTouches.push(what);
+    throw new Error(`the database was used: ${what}`);
+  };
+  return { getPool: () => touch("getPool()"), getDb: () => touch("getDb()") };
+});
+
 // S-136 step 2: the list of every state-changing entry point in docs/security.md must be the list the code really has.
 // Scans src/app for (a) the exported functions of every "use server" file, (b) every route.ts method. A new action or route that is not
 // in the table fails here; so does a row for something that no longer exists, a row that is not marked "covered", and an action that
@@ -14,12 +26,15 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, s
 //   * route.ts: the scanner reads the source text for `export [async] function METHOD`, `export const METHOD =`; ANY other export shape
 //     (`export default`, `export { POST }`, `export * from`, a re-export) fails "the scanner sees every export" because its body could not be read.
 //     A second, independent check imports every route module and compares its real exports with what the text scan found, and CALLS every
-//     non-GET handler with no cookie: it must answer 401 or 403 (a handler that answers anything else, or throws, fails).
+//     non-GET handler with no cookie: it must answer 401 or 403 (a handler that answers anything else, or throws, fails) AND must not have
+//     touched the database (S-249, S-199 R1: a write before the refusal fails), and no database/write call may stand in the code before the check.
+//     A route file may be route.ts, route.tsx, route.js, route.jsx, route.mjs or route.cjs (S-249, S-199 R2). Next serves .ts, .tsx, .js and .jsx with its default pageExtensions; .mjs and .cjs are read too as extra cover (S-280 L1).
 //   * The session check in an action or a non-GET route must be `const x = await getCurrentUser(); if (!x) ...` (comments do not count).
 //   * NOT seen: whether the `if (!x)` branch really refuses (the call-with-no-cookie test only runs route handlers, not Server Actions: those are
 //     covered by their own int tests), and Server Actions exported in a shape other than `export async function` (Next requires that shape in a
 //     "use server" file, which is why the text scan is enough there). A handler that is wrapped (`export const POST = withAuth(...)`) is found, but
-//     its body is the wrapper call: the no-cookie call is what proves it.
+//     its body is the wrapper call: the no-cookie call is what proves it. The no-cookie call also does not see a write that bypasses `@/lib/db`
+//     (a route or helper with its own `pg` client) or one deferred past the answer (`setTimeout`) (S-280 L2; docs/security.md "Not seen").
 
 const root = path.resolve(__dirname, "../..");
 /** The one GET that writes (M5): the platform redirects the browser to it; the one-time `state` is its protection (see docs/security.md). */
@@ -33,7 +48,12 @@ function walk(dir: string): string[] {
   });
 }
 const rel = (p: string) => path.relative(path.join(root, "src/app"), p).split(path.sep).join("/");
-const files = walk(path.join(root, "src/app")).filter((f) => /\.(ts|tsx)$/.test(f));
+/** Every source extension Next can serve a route or an action from (S-249, S-199 R2: it serves route.js as well as route.ts). */
+const SRC_EXT = "ts|tsx|js|jsx|mjs|cjs";
+const ROUTE_FILE = new RegExp(`(^|/)route\\.(${SRC_EXT})$`);
+/** A table key of a route handler, whatever the extension of its file: `api/x/route.ts#POST`, `api/x/route.js#POST`. */
+const isRouteKey = (key: string) => new RegExp(`(^|/)route\\.(${SRC_EXT})#`).test(key);
+const files = walk(path.join(root, "src/app")).filter((f) => new RegExp(`\\.(${SRC_EXT})$`).test(f));
 
 type Found = { key: string; body: string };
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -72,7 +92,7 @@ function scan(): Found[] {
       unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
       for (const b of bodies(src, marks)) out.push({ key: `${rel(f)}#${b.name}`, body: b.body });
     }
-    if (/(^|\/)route\.ts$/.test(rel(f))) {
+    if (ROUTE_FILE.test(rel(f))) {
       const { marks, unseen } = exportMarks(src);
       unseen.forEach((u) => unseenShapes.push(`${rel(f)}: ${u}`));
       for (const b of bodies(src, marks)) {
@@ -98,6 +118,19 @@ const checksSession = (body: string) => {
   return a || b;
 };
 
+/**
+ * S-249 (S-199 R1): the first thing a handler may do is the session check. What stands in the code BEFORE `await getCurrentUser()` must not use the
+ * database, send a job, call out, or write a file: returns the first such word it finds, or null. (A `getCurrentUser()` the code does not
+ * even have is reported as "no session check" so the answer is never a silent null.) Comments are removed first.
+ */
+const SIDE_EFFECT = /\b(getPool|getDb|boss|fetch|writeFile|writeFileSync|appendFile|unlink|spawn|execFile)\b|\.(query|connect|insert|update|delete|send|execute)\(|insert\s+into|delete\s+from|update\s+\w+\s+set/;
+const sideEffectBeforeCheck = (body: string): string | null => {
+  const code = stripComments(body);
+  const at = code.search(/await\s+getCurrentUser\(\)/);
+  if (at < 0) return "no session check";
+  return SIDE_EFFECT.exec(code.slice(0, at))?.[0] ?? null;
+};
+
 type Row = { key: string; kind: string; session: string; csrf: string };
 function table(): Row[] {
   const section = docs.slice(docs.indexOf("## CSRF: every route"));
@@ -116,7 +149,7 @@ describe("S-136 CSRF route inventory", () => {
 
   it("finds the entry points (the scan itself works: 29 Server Actions, 3 route handlers today)", () => {
     expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(29);
-    expect(found.filter((f) => f.key.includes("route.ts#"))).toHaveLength(3);
+    expect(found.filter((f) => isRouteKey(f.key))).toHaveLength(3);
   });
 
   it("every action and route handler in the code is listed in docs/security.md", () => {
@@ -161,13 +194,16 @@ describe("S-136 CSRF route inventory", () => {
   // S-184 item 1 (S-136 F1): /api/hello was a POST route anybody who could reach the port could call (queued a job, read the log). The rule
   // that closes the class, not only that route: a route handler that is not a plain read must check the session.
   it("every route handler that is not a GET checks the session (a write route with no session check is found, in every export shape the scanner can read)", () => {
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && !x.key.endsWith("#GET"))) expect(checksSession(f.body), f.key).toBe(true);
+    for (const f of found.filter((x) => isRouteKey(x.key) && !x.key.endsWith("#GET"))) {
+      expect(checksSession(f.body), f.key).toBe(true);
+      expect(sideEffectBeforeCheck(f.body), `${f.key}: nothing may use the database, a job queue or the network before the session check`).toBeNull();
+    }
   });
 
   it("the only route handlers that skip the session are the public health check and the OAuth callback (which is protected by its one-time state): nothing else is open", () => {
-    const open = rows.filter((r) => r.key.includes("route.ts#") && !r.session.startsWith("yes")).map((r) => r.key);
+    const open = rows.filter((r) => isRouteKey(r.key) && !r.session.startsWith("yes")).map((r) => r.key);
     expect(open).toEqual(["api/health/route.ts#GET"]);
-    for (const f of found.filter((x) => x.key.includes("route.ts#") && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
+    for (const f of found.filter((x) => isRouteKey(x.key) && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
   });
 
   it("api/hello is gone: no folder, no row in docs/security.md, and nothing in the repo posts to it", () => {
@@ -187,11 +223,11 @@ describe("S-136 CSRF route inventory", () => {
     expect(unseenShapes).toEqual([]);
   });
 
-  const modules = import.meta.glob("../app/**/route.ts") as Record<string, () => Promise<Record<string, unknown>>>;
+  const modules = import.meta.glob("../app/**/route.{ts,tsx,js,jsx,mjs,cjs}") as Record<string, () => Promise<Record<string, unknown>>>;
   const routeRel = (k: string) => k.replace("../app/", "");
 
   it("what each route module REALLY exports (it is imported) is exactly what the text scan found: nothing is hidden from the table", async () => {
-    expect(Object.keys(modules).length).toBe(files.filter((f) => /(^|\/)route\.ts$/.test(rel(f))).length);
+    expect(Object.keys(modules).length).toBe(files.filter((f) => ROUTE_FILE.test(rel(f))).length);
     for (const [k, load] of Object.entries(modules)) {
       const real = Object.keys(await load()).filter((n) => METHODS.includes(n)).sort();
       const text = found.filter((f) => f.key.startsWith(`${routeRel(k)}#`)).map((f) => f.key.split("#")[1]).sort();
@@ -199,17 +235,20 @@ describe("S-136 CSRF route inventory", () => {
     }
   });
 
-  it("every route handler that is not a GET, called with no cookie at all, answers 401 or 403 (does not run, does not throw, does not answer 200)", async () => {
+  it("every route handler that is not a GET, called with no cookie at all, answers 401 or 403 (does not run, does not throw, does not answer 200) and has not touched the database", async () => {
     for (const [k, load] of Object.entries(modules)) {
       const mod = await load();
       for (const m of METHODS.filter((x) => x !== "GET" && x !== "HEAD" && typeof mod[x] === "function")) {
         let status: number | string;
+        dbTouches.length = 0;
         try {
           const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m }), { params: Promise.resolve({ platform: "x" }) })) as Response;
           status = res.status;
         } catch (e) {
           status = `threw: ${(e as Error).message.slice(0, 80)}`;
         }
+        // S-199 R1: "0 rows written" is what the Skeptic's fix suggestion asked for. With no cookie a correct handler never reaches the database at all.
+        expect(dbTouches, `${routeRel(k)}#${m} with no cookie used the database BEFORE it refused (a write ahead of the session check)`).toEqual([]);
         expect([401, 403], `${routeRel(k)}#${m} with no cookie answered ${status}`).toContain(status);
       }
     }
@@ -217,6 +256,25 @@ describe("S-136 CSRF route inventory", () => {
 
   // The helpers themselves: each way the Skeptic (S-185 K1c, K1d, K2b, K2c) and others could add a route that the old scan did not see.
   describe("the scanner's own helpers (fixtures: a route nobody can see by the old regex must be seen, a fake check must not pass)", () => {
+    it("S-249 R2: a route file is route.ts, .tsx, .js or .jsx (what Next serves) or .mjs or .cjs (read as extra cover, Next does not serve them), and nothing else", () => {
+      for (const ok of ["api/ping/route.js", "route.ts", "api/a/b/route.tsx", "api/x/route.jsx", "api/x/route.mjs", "api/x/route.cjs"]) expect(ROUTE_FILE.test(ok), ok).toBe(true);
+      for (const no of ["api/ping/reroute.js", "api/ping/route.json", "api/ping/route.test.ts", "api/ping/route.d.ts", "api/ping/routes.js"]) expect(ROUTE_FILE.test(no), no).toBe(false);
+      expect(isRouteKey("api/ping/route.js#POST")).toBe(true);
+      expect(isRouteKey("api/export/route.ts#GET")).toBe(true);
+      expect(isRouteKey("settings/actions.ts#saveAction")).toBe(false);
+    });
+
+    it("S-249 R1: a database or write call BEFORE the session check is found; one after it, or in a comment, is not", () => {
+      const checkThenWrite = "export async function POST() {\n  const user = await getCurrentUser();\n  if (!user) return new Response('no', { status: 401 });\n  await getPool().query('insert into hello_log (message) values ($1)', ['x']);\n  return new Response('ok');\n}";
+      expect(sideEffectBeforeCheck(checkThenWrite)).toBeNull();
+      const writeThenCheck = "export async function POST() {\n  await getPool().query('insert into hello_log (message) values ($1)', ['x']);\n  const user = await getCurrentUser();\n  if (!user) return new Response('no', { status: 401 });\n  return new Response('ok');\n}";
+      expect(sideEffectBeforeCheck(writeThenCheck)).toBe("getPool");
+      expect(sideEffectBeforeCheck("export async function POST() {\n  await boss.send('job', {});\n  const user = await getCurrentUser();\n  if (!user) return refuse();\n}")).toBe("boss");
+      expect(sideEffectBeforeCheck("export async function POST(req: Request) {\n  await db.insert(t).values({});\n  const user = await getCurrentUser();\n  if (!user) return refuse();\n}")).toBe(".insert(");
+      expect(sideEffectBeforeCheck("export async function POST() {\n  // getPool().query('insert into x') comes later, after the check\n  const user = await getCurrentUser();\n  if (!user) return refuse();\n}")).toBeNull();
+      expect(sideEffectBeforeCheck("export async function POST() {\n  await write();\n}")).toBe("no session check");
+    });
+
     const seen = (src: string) => {
       const { marks, unseen } = exportMarks(src);
       return { names: marks.map((m) => m.name), unseen };

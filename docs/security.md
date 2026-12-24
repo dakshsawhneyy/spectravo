@@ -133,16 +133,22 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 and the cookie". It is not a change a stranger can cause: it needs the cookie, and a request the proxy refused never gets that far.)
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
 **What that test can and cannot see (S-185 F2)** — it does not prove the class closed, it makes the common slips fail:
-* *Seen:* in every `"use server"` file and every `route.ts`, the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
+* *Seen:* in every `"use server"` file and every route file (`route.ts`, and also `route.tsx`, `route.js`, `route.jsx`: what Next serves with its default
+  `pageExtensions`, checked by a real `next build`, S-199 R2; `route.mjs` and `route.cjs` are read too, as extra cover in case `pageExtensions` is ever
+  widened: today Next does not serve them), the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
   and wrapped handlers included). *Not read, so it fails the build of the test instead of passing:* `export default`, `export { X }`, `export * from`
-  and re-exports, a class, and any export of a `route.ts` that is neither a method nor Next's route config. A second check **imports** every
-  `route.ts` and compares what it really exports with what the text scan found.
+  and re-exports, a class, and any export of a route file that is neither a method nor Next's route config. A second check **imports** every
+  route file and compares what it really exports with what the text scan found.
 * *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
   `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
-  And every non-GET route handler is **called with no cookie** and must answer 401 or 403.
+  And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database through `@/lib/db`** (a route that
+  writes through `getPool()`/`getDb()` first and checks the session after fails, S-199 R1; other ways to write are listed under *Not seen*); the code before the session check may not mention the database, a job queue or a network call.
 * *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
   or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
-  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`.
+  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`; and, for the
+  no-cookie call (S-250 L2, shown by two mutants that passed the full suite): a write that does not go through `getPool()`/`getDb()` of `@/lib/db`
+  (a route or helper that opens its own `pg` client), or one scheduled to run after the handler already answered (`setTimeout`), is not recorded by
+  that call; the text check only sees such words in the handler's own body, not in a helper it calls.
 
 | Entry | Kind | Changes data | Session check | CSRF |
 |---|---|---|---|---|

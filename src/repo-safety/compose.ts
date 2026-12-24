@@ -63,7 +63,7 @@ export function lintCompose(text: string): string[] {
     if (list.length === 0) problems.push('service "web" has no ports entry (expected one starting with 127.0.0.1:)');
     for (const p of list) {
       const s = typeof p === "string" ? p : JSON.stringify(p);
-      if (!s.startsWith("127.0.0.1:")) problems.push(`web publishes "${s}": it must start with 127.0.0.1: (the login has no rate limiting yet)`);
+      if (!s.startsWith("127.0.0.1:")) problems.push(`web publishes "${s}": it must start with 127.0.0.1: (the login is basic: failed sign-ins are rate limited, but there is no password reset and the page is plain http)`);
     }
   }
   return problems;
