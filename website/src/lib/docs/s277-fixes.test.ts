@@ -76,6 +76,33 @@ describe("S-277 L1: the install time on the page is the range of every timed run
   });
 });
 
+describe("S-277 L3: running the installer again on an older install moves APP_BASE_URL from localhost to 127.0.0.1, and the page says so", () => {
+  const t = () => text("where-to-run").replace(/\s+/g, " ");
+
+  it("every place that says 'nothing changes by itself' also says what running the installer again does", () => {
+    const hits = everyLine().filter((l) => /nothing changes by itself/i.test(l));
+    expect(hits.length, "the sentence is still there (not vacuous)").toBeGreaterThan(0);
+    for (const l of hits) expect(l, l.slice(0, 60)).toContain("If you run the installer again");
+  });
+
+  it("says it changes to 127.0.0.1, quotes the installer's own 'sign in once more' sentence, and says to add the new address in LinkedIn", () => {
+    expect(t()).toContain("changes that line to http://127.0.0.1:<port>");
+    expect(t()).toContain(fact("sh.signInOnce"));
+    expect(t()).toContain("add the new address to LinkedIn's list");
+  });
+
+  it("says an address the person wrote themselves is kept (the installer's own 'keeping it' line)", () => {
+    expect(fact("sh.baseKept")).toContain("keeping it");
+    expect(t()).toContain("is kept as it is");
+  });
+
+  it("every place that says the installer is safe to run again also says it moves APP_BASE_URL on an older install", () => {
+    const hits = everyLine().filter((l) => /installer (twice in the same folder )?is safe/i.test(l));
+    expect(hits.length, "both places are found (not vacuous)").toBeGreaterThanOrEqual(2);
+    for (const l of hits) expect(l, l.slice(0, 60)).toContain("moves APP_BASE_URL to 127.0.0.1");
+  });
+});
+
 describe("S-277 L2: the installer table has the words a WSL user really sees, and each row sends you to the right step", () => {
   const stepsUnder = (id: string) => {
     const b = DOCS.install.blocks;

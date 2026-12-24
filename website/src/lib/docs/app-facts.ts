@@ -62,6 +62,8 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "sh.putBack", file: "install.sh", text: "Put your old .env back (the one you backed up), then run this again." },
   { id: "sh.secondFolder", file: "install.sh", text: "To make a second copy, run it in a different folder." },
   { id: "sh.safeTwice", file: "install.sh", text: "Every step is safe to run twice." },
+  { id: "sh.signInOnce", file: "install.sh", text: "Open Spectravo at the new address and sign in once more." },
+  { id: "sh.baseKept", file: "install.sh", text: "APP_BASE_URL is already set in .env: keeping it." },
   { id: "sh.keyNever", file: "install.sh", text: "The key is never printed and an existing key is never replaced." },
 
   // ---- docker-compose.yml ----

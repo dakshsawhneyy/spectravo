@@ -118,7 +118,7 @@ export const INSTALL: DocPage = {
     { t: "h2", id: "port", text: "Port 3000 busy? A second copy?" },
     { t: "p", text: "If port 3000 is taken, the installer stops before it starts anything and prints the exact line to run again with the next port:" },
     { t: "code", lines: [fact("readme.port")] },
-    { t: "p", text: "The port is saved in `.env`, and the installer writes `APP_BASE_URL` with the same port. Running the installer twice in the same folder is safe." },
+    { t: "p", text: "The port is saved in `.env`, and the installer writes `APP_BASE_URL` with the same port. Running the installer twice in the same folder is safe: it keeps your data and your key. On an older install it also moves `APP_BASE_URL` to 127.0.0.1 (see [Where to run it](/docs/where-to-run/))." },
     { t: "p", text: "**A second copy** needs its own folder, its own name and its own port. Make a new, empty folder in your home folder and run the one-line install there, with the name and the port in front of `sh`:" },
     { t: "code", caption: "Example names; use your own", lines: ["cd ~ && mkdir spectravo2 && cd spectravo2", secondCmd] },
     { t: "p", text: `Do not run it in the first copy's folder: there the installer stops and says "${fact("sh.secondFolder")}" and changes nothing. The second copy is downloaded into \`spectravo2/spectravo\`; run its \`docker compose\` commands in that folder.` },

@@ -51,7 +51,7 @@ export const WHERE_TO_RUN: DocPage = {
         "**You must open Spectravo at that same address**: same name (127.0.0.1 or localhost) and same port.",
         "**Change it, then restart.** `.env` is only read when Spectravo starts. In the folder where you installed it, run `docker compose up -d`.",
         "**If you saved your keys first and then changed it**, the Connect page says the address has changed and stays blocked until you update it in LinkedIn and tell Spectravo so.",
-        "**An older install** used `http://localhost:<port>`. It keeps working as it is; nothing changes by itself.",
+        `**An older install** used \`http://localhost:<port>\`. It keeps working as it is; nothing changes by itself. **If you run the installer again**, it changes that line to \`http://127.0.0.1:<port>\` and says: "${fact("sh.signInOnce")}" Do that: open the new address and sign in again. If you had already saved your LinkedIn keys, add the new address to LinkedIn's list too: the old one no longer matches, and Connect stays blocked until you do. An address you wrote yourself, other than \`localhost\` or \`127.0.0.1\` on your port, is kept as it is.`,
       ],
     },
     { t: "p", text: "The platform side must match too: the address in LinkedIn's list has to be written exactly like this, with the same host and the same port. See [Connect LinkedIn](/docs/connect-linkedin/) and [troubleshooting](/docs/troubleshooting/)." },

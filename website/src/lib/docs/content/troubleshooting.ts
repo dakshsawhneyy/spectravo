@@ -62,7 +62,7 @@ export const TROUBLESHOOTING: DocPage = {
         [fact("install.gitBash"), "Open Ubuntu (WSL) instead."],
       ],
     },
-    { t: "p", text: "The installer is safe to run again. The full list is in [docs/install.md](repo:docs/install.md)." },
+    { t: "p", text: "The installer is safe to run again: it keeps your data and your key. On an older install it also moves `APP_BASE_URL` to 127.0.0.1 (see [Where to run it](/docs/where-to-run/)). The full list is in [docs/install.md](repo:docs/install.md)." },
 
     { t: "h2", id: "lost-env", text: "I lost my .env" },
     { t: "p", text: "The key in `.env` locks your saved logins. Without it they cannot be read again, and you would reconnect your accounts. If the whole file is gone, put your backup back in the folder and run `sh install.sh` again. Without it the installer stops and says, among other lines:" },
