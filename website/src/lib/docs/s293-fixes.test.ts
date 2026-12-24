@@ -52,3 +52,33 @@ describe("S-288 N1 (why it stayed hidden): the facts are read from the working t
     expect(readRepoFile("src/lib/status-words.ts")).toBe(onDisk);
   });
 });
+
+describe("S-288 N2: the where-to-run page does not say the home page has a sentence only Settings has", () => {
+  const t = () => text("where-to-run");
+  const alertsOff = () => (APP_FACTS.find((f) => f.id === "alerts.off") as { file: string; text: string });
+  const home = () => (APP_FACTS.find((f) => f.id === "alerts.home") as { file: string; text: string } | undefined);
+
+  it("premise, read from the app: 'Alerts are off.' is in Settings (settings-view.ts) and not on the home page (page.tsx)", () => {
+    expect(alertsOff().file).toBe("src/lib/settings-view.ts");
+    expect(factFound(must("src/lib/settings-view.ts"), alertsOff().text)).toBe(true);
+    expect(factFound(must("src/app/page.tsx"), alertsOff().text)).toBe(false);
+    expect(factFound(must("src/app/page.tsx"), "Alerts are off.")).toBe(false);
+  });
+
+  it("the box that quotes 'Alerts are off ...' is captioned as Settings, and no sentence says the home page shows it", () => {
+    const b = DOCS["where-to-run"].blocks.find((x) => x.t === "app" && x.fact === "alerts.off");
+    expect(b, "the app box for alerts.off").toBeDefined();
+    expect((b as { caption: string }).caption).toMatch(/^Settings says/);
+    expect(t()).not.toMatch(/home page and in Settings/i);
+  });
+
+  it("what the home page does say is quoted from src/app/page.tsx (a fact of its own), in the sentence that names the home page", () => {
+    expect(home(), "a fact alerts.home").toBeDefined();
+    expect(home()!.file).toBe("src/app/page.tsx");
+    expect(factFound(must("src/app/page.tsx"), home()!.text)).toBe(true);
+    // the Settings box also holds these words (as its second sentence), so look at the lines that are not that box
+    const s = DOCS["where-to-run"].blocks.flatMap((b) => (b.t === "app" ? [] : pageStrings({ lead: "x", blocks: [b] }))).map(plainText).filter((l) => l.includes(home()!.text));
+    expect(s.length, "a paragraph quotes the home page's sentence").toBe(1);
+    expect(s[0]).toMatch(/home page/i);
+  });
+});
