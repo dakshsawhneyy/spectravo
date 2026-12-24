@@ -17,7 +17,7 @@ export const WHERE_TO_RUN: DocPage = {
 
     { t: "h2", id: "server", text: "On a server (a VPS), through an SSH tunnel" },
     { t: "p", text: "Spectravo listens on `127.0.0.1` only. That address means this very computer, so from another computer `http://your-server:3000` does not work. This is on purpose: the sign-in is basic. Failed sign-ins are rate limited, but there is no password reset and the page is plain http, not https." },
-    { t: "p", text: "An **SSH tunnel** carries your computer's port 3000 over a secure connection to the server's port 3000, so the server's Spectravo looks like it is running on your own computer. Spectravo's own Connect page shows these three lines:" },
+    { t: "p", text: "An **SSH tunnel** carries your computer's port 3000 over a secure connection to the server's port 3000, so the server's Spectravo looks like it is running on your own computer. When Spectravo blocks Connect because the address is a public one (see the box below), its own Connect page shows these three lines:" },
     {
       t: "steps",
       items: [`On your computer, run \`${fact("ssh.1")}\` and keep it open.`, `${fact("ssh.2")}.`, `${fact("ssh.3")}.`],

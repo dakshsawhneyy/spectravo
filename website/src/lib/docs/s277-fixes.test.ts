@@ -95,6 +95,21 @@ describe("S-277 I1: the LinkedIn 'not yet walked' label is checked against the a
   });
 });
 
+describe("S-277 I4: the three SSH lines are shown by the Connect page only when it blocks Connect for a public address, and the page says so", () => {
+  it("says 'When Spectravo blocks Connect because the address is a public one ...' before the three lines, not that the Connect page always shows them", () => {
+    const l = lines("where-to-run");
+    const at = l.findIndex((x) => x.includes("these three lines"));
+    expect(at, "the sentence before the three lines").toBeGreaterThanOrEqual(0);
+    expect(l[at]).toContain("When Spectravo blocks Connect because the address is a public one");
+    expect(text("where-to-run")).not.toContain("Spectravo's own Connect page shows these three lines");
+  });
+
+  it("is what the app does: the three lines are inside the non_loopback block of the Connect page", () => {
+    const src = readRepoFile("src/app/connect/[platform]/page.tsx") ?? "";
+    expect(src).toMatch(/block\.code === "non_loopback" \? \([\s\S]{0,200}SSH_TUNNEL_LINES/);
+  });
+});
+
 describe("S-277 L3: running the installer again on an older install moves APP_BASE_URL from localhost to 127.0.0.1, and the page says so", () => {
   const t = () => text("where-to-run").replace(/\s+/g, " ");
 
