@@ -36,6 +36,15 @@ describe("lint rule: no bare fetch in provider code", () => {
     expect(errs.join("\n")).toMatch(/providerFetch/);
   }, 60_000);
 
+  // S-283 (analytics design test 25, S-234 N5): the analytics logic folder is inside the same fence.
+  it("also covers src/lib/analytics (the planner and the ledger never call a platform)", async () => {
+    for (const code of ["export const f = () => fetch('https://x.test');", "import { request } from 'undici'; export const f = request;", "export const f = () => globalThis.fetch('https://x.test');"]) {
+      const errs = await problems(code, "src/lib/analytics/example.ts");
+      expect(errs.join("\n"), code).toMatch(/providerFetch/);
+    }
+    expect(await problems("export const f = () => 1;", "src/lib/analytics/example.ts")).toEqual([]);
+  }, 60_000);
+
   it("allows providerFetch", async () => {
     const errs = await problems(
       "import { providerFetch } from '@/lib/provider-http';\nexport const f = () => providerFetch('https://x.test');",

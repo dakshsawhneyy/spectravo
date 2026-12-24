@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAuthorizeUrl } from "@/lib/oauth/authorize-url";
-import { PLATFORM_HOSTS, platformUrl } from "@/lib/oauth/hosts";
+import { PLATFORM_HOSTS, READ_HOSTS, platformUrl, readUrl } from "@/lib/oauth/hosts";
 import { SSH_TUNNEL_LINES, checkConnectAllowed, isLoopbackHost, openAtLink, parseAppBaseUrl, redirectUriFor } from "@/lib/oauth/origin";
 import { codeChallengeS256, hashState, looksLikeState, newCodeVerifier, newState, verifierContext } from "@/lib/oauth/state";
 import { CONNECT_CODES, connectMessage } from "@/lib/oauth/messages";
@@ -183,5 +183,56 @@ describe("test 66: the platform hosts are a fixed table", () => {
     expect(platformUrl("x", "api", "/2/tweets", { NODE_ENV: "test", X_BASE_URL: "https://evil.example" })).toBe("https://api.x.com/2/tweets");
     expect(platformUrl("x", "api", "/2/tweets", { NODE_ENV: "test", X_BASE_URL: "http://evil.example" })).toBe("https://api.x.com/2/tweets");
     expect(platformUrl("x", "api", "/2/tweets", { NODE_ENV: "test", X_BASE_URL: "http://127.0.0.1.evil.example" })).toBe("https://api.x.com/2/tweets");
+  });
+});
+
+// S-283 (analytics design test 25, S-234 F2): the public Bluesky read host is a fixed table of its own, with a test-only loopback override.
+describe("test 25: the analytics read host is fixed", () => {
+  const q = (...uris: string[]) => new URLSearchParams(uris.map((u) => ["uris", u]));
+  it("readUrl(\"bluesky\", ...) is the AppView host, with every value in the query string", () => {
+    expect(READ_HOSTS.bluesky.appview).toBe("https://public.api.bsky.app");
+    expect(readUrl("bluesky", "/xrpc/app.bsky.actor.getProfile", new URLSearchParams({ actor: "did:plc:abcdefghijklmnopqrstuvwx" }), {})).toBe(
+      "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=did%3Aplc%3Aabcdefghijklmnopqrstuvwx",
+    );
+    expect(readUrl("bluesky", "/xrpc/app.bsky.feed.getPosts", q("at://did:plc:a/app.bsky.feed.post/b", "at://x"), {})).toBe(
+      "https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=at%3A%2F%2Fdid%3Aplc%3Aa%2Fapp.bsky.feed.post%2Fb&uris=at%3A%2F%2Fx",
+    );
+  });
+
+  it("a value that looks like a host, a scheme or a path start stays a query value: the host never changes", () => {
+    for (const evil of ["//evil.example/x", "https://evil.example/", "@evil.example", "evil.example", "\\\\evil", "../../x", "a b?c#d"]) {
+      const u = new URL(readUrl("bluesky", "/xrpc/app.bsky.feed.getPosts", new URLSearchParams({ actor: evil, uris: evil }), {}));
+      expect(u.origin, evil).toBe("https://public.api.bsky.app");
+      expect(u.pathname).toBe("/xrpc/app.bsky.feed.getPosts");
+      expect(u.searchParams.get("actor")).toBe(evil);
+    }
+  });
+
+  it("a path with //, @, a backslash, a scheme, whitespace, ? or # is refused", () => {
+    for (const bad of ["//evil.example/x", "https://evil.example/x", "/x@evil.example", "/x\\evil", "x", "/a b", "/a://b", "/x?y=1", "/x#y", ""]) {
+      expect(() => readUrl("bluesky", bad, undefined, {}), bad).toThrow();
+    }
+  });
+
+  it("BLUESKY_APPVIEW_URL is ignored unless NODE_ENV is 'test', and then only for http on 127.0.0.1 / localhost", () => {
+    const path = "/xrpc/app.bsky.feed.getPosts";
+    const env = { BLUESKY_APPVIEW_URL: "http://127.0.0.1:9999" };
+    expect(readUrl("bluesky", path, undefined, { ...env, NODE_ENV: "production" })).toBe(`https://public.api.bsky.app${path}`);
+    expect(readUrl("bluesky", path, undefined, { ...env, NODE_ENV: "development" })).toBe(`https://public.api.bsky.app${path}`);
+    expect(readUrl("bluesky", path, undefined, { ...env })).toBe(`https://public.api.bsky.app${path}`);
+    expect(readUrl("bluesky", path, undefined, { ...env, NODE_ENV: "test" })).toBe(`http://127.0.0.1:9999${path}`);
+    expect(readUrl("bluesky", path, undefined, { NODE_ENV: "test", BLUESKY_APPVIEW_URL: "http://localhost:81" })).toBe(`http://localhost:81${path}`);
+    for (const bad of ["https://evil.example", "http://evil.example", "http://127.0.0.1.evil.example", "https://127.0.0.1:9999", "http://user@evil.example", "evil.example", "http://[::1]:9"]) {
+      expect(readUrl("bluesky", path, undefined, { NODE_ENV: "test", BLUESKY_APPVIEW_URL: bad }), bad).toBe(`https://public.api.bsky.app${path}`);
+    }
+  });
+
+  it("the Bluesky PDS address (BLUESKY_SERVICE_URL) and the X / LinkedIn overrides change nothing for a read", () => {
+    const env = { NODE_ENV: "test", BLUESKY_SERVICE_URL: "http://127.0.0.1:5", X_BASE_URL: "http://127.0.0.1:6", LINKEDIN_BASE_URL: "http://127.0.0.1:7" };
+    expect(readUrl("bluesky", "/xrpc/app.bsky.feed.getPosts", undefined, env)).toBe("https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts");
+  });
+
+  it("an unknown platform throws", () => {
+    expect(() => readUrl("x" as never, "/2/tweets", undefined, {})).toThrow();
   });
 });

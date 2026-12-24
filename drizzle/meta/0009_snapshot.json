@@ -1,9 +1,131 @@
 {
-  "id": "447d6ef2-39ba-415f-af4d-66eb1fae0e2c",
+  "id": "a9611d3b-1fd2-4619-8bb0-fb85bb8faba3",
   "prevId": "f806fb19-4df5-46bf-a6fb-0421f3833782",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.account_snapshots": {
+      "name": "account_snapshots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "followers": {
+          "name": "followers",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "account_snapshots_connection_idx": {
+          "name": "account_snapshots_connection_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "account_snapshots_workspace_id_workspaces_id_fk": {
+          "name": "account_snapshots_workspace_id_workspaces_id_fk",
+          "tableFrom": "account_snapshots",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "account_snapshots_connection_fk": {
+          "name": "account_snapshots_connection_fk",
+          "tableFrom": "account_snapshots",
+          "tableTo": "connections",
+          "columnsFrom": [
+            "workspace_id",
+            "connection_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "account_snapshots_connection_day_unique": {
+          "name": "account_snapshots_connection_day_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "connection_id",
+            "day"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "account_snapshots_followers_not_negative": {
+          "name": "account_snapshots_followers_not_negative",
+          "value": "\"account_snapshots\".\"followers\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.alerts": {
       "name": "alerts",
       "schema": "",
@@ -191,8 +313,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.api_tokens": {
-      "name": "api_tokens",
+    "public.analytics_reads": {
+      "name": "analytics_reads",
       "schema": "",
       "columns": {
         "id": {
@@ -208,73 +330,135 @@
           "primaryKey": false,
           "notNull": true
         },
-        "user_id": {
-          "name": "user_id",
+        "connection_id": {
+          "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "token_hash": {
-          "name": "token_hash",
+        "mode": {
+          "name": "mode",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "prefix": {
-          "name": "prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
+        "requested_at": {
+          "name": "requested_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
-        "expires_at": {
-          "name": "expires_at",
+        "finished_at": {
+          "name": "finished_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
+        "http_status": {
+          "name": "http_status",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
+        "asked": {
+          "name": "asked",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "revoked_reason": {
-          "name": "revoked_reason",
+        "returned": {
+          "name": "returned",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "est_micro_usd": {
+          "name": "est_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "price_basis": {
+          "name": "price_basis",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "analytics_reads_connection_idx": {
+          "name": "analytics_reads_connection_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requested_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "analytics_reads_kind_idx": {
+          "name": "analytics_reads_kind_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requested_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "api_tokens_workspace_id_workspaces_id_fk": {
-          "name": "api_tokens_workspace_id_workspaces_id_fk",
-          "tableFrom": "api_tokens",
+        "analytics_reads_workspace_id_workspaces_id_fk": {
+          "name": "analytics_reads_workspace_id_workspaces_id_fk",
+          "tableFrom": "analytics_reads",
           "tableTo": "workspaces",
           "columnsFrom": [
             "workspace_id"
@@ -285,13 +469,13 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "api_tokens_user_fk": {
-          "name": "api_tokens_user_fk",
-          "tableFrom": "api_tokens",
-          "tableTo": "users",
+        "analytics_reads_connection_fk": {
+          "name": "analytics_reads_connection_fk",
+          "tableFrom": "analytics_reads",
+          "tableTo": "connections",
           "columnsFrom": [
             "workspace_id",
-            "user_id"
+            "connection_id"
           ],
           "columnsTo": [
             "workspace_id",
@@ -302,40 +486,235 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "api_tokens_token_hash_unique": {
-          "name": "api_tokens_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        },
-        "api_tokens_ws_id_unique": {
-          "name": "api_tokens_ws_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "api_tokens_scope_known": {
-          "name": "api_tokens_scope_known",
-          "value": "\"api_tokens\".\"scope\" in ('read', 'read_draft')"
+        "analytics_reads_kind_known": {
+          "name": "analytics_reads_kind_known",
+          "value": "\"analytics_reads\".\"kind\" in ('posts', 'followers')"
         },
-        "api_tokens_name_length": {
-          "name": "api_tokens_name_length",
-          "value": "char_length(\"api_tokens\".\"name\") between 1 and 80"
+        "analytics_reads_mode_known": {
+          "name": "analytics_reads_mode_known",
+          "value": "\"analytics_reads\".\"mode\" in ('bluesky', 'x_lookup', 'x_user')"
         },
-        "api_tokens_revoked_pair": {
-          "name": "api_tokens_revoked_pair",
-          "value": "(\"api_tokens\".\"revoked_at\" is null) = (\"api_tokens\".\"revoked_reason\" is null)"
+        "analytics_reads_outcome_known": {
+          "name": "analytics_reads_outcome_known",
+          "value": "\"analytics_reads\".\"outcome\" in ('reserved', 'ok', 'unreachable', 'rate_limited', 'server_error', 'unreadable', 'rejected', 'login_ended', 'login_rejected', 'credits_empty', 'no_token', 'account_not_found', 'account_deactivated', 'account_suspended')"
         },
-        "api_tokens_revoked_reason_known": {
-          "name": "api_tokens_revoked_reason_known",
-          "value": "\"api_tokens\".\"revoked_reason\" is null or \"api_tokens\".\"revoked_reason\" in ('owner', 'signed_out_everywhere', 'password_changed')"
+        "analytics_reads_estimate_not_negative": {
+          "name": "analytics_reads_estimate_not_negative",
+          "value": "\"analytics_reads\".\"est_micro_usd\" >= 0"
+        },
+        "analytics_reads_estimate_has_basis": {
+          "name": "analytics_reads_estimate_has_basis",
+          "value": "\"analytics_reads\".\"est_micro_usd\" = 0 or \"analytics_reads\".\"price_basis\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.analytics_state": {
+      "name": "analytics_state",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_ok_at": {
+          "name": "last_ok_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_reason": {
+          "name": "stop_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_retry_at": {
+          "name": "stop_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_connection_updated_at": {
+          "name": "stop_connection_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chains_day": {
+          "name": "chains_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "chains_today": {
+          "name": "chains_today",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "posts_failures": {
+          "name": "posts_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "posts_next_try_at": {
+          "name": "posts_next_try_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posts_last_outcome": {
+          "name": "posts_last_outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posts_unreadable_streak": {
+          "name": "posts_unreadable_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "posts_unreadable_version": {
+          "name": "posts_unreadable_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posts_unreadable_retry_at": {
+          "name": "posts_unreadable_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "followers_failures": {
+          "name": "followers_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "followers_next_try_at": {
+          "name": "followers_next_try_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "followers_last_outcome": {
+          "name": "followers_last_outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "followers_unreadable_streak": {
+          "name": "followers_unreadable_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "followers_unreadable_version": {
+          "name": "followers_unreadable_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "followers_unreadable_retry_at": {
+          "name": "followers_unreadable_retry_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "analytics_state_workspace_id_workspaces_id_fk": {
+          "name": "analytics_state_workspace_id_workspaces_id_fk",
+          "tableFrom": "analytics_state",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "analytics_state_connection_fk": {
+          "name": "analytics_state_connection_fk",
+          "tableFrom": "analytics_state",
+          "tableTo": "connections",
+          "columnsFrom": [
+            "workspace_id",
+            "connection_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "analytics_state_stop_reason_known": {
+          "name": "analytics_state_stop_reason_known",
+          "value": "\"analytics_state\".\"stop_reason\" is null or \"analytics_state\".\"stop_reason\" in ('login_ended', 'login_rejected', 'credits_empty')"
+        },
+        "analytics_state_chains_not_negative": {
+          "name": "analytics_state_chains_not_negative",
+          "value": "\"analytics_state\".\"chains_today\" >= 0"
+        },
+        "analytics_state_posts_failures_not_negative": {
+          "name": "analytics_state_posts_failures_not_negative",
+          "value": "\"analytics_state\".\"posts_failures\" >= 0 and \"analytics_state\".\"posts_unreadable_streak\" >= 0"
+        },
+        "analytics_state_followers_failures_not_negative": {
+          "name": "analytics_state_followers_failures_not_negative",
+          "value": "\"analytics_state\".\"followers_failures\" >= 0 and \"analytics_state\".\"followers_unreadable_streak\" >= 0"
+        },
+        "analytics_state_posts_outcome_known": {
+          "name": "analytics_state_posts_outcome_known",
+          "value": "\"analytics_state\".\"posts_last_outcome\" is null or \"analytics_state\".\"posts_last_outcome\" in ('reserved', 'ok', 'unreachable', 'rate_limited', 'server_error', 'unreadable', 'rejected', 'login_ended', 'login_rejected', 'credits_empty', 'no_token', 'account_not_found', 'account_deactivated', 'account_suspended')"
+        },
+        "analytics_state_followers_outcome_known": {
+          "name": "analytics_state_followers_outcome_known",
+          "value": "\"analytics_state\".\"followers_last_outcome\" is null or \"analytics_state\".\"followers_last_outcome\" in ('reserved', 'ok', 'unreachable', 'rate_limited', 'server_error', 'unreadable', 'rejected', 'login_ended', 'login_rejected', 'credits_empty', 'no_token', 'account_not_found', 'account_deactivated', 'account_suspended')"
+        },
+        "analytics_state_posts_retry_needs_stop": {
+          "name": "analytics_state_posts_retry_needs_stop",
+          "value": "\"analytics_state\".\"posts_unreadable_retry_at\" is null or \"analytics_state\".\"posts_unreadable_version\" is not null"
+        },
+        "analytics_state_followers_retry_needs_stop": {
+          "name": "analytics_state_followers_retry_needs_stop",
+          "value": "\"analytics_state\".\"followers_unreadable_retry_at\" is null or \"analytics_state\".\"followers_unreadable_version\" is not null"
         }
       },
       "isRLSEnabled": false
@@ -751,154 +1130,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.mcp_calls": {
-      "name": "mcp_calls",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_id": {
-          "name": "token_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool": {
-          "name": "tool",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ok": {
-          "name": "ok",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "n_created": {
-          "name": "n_created",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "post_ids": {
-          "name": "post_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::uuid[]"
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mcp_calls_token_at_idx": {
-          "name": "mcp_calls_token_at_idx",
-          "columns": [
-            {
-              "expression": "token_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mcp_calls_workspace_at_idx": {
-          "name": "mcp_calls_workspace_at_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mcp_calls_workspace_id_workspaces_id_fk": {
-          "name": "mcp_calls_workspace_id_workspaces_id_fk",
-          "tableFrom": "mcp_calls",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_calls_token_fk": {
-          "name": "mcp_calls_token_fk",
-          "tableFrom": "mcp_calls",
-          "tableTo": "api_tokens",
-          "columnsFrom": [
-            "workspace_id",
-            "token_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mcp_calls_n_created_nonneg": {
-          "name": "mcp_calls_n_created_nonneg",
-          "value": "\"mcp_calls\".\"n_created\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.oauth_states": {
       "name": "oauth_states",
       "schema": "",
@@ -1165,6 +1396,199 @@
         "platform_apps_credential_source_user_only": {
           "name": "platform_apps_credential_source_user_only",
           "value": "\"platform_apps\".\"credential_source\" = 'user'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.post_metric_snapshots": {
+      "name": "post_metric_snapshots",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "post_variant_id": {
+          "name": "post_variant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot": {
+          "name": "slot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "likes": {
+          "name": "likes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replies": {
+          "name": "replies",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reposts": {
+          "name": "reposts",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "quotes": {
+          "name": "quotes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bookmarks": {
+          "name": "bookmarks",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "views": {
+          "name": "views",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "post_metric_snapshots_one_read_per_slot": {
+          "name": "post_metric_snapshots_one_read_per_slot",
+          "columns": [
+            {
+              "expression": "post_variant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slot",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"post_metric_snapshots\".\"status\" = 'read'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "post_metric_snapshots_variant_idx": {
+          "name": "post_metric_snapshots_variant_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "post_variant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "read_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "post_metric_snapshots_workspace_id_workspaces_id_fk": {
+          "name": "post_metric_snapshots_workspace_id_workspaces_id_fk",
+          "tableFrom": "post_metric_snapshots",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "post_metric_snapshots_variant_fk": {
+          "name": "post_metric_snapshots_variant_fk",
+          "tableFrom": "post_metric_snapshots",
+          "tableTo": "post_variants",
+          "columnsFrom": [
+            "workspace_id",
+            "post_variant_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "post_metric_snapshots_slot_known": {
+          "name": "post_metric_snapshots_slot_known",
+          "value": "\"post_metric_snapshots\".\"slot\" in ('d1', 'd7', 'd28')"
+        },
+        "post_metric_snapshots_status_known": {
+          "name": "post_metric_snapshots_status_known",
+          "value": "\"post_metric_snapshots\".\"status\" in ('read', 'not_returned', 'unreadable')"
+        },
+        "post_metric_snapshots_source_known": {
+          "name": "post_metric_snapshots_source_known",
+          "value": "\"post_metric_snapshots\".\"source\" in ('bluesky_getposts', 'x_lookup')"
+        },
+        "post_metric_snapshots_counts_not_negative": {
+          "name": "post_metric_snapshots_counts_not_negative",
+          "value": "(\"post_metric_snapshots\".\"likes\" is null or \"post_metric_snapshots\".\"likes\" >= 0) and (\"post_metric_snapshots\".\"replies\" is null or \"post_metric_snapshots\".\"replies\" >= 0) and (\"post_metric_snapshots\".\"reposts\" is null or \"post_metric_snapshots\".\"reposts\" >= 0) and (\"post_metric_snapshots\".\"quotes\" is null or \"post_metric_snapshots\".\"quotes\" >= 0) and (\"post_metric_snapshots\".\"bookmarks\" is null or \"post_metric_snapshots\".\"bookmarks\" >= 0) and (\"post_metric_snapshots\".\"views\" is null or \"post_metric_snapshots\".\"views\" >= 0)"
+        },
+        "post_metric_snapshots_counts_match_status": {
+          "name": "post_metric_snapshots_counts_match_status",
+          "value": "(\"post_metric_snapshots\".\"status\" = 'read' and \"post_metric_snapshots\".\"likes\" is not null and \"post_metric_snapshots\".\"replies\" is not null and \"post_metric_snapshots\".\"reposts\" is not null and \"post_metric_snapshots\".\"quotes\" is not null) or (\"post_metric_snapshots\".\"status\" <> 'read' and \"post_metric_snapshots\".\"likes\" is null and \"post_metric_snapshots\".\"replies\" is null and \"post_metric_snapshots\".\"reposts\" is null and \"post_metric_snapshots\".\"quotes\" is null and \"post_metric_snapshots\".\"bookmarks\" is null and \"post_metric_snapshots\".\"views\" is null)"
         }
       },
       "isRLSEnabled": false

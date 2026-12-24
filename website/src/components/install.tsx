@@ -1,7 +1,7 @@
 import { BuddyCycle } from "./buddy-cycle";
 import { CopyButton } from "./copy-button";
 import { buddies } from "~/lib/assets";
-import { REPO_URL, repoFile } from "~/lib/site";
+import { REPO_URL, repoFile, withBase } from "~/lib/site";
 
 const ONE_LINE = "curl -fsSL https://raw.githubusercontent.com/dakshsawhneyy/spectravo/main/install.sh | sh";
 const MANUAL = `git clone ${REPO_URL}.git
@@ -27,6 +27,9 @@ export function Install() {
         <div className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-[14px] text-muted">
           <a className="link" href={repoFile("install.sh")} target="_blank" rel="noopener noreferrer">
             Read the script first
+          </a>
+          <a className="link" href={withBase("/docs/install/")}>
+            Step by step for your computer
           </a>
           <span>Never prints or replaces your key</span>
           <span>Safe to run twice</span>

@@ -28,8 +28,13 @@ export type PlatformEndpoint = "authorize" | "token" | "api";
  * traffic to their own host by setting an environment variable.
  */
 function testOverride(platform: OAuthPlatform, env: Record<string, string | undefined>): URL | null {
+  return loopbackOverride(env, platform === "x" ? "X_BASE_URL" : "LINKEDIN_BASE_URL");
+}
+
+/** The shared rule of every test-only override: only when NODE_ENV is "test", and only a plain http loopback address. */
+function loopbackOverride(env: Record<string, string | undefined>, name: string): URL | null {
   if (env.NODE_ENV !== "test") return null;
-  const raw = env[platform === "x" ? "X_BASE_URL" : "LINKEDIN_BASE_URL"]?.trim();
+  const raw = env[name]?.trim();
   if (!raw) return null;
   try {
     const u = new URL(raw);
@@ -55,4 +60,36 @@ export function platformUrl(platform: OAuthPlatform, endpoint: PlatformEndpoint,
   const origin = override ? override.origin : base.origin;
   const basePath = endpoint === "api" ? "" : base.pathname;
   return `${origin}${basePath}${path}`;
+}
+
+// ---- analytics reads (S-283, design 2.1a, S-234 F2) ----------------------------------------------------------------------------------
+// A second fixed table, for the PUBLIC read host of Bluesky. It is not in PLATFORM_HOSTS because that table is typed for the OAuth platforms
+// (authorize / token / api) and Bluesky has none of those. `BLUESKY_SERVICE_URL` (the PDS, bluesky.ts) is NEVER used for a read: it is honoured
+// in production, and an unauthenticated getPosts on bsky.social is HTTP 401. A read goes to the AppView below and nowhere else.
+export const READ_HOSTS = {
+  bluesky: { appview: "https://public.api.bsky.app" },
+} as const;
+
+export type ReadPlatform = keyof typeof READ_HOSTS;
+
+/**
+ * The address of one read on a platform's public host. `path` must start with "/" and may not hold "//", a scheme, "@", a backslash,
+ * whitespace, "?" or "#"; every value (the DID, the post addresses) goes in `query`, built with URLSearchParams, so no stored value is
+ * ever a host, a path start or a scheme. TEST-ONLY override: BLUESKY_APPVIEW_URL, same rule as the X / LinkedIn one.
+ */
+export function readUrl(
+  platform: ReadPlatform,
+  path: string,
+  query: URLSearchParams = new URLSearchParams(),
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const table = READ_HOSTS[platform];
+  if (!table) throw new Error("unknown platform");
+  if (!path.startsWith("/") || path.startsWith("//") || /[@\\\s?#]|:\/\//.test(path)) {
+    throw new Error("a read path must be a plain path on the platform's own host");
+  }
+  const override = loopbackOverride(env, "BLUESKY_APPVIEW_URL");
+  const origin = override ? override.origin : new URL(table.appview).origin;
+  const qs = query.toString();
+  return `${origin}${path}${qs ? `?${qs}` : ""}`;
 }

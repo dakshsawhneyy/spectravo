@@ -138,3 +138,70 @@ describe("test 60: the paid-mode folder cannot reach a self-host build", () => {
     expect(hostedImportViolations([f("src/lib/feature.ts", `import { x } from "@/lib/self-hosted-notes";\n// import y from "@/hosted/z";`)])).toEqual([]);
   });
 });
+
+// S-283 (analytics design 2.1a, test 25): rule 66 also covers the analytics reader for Bluesky's public host, which must use readUrl() / READ_HOSTS.
+describe("test 66 canary: the SSRF rule covers the analytics reader (atproto-metrics.ts)", () => {
+  const src = (path: string, call: string) =>
+    ssrfViolations([f(path, `import { providerFetch } from "@/lib/provider-http";\nexport async function a(id: string, url: string) { return ${call}; }`)]);
+  const P = "src/providers/atproto-metrics.ts";
+
+  it.each([
+    ["a literal address", "providerFetch('https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts')"],
+    ["a variable", "providerFetch(url, { method: 'GET' })"],
+    ["a template of stored values", "providerFetch(`https://public.api.bsky.app/xrpc/x?actor=${id}`)"],
+    ["the PDS address", "providerFetch(process.env.BLUESKY_SERVICE_URL + '/xrpc/x')"],
+  ])("catches %s", (_n, call) => {
+    expect(src(P, call).length).toBe(1);
+  });
+
+  it.each([
+    ["readUrl", "providerFetch(readUrl('bluesky', '/xrpc/app.bsky.actor.getProfile', new URLSearchParams({ actor: id })), { method: 'GET' })"],
+    ["a multi-line readUrl", "providerFetch(\n  readUrl('bluesky', '/xrpc/app.bsky.feed.getPosts', params),\n  { method: 'GET' },\n)"],
+    ["the read host table", "providerFetch(READ_HOSTS.bluesky.appview)"],
+  ])("accepts %s", (_n, call) => {
+    expect(src(P, call)).toEqual([]);
+  });
+
+  it("[S-284 L4] covers every file named atproto-metrics*.ts (a second reader file cannot dodge it), not the Bluesky PUBLISHING provider (its own host rules) and not tests", () => {
+    expect(src("src/providers/bluesky.ts", "providerFetch(url)")).toEqual([]);
+    expect(src("src/providers/atproto-metrics.test.ts", "providerFetch(url)")).toEqual([]);
+    expect(src("src/providers/atproto-metrics-extra.ts", "providerFetch(url)").length).toBe(1);
+    expect(src("src/providers/atproto-metrics-v2.ts", "providerFetch(storedAddress)").length).toBe(1);
+    expect(src("src/providers/atproto-metrics-v2.ts", "providerFetch(readUrl('bluesky', '/xrpc/x', params))")).toEqual([]);
+  });
+});
+
+// [S-284 L4] The planner and the ledger never call a platform (the eslint comment in eslint.config.mjs): src/lib/analytics/** may not import
+// provider-http or name providerFetch at all. The readers live in src/providers/atproto-metrics*.ts and are HANDED to the worker.
+describe("[S-284 L4] test 66 canary: src/lib/analytics never calls a platform", () => {
+  const a = (path: string, text: string) => ssrfViolations([f(path, text)]);
+  it.each([
+    ["an import of provider-http", `import { providerFetch } from "@/lib/provider-http";\nexport const x = 1;`],
+    ["a call with a stored address", `import { providerFetch } from "@/lib/provider-http";\nexport const x = (storedAddress: string) => providerFetch(storedAddress, { method: "GET" });`],
+    ["a call built from readUrl (allowed in the reader, not here)", `export const x = (u: string) => providerFetch(readUrl("bluesky", u, new URLSearchParams()));`],
+    ["a relative import", `import { providerFetch } from "../provider-http";`],
+    ["a dynamic import", `const m = await import("@/lib/provider-http");`],
+  ])("catches %s in src/lib/analytics/", (_n, text) => {
+    expect(a("src/lib/analytics/zz-probe.ts", text).length).toBeGreaterThan(0);
+    expect(a("src/lib/analytics/deep/zz-probe.ts", text).length).toBeGreaterThan(0);
+  });
+  it("ignores comments, tests, and the same code outside the folder (the other rules apply there)", () => {
+    expect(a("src/lib/analytics/read-plan.ts", `// never imports @/lib/provider-http, never calls providerFetch(\nexport const x = 1;`)).toEqual([]);
+    expect(a("src/lib/analytics/read-plan.test.ts", `import { providerFetch } from "@/lib/provider-http";`)).toEqual([]);
+    expect(a("src/lib/alerts.ts", `import { providerFetch } from "@/lib/provider-http";\nexport const x = (u: string) => providerFetch(u);`)).toEqual([]);
+  });
+  it("the real analytics folder is scanned (not vacuous) and holds none", () => {
+    const own = real.filter((s) => s.path.startsWith("src/lib/analytics/"));
+    expect(own.map((s) => s.path)).toEqual(expect.arrayContaining(["src/lib/analytics/read-plan.ts", "src/lib/analytics/read-state.ts", "src/lib/analytics/config.ts"]));
+    expect(ssrfViolations(own)).toEqual([]);
+  });
+});
+
+describe("test 66: the analytics reader is really under the rule", () => {
+  it("atproto-metrics.ts is in the scanned source and every providerFetch in it is built from readUrl()", () => {
+    const file = real.find((s) => s.path === "src/providers/atproto-metrics.ts");
+    expect(file, "the reader file must be scanned or the rule is vacuous for it").toBeDefined();
+    expect(file!.text).toMatch(/providerFetch\(\s*readUrl\(/);
+    expect(ssrfViolations([file!])).toEqual([]);
+  });
+});

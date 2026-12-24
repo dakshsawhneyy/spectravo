@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 
-// S-270 (A1), against a REAL Postgres (TEST_DATABASE_URL; skipped without it): the two tables of migration 0009 and the password-change trigger.
+// S-270 (A1), against a REAL Postgres (TEST_DATABASE_URL; skipped without it): the two tables of migration 0010 and the password-change trigger.
 // The rule each test names is from work/builder/mcp-design.md 2.2 / 2.8 (a changed password hash ends every token of that person; a token is
 // revoked with a reason or not at all; a workspace can be deleted with tokens and calls in it).
 const url = process.env.TEST_DATABASE_URL;

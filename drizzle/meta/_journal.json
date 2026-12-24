@@ -68,8 +68,15 @@
     {
       "idx": 9,
       "version": "7",
-      "when": 1798046996363,
-      "tag": "0009_s270_mcp_access",
+      "when": 1798087026317,
+      "tag": "0009_s283_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798127000000,
+      "tag": "0010_s270_mcp_access",
       "breakpoints": true
     }
   ]
