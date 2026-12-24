@@ -240,6 +240,84 @@ describe("walks: the loop over 30 days, a tick every 15 minutes", () => {
       expect(sim.state.followers).toMatchObject({ unreadableVersion: null, unreadableStreak: 0 });
     });
 
+    // [S-292 N1] The Skeptic's walks F1-T, F1-T429 and F1-AGAIN: the profile is fine again 15 minutes after THE one retry, and 0 of 30 days got a follower
+    // count (the retry was spent at reservation, so one transient failure on it ended follower reading until READER_VERSION changes). The Orchestrator's
+    // recommendation (Skeptic's option b, FLAGGED for Daksh to overrule): a transient answer on THE retry re-arms it for 24 h later. One call a day at most.
+    describe("[S-292 N1] a transient failure on THE follower retry does not end follower reading", () => {
+      const brokenThenFixed = (fixedAt: Date, answer: PublicAnswer, failing: (now: Date) => boolean) => {
+        profileNoCount(); // the profile cannot be read: two whole calls arm the stop at 00:00 and 00:15 on day 1
+        const prev = fake.publicHook;
+        fake.publicHook = (r, url) => {
+          if (r === "getProfile" && failing(clock)) return answer;
+          if (r === "getProfile" && clock >= fixedAt) fake.publicProfiles.set(DID, { followersCount: 100 });
+          return prev?.(r, url);
+        };
+      };
+
+      it("F1-T: the retry (day 2, 00:15) times out and the profile is fine from then on: the NEXT day's retry reads it, the stop is cleared, one call a day after", async () => {
+        const sim = new Sim(DID);
+        brokenThenFixed(day(2, 0, 30), "drop", (now) => now.getTime() === day(2, 0, 15).getTime());
+        await runDays(sim, day(1), day(31));
+        const f = sim.callsOf("followers");
+        expect(f.slice(0, 4).map((c) => [c.at.getTime(), c.mode, c.outcome])).toEqual([
+          [day(1, 0, 0).getTime(), "normal", "unreadable"],
+          [day(1, 0, 15).getTime(), "normal", "unreadable"],
+          [day(2, 0, 15).getTime(), "retry", "unreachable"], // the retry, spent, timed out
+          [day(3, 0, 15).getTime(), "retry", "ok"], // re-armed for 24 h later (not for good)
+        ]);
+        expect(sim.state.followers).toMatchObject({ unreadableVersion: null, unreadableRetryAt: null, unreadableStreak: 0, lastOutcome: "ok" });
+        // from day 3 the line goes on, one snapshot a day: 28 of 30 days (days 1 and 2 are lost to the outage, that is stated, not hidden)
+        expect(sim.snapshotDays.size).toBe(28);
+        expect(sim.snapshotDays.has(utcDay(day(3)))).toBe(true);
+        expect(sim.snapshotDays.has(utcDay(day(30)))).toBe(true);
+      });
+
+      it("F1-T429: the same with a 429 on the retry", async () => {
+        const sim = new Sim(DID);
+        brokenThenFixed(day(2, 0, 30), { status: 429, body: {} }, (now) => now.getTime() === day(2, 0, 15).getTime());
+        await runDays(sim, day(1), day(31));
+        expect(sim.callsOf("followers")[2]).toMatchObject({ mode: "retry", outcome: "rate_limited", httpStatus: 429 });
+        expect(sim.snapshotDays.size).toBe(28);
+      });
+
+      it("F1-T5xx and a deterministic 4xx (a next-midnight answer) on the retry re-arm it too", async () => {
+        for (const answer of [{ status: 503, body: {} }, { status: 403, body: {} }] as PublicAnswer[]) {
+          const sim = new Sim(DID);
+          brokenThenFixed(day(2, 0, 30), answer, (now) => now.getTime() === day(2, 0, 15).getTime());
+          await runDays(sim, day(1), day(6));
+          expect(sim.snapshotDays.has(utcDay(day(3))), JSON.stringify(answer)).toBe(true);
+        }
+      });
+
+      it("F1-AGAIN, the RESIDUAL (named, not changed): a glitch that is an UNREADABLE answer on days 4-6 (not a timeout) still ends follower reading until READER_VERSION changes: 3 days, then nothing", async () => {
+        const sim = new Sim(DID);
+        fake.publicProfiles.set(DID, { followersCount: 100 });
+        const noCount = (now: Date) => now >= day(4) && now < day(7);
+        fake.publicHook = (r) => {
+          if (r === "getProfile") fake.publicProfiles.set(DID, noCount(clock) ? { followersCount: undefined } : { followersCount: 100 });
+          return undefined;
+        };
+        await runDays(sim, day(1), day(15));
+        for (const d of [1, 2, 3]) expect(sim.snapshotDays.has(utcDay(day(d))), `day ${d}`).toBe(true);
+        // the stop armed on day 4; its retry on day 5 00:15 was still inside the glitch, and an UNREADABLE answer spends the retry for good (the same
+        // request would be answered the same way): a new READER_VERSION is the way out, which is the design (5.3a step 4). N1 is about a TRANSIENT failure.
+        expect([8, 9, 10, 14].some((d) => sim.snapshotDays.has(utcDay(day(d))))).toBe(false);
+        expect(sim.state.followers.unreadableVersion).toBe(1);
+        expect(sim.state.followers.unreadableRetryAt).toBeNull();
+        expect(sim.callsOf("followers").filter((c) => c.mode === "retry")).toHaveLength(1);
+      });
+
+      it("a retry that fails transiently NEVER makes a second call the same day, whatever the outage (the retry is spent at reservation, the date is 24 h away)", async () => {
+        const sim = new Sim(DID);
+        brokenThenFixed(day(40), { status: 503, body: {} }, (now) => now >= day(2, 0, 15));
+        await runDays(sim, day(1), day(8));
+        const retries = sim.callsOf("followers").filter((c) => c.mode === "retry");
+        expect(retries.map((c) => c.at.getTime())).toEqual([day(2, 0, 15), day(3, 0, 15), day(4, 0, 15), day(5, 0, 15), day(6, 0, 15), day(7, 0, 15)].map((d) => d.getTime()));
+        // posts of the same day are not blocked, and no day has more than the retry plus the ladder's own calls
+        for (const n of perDay(sim, "followers").values()) expect(n).toBeLessThanOrEqual(3);
+      });
+    });
+
     it("the retry is readable (the profile is fixed on day 1 after the stop): the stop and the streak are cleared and the line goes on every day", async () => {
       const sim = new Sim(DID);
       profileNoCount();
