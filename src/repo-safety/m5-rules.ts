@@ -66,8 +66,11 @@ export function appKeysReaderViolations(files: SourceFile[]): string[] {
 // ---- test 66 ------------------------------------------------------------------------------------------------------------------------
 
 // S-283 (design 2.1a): the analytics reader for Bluesky's public host is in scope too, and may build its address from readUrl() / READ_HOSTS.
+// [S-284 L4] Every file named atproto-metrics*.ts is a reader (a second file cannot dodge the rule), and src/lib/analytics/** (the planner and the
+// ledger) may not reach providerFetch at all (ANALYTICS_NO_PLATFORM below).
 const SSRF_SCOPE = (p: string) =>
-  !isTest(p) && (/^src\/providers\/(?:x|linkedin)[^/]*\.ts$/.test(p) || p === "src/providers/atproto-metrics.ts" || p.startsWith("src/lib/oauth/"));
+  !isTest(p) && (/^src\/providers\/(?:x|linkedin|atproto-metrics)[^/]*\.ts$/.test(p) || p.startsWith("src/lib/oauth/"));
+const ANALYTICS_NO_PLATFORM = (p: string) => !isTest(p) && p.startsWith("src/lib/analytics/");
 
 /** The text of the first argument of a call whose opening parenthesis is at `open`, or null when the call is not closed. */
 function firstArgument(text: string, open: number): string | null {
@@ -102,6 +105,11 @@ function firstArgument(text: string, open: number): string | null {
 export function ssrfViolations(files: SourceFile[]): string[] {
   const out: string[] = [];
   for (const f of files) {
+    if (ANALYTICS_NO_PLATFORM(f.path)) {
+      const code = stripComments(f.text);
+      if (/provider-http|\bproviderFetch\b/.test(code)) out.push(`${f.path}: src/lib/analytics/** never calls a platform (no provider-http import, no providerFetch); the readers in src/providers/atproto-metrics*.ts are handed to the worker`);
+      continue;
+    }
     if (!SSRF_SCOPE(f.path)) continue;
     const code = stripComments(f.text);
     for (const m of code.matchAll(/\bproviderFetch\s*\(/g)) {

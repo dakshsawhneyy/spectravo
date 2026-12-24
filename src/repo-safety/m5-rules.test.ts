@@ -162,10 +162,38 @@ describe("test 66 canary: the SSRF rule covers the analytics reader (atproto-met
     expect(src(P, call)).toEqual([]);
   });
 
-  it("is limited to that one file: the Bluesky PUBLISHING provider keeps its own host rules, other new files are not scanned", () => {
+  it("[S-284 L4] covers every file named atproto-metrics*.ts (a second reader file cannot dodge it), not the Bluesky PUBLISHING provider (its own host rules) and not tests", () => {
     expect(src("src/providers/bluesky.ts", "providerFetch(url)")).toEqual([]);
     expect(src("src/providers/atproto-metrics.test.ts", "providerFetch(url)")).toEqual([]);
-    expect(src("src/providers/atproto-metrics-extra.ts", "providerFetch(url)")).toEqual([]);
+    expect(src("src/providers/atproto-metrics-extra.ts", "providerFetch(url)").length).toBe(1);
+    expect(src("src/providers/atproto-metrics-v2.ts", "providerFetch(storedAddress)").length).toBe(1);
+    expect(src("src/providers/atproto-metrics-v2.ts", "providerFetch(readUrl('bluesky', '/xrpc/x', params))")).toEqual([]);
+  });
+});
+
+// [S-284 L4] The planner and the ledger never call a platform (the eslint comment in eslint.config.mjs): src/lib/analytics/** may not import
+// provider-http or name providerFetch at all. The readers live in src/providers/atproto-metrics*.ts and are HANDED to the worker.
+describe("[S-284 L4] test 66 canary: src/lib/analytics never calls a platform", () => {
+  const a = (path: string, text: string) => ssrfViolations([f(path, text)]);
+  it.each([
+    ["an import of provider-http", `import { providerFetch } from "@/lib/provider-http";\nexport const x = 1;`],
+    ["a call with a stored address", `import { providerFetch } from "@/lib/provider-http";\nexport const x = (storedAddress: string) => providerFetch(storedAddress, { method: "GET" });`],
+    ["a call built from readUrl (allowed in the reader, not here)", `export const x = (u: string) => providerFetch(readUrl("bluesky", u, new URLSearchParams()));`],
+    ["a relative import", `import { providerFetch } from "../provider-http";`],
+    ["a dynamic import", `const m = await import("@/lib/provider-http");`],
+  ])("catches %s in src/lib/analytics/", (_n, text) => {
+    expect(a("src/lib/analytics/zz-probe.ts", text).length).toBeGreaterThan(0);
+    expect(a("src/lib/analytics/deep/zz-probe.ts", text).length).toBeGreaterThan(0);
+  });
+  it("ignores comments, tests, and the same code outside the folder (the other rules apply there)", () => {
+    expect(a("src/lib/analytics/read-plan.ts", `// never imports @/lib/provider-http, never calls providerFetch(\nexport const x = 1;`)).toEqual([]);
+    expect(a("src/lib/analytics/read-plan.test.ts", `import { providerFetch } from "@/lib/provider-http";`)).toEqual([]);
+    expect(a("src/lib/alerts.ts", `import { providerFetch } from "@/lib/provider-http";\nexport const x = (u: string) => providerFetch(u);`)).toEqual([]);
+  });
+  it("the real analytics folder is scanned (not vacuous) and holds none", () => {
+    const own = real.filter((s) => s.path.startsWith("src/lib/analytics/"));
+    expect(own.map((s) => s.path)).toEqual(expect.arrayContaining(["src/lib/analytics/read-plan.ts", "src/lib/analytics/read-state.ts", "src/lib/analytics/config.ts"]));
+    expect(ssrfViolations(own)).toEqual([]);
   });
 });
 
