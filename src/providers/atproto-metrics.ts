@@ -117,11 +117,11 @@ async function boundedText(res: Response): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function get(path: string, params: URLSearchParams, wantBody: (status: number) => boolean): Promise<Answer> {
+async function get(path: string, params: URLSearchParams, wantBody: (status: number) => boolean, now: Date): Promise<Answer> {
   try {
     // no `authorization` header on purpose: these are public reads
     const res = await providerFetch(readUrl("bluesky", path, params), { method: "GET", headers: { accept: "application/json" } });
-    const resetAt = resetFrom(res.headers, Date.now());
+    const resetAt = resetFrom(res.headers, now.getTime());
     if (!wantBody(res.status)) {
       await res.body?.cancel().catch(() => undefined);
       return { kind: "answer", status: res.status, json: undefined, isJson: false, resetAt };
@@ -161,9 +161,9 @@ function call(kind: ReadKind, outcome: ReadOutcome, httpStatus: number | null, a
  * AccountDeactivated -> account_deactivated, AccountTakedown -> account_suspended, InvalidRequest + "Profile not found" -> account_not_found,
  * any other 400 -> rejected. The answer's `labels` are ignored (S-254 G4).
  */
-export async function readBlueskyFollowers(input: { did: string }): Promise<FollowersRead> {
+export async function readBlueskyFollowers(input: { did: string; now?: Date }): Promise<FollowersRead> {
   if (!isDid(input.did)) return { call: call("followers", "rejected", null, 1, 0, 0, null), followers: null };
-  const a = await get("/xrpc/app.bsky.actor.getProfile", new URLSearchParams({ actor: input.did }), (s) => s === 200 || s === 400);
+  const a = await get("/xrpc/app.bsky.actor.getProfile", new URLSearchParams({ actor: input.did }), (s) => s === 200 || s === 400, input.now ?? new Date());
   if (a.kind === "unreachable") return { call: call("followers", "unreachable", null, 1, 0, 0, null), followers: null };
   if (a.status === 200) {
     const n = isObject(a.json) ? count(a.json.followersCount) : null;
@@ -246,7 +246,7 @@ export function parsePostsAnswer(json: unknown, asked: readonly string[]): { out
  * - any other failure (unreachable, rate_limited, server_error, rejected) and a whole-call `unreadable` END the tick (stoppedBy), so one bad
  *   answer cannot cost a call per batch: the planner decides when to ask again.
  */
-export async function readBlueskyPosts(input: { did: string; addresses: readonly string[]; maxCalls?: number }): Promise<PostsRead> {
+export async function readBlueskyPosts(input: { did: string; addresses: readonly string[]; maxCalls?: number; now?: Date }): Promise<PostsRead> {
   const maxCalls = input.maxCalls ?? GETPOSTS_MAX_CALLS_PER_TICK;
   const out: PostsRead = { calls: [], rows: [], noLink: [], notReached: [], stoppedBy: null };
   const seen = new Set<string>();
@@ -264,7 +264,7 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
     const batch = queue.shift()!;
     const params = new URLSearchParams();
     for (const u of batch) params.append("uris", u);
-    const a = await get("/xrpc/app.bsky.feed.getPosts", params, (s) => s === 200);
+    const a = await get("/xrpc/app.bsky.feed.getPosts", params, (s) => s === 200, input.now ?? new Date());
 
     if (a.kind === "unreachable") {
       out.calls.push(call("posts", "unreachable", null, batch.length, 0, 0, null));
