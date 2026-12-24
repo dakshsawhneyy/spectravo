@@ -6,7 +6,6 @@ import { utcDay } from "./utc";
 // S-299 R5: the numbers of the page against an independent slow implementation (design test 5, honesty rules R1 to R8, G5, Q18, F12).
 const NOW = new Date("2026-12-24T12:00:00Z");
 const DAY = 86_400_000;
-const at = (d: string, h = 0) => new Date(`${d}T${String(h).padStart(2, "0")}:00:00Z`);
 const daysAgo = (n: number, extraH = 0) => new Date(NOW.getTime() - n * DAY - extraH * 3_600_000);
 
 let seq = 0;

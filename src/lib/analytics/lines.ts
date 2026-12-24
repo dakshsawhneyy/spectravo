@@ -78,11 +78,11 @@ export function stateLine(cs: CardState, c: StateCtx): { pill: string | null; li
       return { pill: "Needs a look", line: `${n} refused the request${code}. Spectravo kept the old numbers. This looks like a problem on Spectravo's side. If it lasts more than a day, please report it.` };
     }
     case "login_ended":
-      return { pill: "Login ended", line: `Your ${n} login ended. Spectravo cannot read your numbers until you reconnect ${n} (Settings). Your old numbers stay here.` };
+      return { pill: "Login ended", line: `Your ${n} login ended${cs.endedAt ? ` on ${whenText(cs.endedAt, c.timeZone).split(",")[0]}` : ""}. Spectravo cannot read your numbers until you reconnect ${n} (Settings). Your old numbers stay here.` };
     case "login_rejected":
       return { pill: "Login not accepted", line: `${n} did not accept the saved ${n} login for reading your numbers, even after Spectravo asked for a fresh one. It has stopped asking. Reconnect ${n} in Settings. Your old numbers stay here.` };
     case "credits_empty":
-      return { pill: "Credits used up", line: `${n} says your credits are used up, so it will not show Spectravo your numbers. Add credits in the ${n} developer console. Posting is blocked until you do.` };
+      return { pill: "Credits used up", line: `${n} says your API credits are used up, so it will not show Spectravo your numbers. Add credits in the ${n} developer console. Posting is blocked until you do.` };
     case "account_not_found":
       return { pill: "Needs a look", line: `${n} could not find this account. Spectravo kept the old numbers and will look again on ${cs.nextTry ? whenText(cs.nextTry, c.timeZone) : "the next UTC day"} your time.` };
     case "account_deactivated":

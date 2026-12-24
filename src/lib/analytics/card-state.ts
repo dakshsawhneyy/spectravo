@@ -62,6 +62,8 @@ export type CardStateInput = {
   now: Date;
   /** does the card have a number at all (a follower snapshot or a read post)? `no_first_read` is only for a card with none */
   hasAnyNumber: boolean;
+  /** when the connection stopped being active (its row's last change), to say "ended on 18 Dec" */
+  statusChangedAt?: Date | null;
   /** a monthly cap that is reached (X only; Bluesky has none) */
   capReached: boolean;
   /** this version has no reader for the platform at all (X until Part 2) */
@@ -77,6 +79,8 @@ export type CardState = {
   httpStatus: number | null;
   /** the last good read, for `late` */
   lastOkAt: Date | null;
+  /** for `login_ended`: the day the login ended */
+  endedAt?: Date | null;
 };
 
 const rank = (w: StateWord) => STATE_ORDER.indexOf(w);
@@ -120,6 +124,7 @@ export function cardState(i: CardStateInput): CardState {
   }
   found.sort((a, b) => rank(a.word) - rank(b.word));
   const worst = found[0];
+  const endedAt = worst.word === "login_ended" ? (i.statusChangedAt ?? null) : null;
   const kinds = [...new Set(found.filter((f) => f.word === worst.word && f.kind).map((f) => f.kind!))];
   return {
     word: worst.word,
@@ -127,6 +132,7 @@ export function cardState(i: CardStateInput): CardState {
     nextTry: worst.nextTry ?? found.find((f) => f.word === worst.word && f.nextTry)?.nextTry ?? null,
     httpStatus: worst.word === "rejected" ? i.rejectedStatus : null,
     lastOkAt: st?.lastOkAt ?? null,
+    endedAt,
   };
 }
 

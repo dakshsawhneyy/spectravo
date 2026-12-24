@@ -78,6 +78,8 @@
 .sv .an-who p { font-size: 13px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv .an-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--warn-soft); color: var(--warn); white-space: nowrap; }
 .sv .an-state { margin: 14px 22px 0; padding: 10px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--fg); font-size: 14px; line-height: 1.45; text-wrap: pretty; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 25%, transparent); }
+.sv .an-warns { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.sv .an-warns .an-state { margin: 0; }
 .sv .an-state.quiet { background: var(--inset); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .sv .an-fol { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; padding: 18px 22px 0; }
 .sv .an-fol b { font-family: var(--font-head); font-size: 44px; font-weight: 700; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }

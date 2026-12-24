@@ -8,7 +8,7 @@ import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
 import { cardState, LATE_AFTER_MS } from "@/lib/analytics/card-state";
 import { READ_PLATFORMS, TOTAL_MONTH_CAP_MICRO_USD, VIEW_PLATFORMS } from "@/lib/analytics/config";
-import { agoText, dayText, PAGE } from "@/lib/analytics/lines";
+import { agoText, dayText, nameOf, PAGE, stateLine } from "@/lib/analytics/lines";
 import { loadAnalytics } from "@/lib/analytics/load";
 import { parseChoice } from "@/lib/analytics/ranges";
 import { computeCards, computeTotals, windowOf } from "@/lib/analytics/totals";
@@ -60,11 +60,16 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const states = cards.map((c) => {
     const m = metaOf.get(c.connectionId)!;
     const state = cardState({
-      platform: c.platform as "bluesky" | "x", connectionStatus: m.status, state: m.state, decisive: m.decisive, rejectedStatus: m.rejectedStatus, now,
+      platform: c.platform as "bluesky" | "x", connectionStatus: m.status, state: m.state, decisive: m.decisive, rejectedStatus: m.rejectedStatus, statusChangedAt: m.updatedAt, now,
       hasAnyNumber: c.followers.now !== null || c.coverage.counted > 0, capReached: false, notRead: !READ_PLATFORMS.includes(c.platform),
     });
     return { card: c, meta: m, state };
   });
+
+  // 6.1: a tile is never read without its warning: the same words once, above the tiles, for every account that is in a state
+  const warnings = states
+    .filter((s) => s.state.word !== "ok" && s.state.word !== "no_first_read" && s.state.word !== "not_read")
+    .map((s) => ({ id: s.card.connectionId, text: `${nameOf(s.card.platform)} (${s.card.label}): ${stateLine(s.state, { name: nameOf(s.card.platform), timeZone, now, monthResetAt }).line ?? ""}` }));
 
   // "Updated ...": the OLDEST account's last good read, so a tile never says Updated for something older than its oldest account
   const readable = states.filter((s) => READ_PLATFORMS.includes(s.card.platform));
@@ -93,6 +98,13 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
       <section aria-labelledby="an-tot-h">
         <h2 className="sr-only" id="an-tot-h">Totals</h2>
+        {warnings.length > 0 ? (
+          <ul className="an-warns" aria-label="Accounts with a problem" data-testid="tile-warnings">
+            {warnings.map((w) => (
+              <li key={w.id} className="an-state">{w.text}</li>
+            ))}
+          </ul>
+        ) : null}
         <Tiles days={days} posts={totals.posts} views={totals.views} interactions={totals.interactions} followers={totals.followers} />
         <HowWeCount />
         <CostLine reads={data.cost.reads} bluesky={data.cost.bluesky} other={data.cost.other} estMicroUsd={data.cost.estMicroUsd} capMicroUsd={TOTAL_MONTH_CAP_MICRO_USD} resetAt={monthResetAt} timeZone={timeZone} />
