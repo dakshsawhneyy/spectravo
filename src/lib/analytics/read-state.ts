@@ -190,8 +190,9 @@ export function applyAnswer(before: ConnectionState, a: Answer): ConnectionState
     }
   }
 
-  // any call made WHILE credits_empty holds: an HTTP answer that is not 402 clears the stop; a timeout or a reset keeps it and tries again in 6 h
-  if (before.stopReason === "credits_empty" && a.outcome !== "credits_empty") {
+  // any call made WHILE credits_empty holds: an HTTP answer that is not 402 clears the stop; a timeout or a reset keeps it and tries again in 6 h.
+  // [S-284 L2] A stop this very call just wrote (login_rejected) is never undone by this rule: the new stop wins.
+  if (before.stopReason === "credits_empty" && a.outcome !== "credits_empty" && handling !== "stop") {
     if (a.httpStatus !== null && a.httpStatus !== 402) {
       state.stopReason = null;
       state.stopRetryAt = null;

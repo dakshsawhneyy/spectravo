@@ -219,6 +219,18 @@ describe("test 30: the values table, row by row (5.3b)", () => {
       expect(s.stopReason).toBeNull();
       expect(s.stopRetryAt).toBeNull();
     });
+    it("[S-284 L2] credits_empty holds, then the call ends login_rejected (401): the NEW stop wins, it is not erased by the 'not 402 clears credits_empty' rule", () => {
+      const rowChange = at(10, 15, 9);
+      const lr = (kind: "posts" | "followers"): Answer => ({ kind, outcome: "login_rejected", now: at(10, 15, 10), httpStatus: 401, connectionUpdatedAt: rowChange });
+      for (const kind of ["posts", "followers"] as const) {
+        const s = apply(emptyState(), ce(NOW), lr(kind));
+        expect(s, kind).toMatchObject({ stopReason: "login_rejected", stopRetryAt: null, stopConnectionUpdatedAt: rowChange });
+        expect(s[kind]).toMatchObject({ lastOutcome: "login_rejected", nextTryAt: null });
+      }
+      // and it clears only the way login_rejected clears (5.3a): nothing in this function lifts it by itself
+      const s = apply(emptyState(), ce(NOW), lr("posts"), post("server_error", at(10, 21, 10), { httpStatus: 503 }));
+      expect(s.stopReason).toBe("login_rejected");
+    });
     it("a timeout and a reset do NOT clear it", () => {
       for (const o of ["unreachable"] as const) {
         const s = apply(emptyState(), ce(NOW), post(o, at(10, 15, 10), { httpStatus: null }));

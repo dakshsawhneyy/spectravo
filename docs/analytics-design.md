@@ -377,7 +377,7 @@ A new loop in `src/worker/index.ts`, next to the existing ones: `every("reading 
 | `unreadable`, **a probe** (stop already armed) [S-279 J3] | unchanged | null | streak + 1; version unchanged; **`retry_at` left exactly as it is** (a probe can come before the 24 h retry and never takes it) | the retry when it is due, the next probe, or a new `READER_VERSION` |
 | `login_rejected` (5.3a) | unchanged | null | `stop_reason = 'login_rejected'`, `stop_connection_updated_at`, the chain counters | when the connection row changes (5.3a) |
 | `credits_empty` (HTTP 402) | unchanged | null | `stop_reason = 'credits_empty'`, `stop_retry_at = now + 6 h` | at `stop_retry_at`: one try for the whole connection |
-| any call made **while** `credits_empty` holds | by its own row | by its own row | an HTTP answer that is **not 402** (an `ok`, a 5xx, a 403 ...): `stop_reason = null`, `stop_retry_at = null`. A timeout or a reset: `stop_retry_at = now + 6 h`, the stop stays | by the row of its own outcome |
+| any call made **while** `credits_empty` holds | by its own row | by its own row | an HTTP answer that is **not 402** (an `ok`, a 5xx, a 403 ...): `stop_reason = null`, `stop_retry_at = null`. A timeout or a reset: `stop_retry_at = now + 6 h`, the stop stays. **[S-284 L2] A call that itself ends `login_rejected` (a 401) writes that stop and keeps it: the rule above never clears a stop its own call just wrote.** | by the row of its own outcome |
 | `login_ended` | - | - | **never written by a call**: derived from `connections.status` (5.3a) | when the row is `active` again |
 | `cap_month`, `cap_day`, `reserved` | - | - | **no call and no write** (`reserved` is only the in-flight ledger row) | at the next tick under the cap |
 
