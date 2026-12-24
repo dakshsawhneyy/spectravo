@@ -54,6 +54,15 @@ describe("Posts published: an exact count of our own rows, once per network", ()
     expect(justAfter.previous).toBeNull();
   });
 
+  it("the comparison on the very first moment of the connection's UTC day: a connection made at 00:00 UTC exactly on the day the previous period starts still compares", () => {
+    const now = new Date("2026-12-24T00:00:00Z"); // 30 days back is 24 Nov, 60 days back is 25 Oct 00:00
+    const posts = [post({ publishedAt: new Date("2026-12-01T10:00:00Z") })];
+    const onDay = computeTotals(base({ now, posts, accounts: [acct("c-bsky", "bluesky", "a", new Date("2026-10-25T07:00:00Z"), [])] })).posts;
+    expect(onDay).toEqual({ value: 1, previous: 0, delta: 1 });
+    const dayAfter = computeTotals(base({ now, posts, accounts: [acct("c-bsky", "bluesky", "a", new Date("2026-10-26T00:00:00Z"), [])] })).posts;
+    expect(dayAfter.previous).toBeNull();
+  });
+
   it("no connection of the selected networks: no comparison", () => {
     expect(computeTotals(base({ network: "x", posts: [], accounts: [acct("c-bsky", "bluesky", "a", daysAgo(90), [])] })).posts).toEqual({ value: 0, previous: null, delta: null });
   });

@@ -231,10 +231,11 @@ export function followersGained(accounts: readonly AccountRec[], w: WindowOf, no
   const value = included.reduce((n, g) => n + g.gain, 0);
 
   // R7: the previous period is compared only when it was counted WHOLE: every account of the sum has a snapshot on the previous period's first day
-  // and on this period's first day (the common start day must be the window's own start for the two periods to be the same length)
+  // AND on this period's first day (the window's own start). The second one keeps the two periods the same length: an account that began counting later has
+  // none, so the comparison is dropped without a separate test of the common start day (a guard on it was dead code: mutant P9 could not be killed).
   const prevDay = utcDay(w.prevStart);
   let previous: number | null = null;
-  if (common === startDay && included.length > 0) {
+  if (included.length > 0) {
     let sum = 0;
     let whole = true;
     for (const g of group) {

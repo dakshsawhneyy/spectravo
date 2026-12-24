@@ -92,6 +92,18 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     return out;
   }
 
+  it("the loader hands the page only X and Bluesky posts (a LinkedIn variant is never a candidate for a number, even before the totals filter it)", async () => {
+    await fresh();
+    const b = await db.connection(ws, { createdAt: ago(100) });
+    const li = await db.connection(ws, { platform: "linkedin", createdAt: ago(100) });
+    await db.published(ws, b.id, { at: ago(2), address: atUri(b.did, "okpost1") });
+    await db.published(ws, li.id, { at: ago(2), address: "urn:li:share:9" });
+    const { loadAnalytics } = await import("@/lib/analytics/load");
+    const data = await loadAnalytics(db.pool, ws.workspaceId, NOW);
+    expect(data.posts.map((p) => p.platform)).toEqual(["bluesky"]);
+    expect(data.conns.map((c) => c.platform).sort()).toEqual(["bluesky", "linkedin"]);
+  });
+
   it("a signed-out visitor is sent to the front page", async () => {
     signedIn = null;
     await expect(render()).rejects.toThrow("redirect /");
@@ -136,8 +148,10 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     await read(ids[4], { status: "unreadable" });
     await read(ids[5], { likes: 99, replies: 99, reposts: 99, quotes: 99 });
     // posts that are NOT published (failed, scheduled, a draft that never went out) are never "posts published"
-    await db.published(ws, c.id, { at: ago(1), status: "failed" });
-    await db.published(ws, c.id, { at: ago(1), status: "scheduled" });
+    for (const status of ["failed", "scheduled", "publishing", "cancelled"]) {
+      const v = await db.published(ws, c.id, { at: ago(1), status });
+      await db.pool.query("update post_variants set published_at = $2, external_post_id = $3 where id = $1", [v, ago(1), atUri(c.did, `np${status}`)]); // even with a time and an address: not published is not counted
+    }
     // a follower history with a gap day
     for (const [d, n] of [[30, 100], [29, 101], [27, 104], [10, 120], [1, 130], [0, 131]] as const) await snap(c.id, ago(d), n);
 
@@ -356,7 +370,7 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     expect(html).toContain('role="img"');
     expect(html).toMatch(/aria-label="3 of 30 days counted, counting since 19 Dec/);
     const d = html.match(/<path class="ln" d="([^"]*)"/)![1];
-    expect((d.match(/M/g) ?? []).length).toBe(1); // 19 and 20 Dec are joined; 24 Dec is alone: no line to it, no bridge
+    expect([(d.match(/M/g) ?? []).length, (d.match(/L/g) ?? []).length]).toEqual([1, 1]); // 19 and 20 Dec are joined by ONE segment; 24 Dec is alone: no line to it, no bridge
     expect(d).not.toMatch(/NaN|Infinity/);
     expect(html).toContain("not counted"); // the hatched zone before counting began
   });

@@ -130,6 +130,9 @@ describe("worst first, one line per card (6.3)", () => {
 describe("late, first read and the time a line names", () => {
   it("`late` only after 26 hours since the last good read, on an otherwise quiet card", () => {
     const at = (ms: number) => cardState(input({ state: st((s) => { s.lastOkAt = new Date(NOW.getTime() - ms); }) }));
+    expect(LATE_AFTER_MS).toBe(26 * H); // written out: the design's number, not the constant compared with itself
+    expect(at(25 * H).word).toBe("ok");
+    expect(at(27 * H).word).toBe("late");
     expect(at(LATE_AFTER_MS).word).toBe("ok");
     expect(at(LATE_AFTER_MS + 1000)).toMatchObject({ word: "late" });
     expect(at(LATE_AFTER_MS + 1000).lastOkAt).toEqual(new Date(NOW.getTime() - LATE_AFTER_MS - 1000));
