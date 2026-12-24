@@ -335,7 +335,7 @@ describe.skipIf(!url)("S-297: the guarded write path (real Postgres)", () => {
         outcomes.aiWonOwnerRefused++;
       }
     }
-    console.info(`[s297 T2 race x20] schedule won ${outcomes.scheduledOriginal}, AI won ${outcomes.aiWonOwnerRefused}`); // eslint-disable-line no-console
+    console.info(`[s297 T2 race x20] schedule won ${outcomes.scheduledOriginal}, AI won ${outcomes.aiWonOwnerRefused}`);
     expect(outcomes.scheduledOriginal + outcomes.aiWonOwnerRefused).toBe(20);
   }, 120_000);
   const countJobsFor = async (postId: string) =>
