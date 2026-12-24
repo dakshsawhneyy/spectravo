@@ -2,10 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// S-270 (design 8.1 test 9 and the SHALLOW part of 4.3). The MCP code is a small island: it may touch the database pool, its own files, node, `pg` types and the
-// official SDK, and nothing else. This reads the DIRECT imports of every non-test file under src/lib/mcp and of the route. It does NOT walk the whole transitive
-// import graph (design 4.3, B2): that test belongs to the slice that adds the tools, because only then does MCP code import anything that can reach a scheduler.
-// What this already guarantees for M1: no session, no cookie, no env read (ONE named exception, below), no print, and no import outside the allow-list below.
+// S-270 (design 8.1 test 9 and the SHALLOW part of 4.3). The MCP code is a small island: it may touch the database pool, its own files, node, `pg` types, the
+// official SDK, zod and a short list of pure modules of the app, and nothing else. This reads the DIRECT imports of every non-test file under src/lib/mcp and of
+// the route. The FULL transitive import graph (design 4.3, B2) is walked by src/repo-safety/mcp-boundary.test.ts (S-297, the slice that added the tools).
+// What this guarantees: no session, no cookie, no env read (named exceptions, below), no print, and no import outside the allow-list below.
 const root = path.resolve(__dirname, "../..");
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n)) : [path.join(dir, n)]));
 const isTest = (f: string) => /\.test\.ts$/.test(f);
@@ -23,13 +23,28 @@ export function importsOf(src: string): string[] {
   return out;
 }
 // `@/lib/host-allow` (S-289 F1): the pure Host allow-list, which the route runs itself because /api/mcp is outside the proxy's matcher. It imports nothing.
-const ALLOWED = [/^node:/, /^pg$/, /^@modelcontextprotocol\/server$/, /^@\/lib\/db$/, /^@\/lib\/host-allow$/, /^@\/lib\/mcp\/[\w-]+$/, /^\.\/[\w-]+$/];
+// S-297 (M2) added: zod (the tools' input shapes), the schema's word lists, the platform rules, and the app's PURE or read-only modules the tools reuse:
+// `drafts` (the composer's own validator and tab-row helpers, 1.3; it reaches the provider modules, which mcp-boundary.test.ts pins and says are never CALLED), the
+// time and policy constants, and status-words (the pure half of the app's state words). Nothing that schedules, queues, signs in or holds a secret.
+const ALLOWED = [
+  /^node:/,
+  /^pg$/,
+  /^zod$/,
+  /^@modelcontextprotocol\/server$/,
+  /^@\/lib\/db$/,
+  /^@\/db\/schema$/,
+  /^@\/lib\/host-allow$/,
+  /^@\/platforms\/rules$/,
+  /^@\/lib\/(?:drafts|schedule-time|schedule-policy|retry-policy|missed-cause|status-words)$/,
+  /^@\/lib\/mcp\/[\w/-]+$/,
+  /^\.\/[\w-]+$/,
+];
 export const disallowed = (src: string) => importsOf(src).filter((i) => !ALLOWED.some((a) => a.test(i)));
 
 describe("S-270 the MCP code is an island (direct imports, no print, no session, no env)", () => {
   it("finds the files (the scan itself works)", () => {
     const names = files.map((f) => path.relative(root, f).split(path.sep).join("/"));
-    for (const must of ["src/lib/mcp/tokens.ts", "src/lib/mcp/authenticate.ts", "src/lib/mcp/handler.ts", "src/lib/mcp/run-call.ts", "src/lib/mcp/limits.ts", "src/lib/mcp/audit.ts", "src/app/api/mcp/route.ts"]) expect(names, must).toContain(must);
+    for (const must of ["src/lib/mcp/tokens.ts", "src/lib/mcp/authenticate.ts", "src/lib/mcp/handler.ts", "src/lib/mcp/run-call.ts", "src/lib/mcp/limits.ts", "src/lib/mcp/audit.ts", "src/lib/mcp/draft-write.ts", "src/lib/mcp/tools/index.ts", "src/lib/mcp/tools/create-drafts.ts", "src/app/api/mcp/route.ts"]) expect(names, must).toContain(must);
   });
 
   it("every direct import is on the allow-list: node, pg, the official server SDK, the database pool, other files of src/lib/mcp", () => {
@@ -45,10 +60,13 @@ describe("S-270 the MCP code is an island (direct imports, no print, no session,
       const code = strip(readFileSync(f, "utf8"));
       const rel = path.relative(root, f);
       expect(code, rel).not.toMatch(/getCurrentUser|\bcookies\s*\(|next\/headers|next\/navigation/);
-      // the ONE exception (S-289 F1): authenticate.ts hands the environment to the Host allow-list, in exactly these two calls and nowhere else
-      const without = code.replace(/isAllowedHost\(request\.headers, process\.env\)/g, "").replace(/hostRefusedText\(process\.env\)/g, "");
-      expect(without, `${rel}: no environment read except the two Host allow-list calls in authenticate.ts`).not.toMatch(/process\.env/);
-      if (path.basename(f) !== "authenticate.ts") expect(code, rel).not.toMatch(/process\.env/);
+      // the named exceptions: authenticate.ts hands the environment to the Host allow-list, in exactly these two calls (S-289 F1); handler.ts hands it to the
+      // link builder, in exactly this one call (S-297: APP_BASE_URL decides where open_url points). Nowhere else.
+      const without = code.replace(/isAllowedHost\(request\.headers, process\.env\)/g, "").replace(/hostRefusedText\(process\.env\)/g, "").replace(/appBaseUrl\(process\.env\)/g, "");
+      expect(without, `${rel}: no environment read except the named calls`).not.toMatch(/process\.env/);
+      if (!["authenticate.ts", "handler.ts"].includes(path.basename(f))) expect(code, rel).not.toMatch(/process\.env/);
+      if (path.basename(f) === "authenticate.ts") expect(code, rel).not.toMatch(/appBaseUrl\(process\.env\)/);
+      if (path.basename(f) === "handler.ts") expect(code, rel).not.toMatch(/isAllowedHost\(|hostRefusedText\(/);
     }
   });
 
@@ -65,15 +83,15 @@ describe("S-270 the MCP code is an island (direct imports, no print, no session,
       expect(importsOf('// import x from "commented"\n/* import y from "blocked" */')).toEqual([]);
     });
     it("S-289: the exception for the environment is only those two calls (any other use of process.env in the island is found)", () => {
-      const allowed = (src: string) => src.replace(/isAllowedHost\(request\.headers, process\.env\)/g, "").replace(/hostRefusedText\(process\.env\)/g, "");
-      expect(allowed("if (!isAllowedHost(request.headers, process.env)) return x; new Response(hostRefusedText(process.env));")).not.toMatch(/process\.env/);
-      for (const bad of ["const k = process.env.ENCRYPTION_KEY;", "const e = process.env;", "isAllowedHost(request.headers, process.env.X)", "hostRefusedText({ ...process.env })"]) expect(allowed(bad), bad).toMatch(/process\.env/);
+      const allowed = (src: string) => src.replace(/isAllowedHost\(request\.headers, process\.env\)/g, "").replace(/hostRefusedText\(process\.env\)/g, "").replace(/appBaseUrl\(process\.env\)/g, "");
+      expect(allowed("if (!isAllowedHost(request.headers, process.env)) return x; new Response(hostRefusedText(process.env)); const b = appBaseUrl(process.env);")).not.toMatch(/process\.env/);
+      for (const bad of ["const k = process.env.ENCRYPTION_KEY;", "const e = process.env;", "isAllowedHost(request.headers, process.env.X)", "hostRefusedText({ ...process.env })", "appBaseUrl({ ...process.env })", "appBaseUrl(process.env.APP_BASE_URL)"]) expect(allowed(bad), bad).toMatch(/process\.env/);
     });
     it("refuses the modules that would reach a session, a scheduler, a queue, a Server Action or a provider; accepts the island", () => {
-      for (const bad of ["@/lib/auth", "@/lib/move-to-scheduled", "@/lib/queue", "@/lib/schedule", "@/lib/post-view", "@/lib/connections", "@/lib/crypto", "@/lib/platform-apps", "@/app/actions", "@/app/mcp-actions", "@/worker/index", "@/providers", "@/lib/drafts", "next/headers", "../lib/auth", "@/lib/mcp/../auth"]) {
+      for (const bad of ["@/lib/auth", "@/lib/move-to-scheduled", "@/lib/queue", "@/lib/schedule", "@/lib/post-view", "@/lib/status", "@/lib/alerts", "@/lib/human-only", "@/lib/connections", "@/lib/crypto", "@/lib/platform-apps", "@/app/actions", "@/app/mcp-actions", "@/worker/index", "@/providers", "next/headers", "../lib/auth", "@/lib/mcp/../auth"]) {
         expect(disallowed(`import x from "${bad}";`), bad).toEqual([bad]);
       }
-      for (const ok of ["node:crypto", "pg", "@modelcontextprotocol/server", "@/lib/db", "@/lib/host-allow", "@/lib/mcp/tokens", "./limits"]) expect(disallowed(`import x from "${ok}";`), ok).toEqual([]);
+      for (const ok of ["node:crypto", "pg", "zod", "@modelcontextprotocol/server", "@/lib/db", "@/db/schema", "@/lib/host-allow", "@/platforms/rules", "@/lib/drafts", "@/lib/status-words", "@/lib/mcp/tokens", "@/lib/mcp/tools/index", "./limits"]) expect(disallowed(`import x from "${ok}";`), ok).toEqual([]);
       expect(disallowed("const m = await import(name);")).toHaveLength(1);
     });
   });

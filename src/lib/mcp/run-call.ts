@@ -11,7 +11,7 @@ import { pruneAudit, writeAudit } from "@/lib/mcp/audit";
 import { isWriteTool, minuteCapRefusal, type CapRefusal } from "@/lib/mcp/limits";
 import type { VerifiedToken } from "@/lib/mcp/tokens";
 
-export type WorkResult = { response: Response; ok: boolean; code: string; nCreated?: number; postIds?: string[] };
+export type WorkResult = { response: Response; ok: boolean; code: string; nCreated?: number; postIds?: string[]; /** A cap reached INSIDE the transaction (the daily draft cap): the call is refused as a whole and writes nothing, not even a call-log row. */ capRefusal?: CapRefusal };
 export type RunResult = { kind: "done"; response: Response } | { kind: "unauthorized" } | { kind: "capped"; refusal: CapRefusal } | { kind: "error" };
 
 export async function runCall(token: VerifiedToken, info: { tool: string }, work: (tx: PoolClient) => Promise<WorkResult>, pool: Pool = getPool()): Promise<RunResult> {
@@ -36,6 +36,10 @@ export async function runCall(token: VerifiedToken, info: { tool: string }, work
       return { kind: "capped", refusal };
     }
     const out = await work(client);
+    if (out.capRefusal) {
+      await client.query("rollback");
+      return { kind: "capped", refusal: out.capRefusal };
+    }
     await writeAudit(client, { workspaceId: token.workspaceId, tokenId: token.id, tool: info.tool, ok: out.ok, code: out.code, nCreated: out.nCreated, postIds: out.postIds });
     await pruneAudit(client, token.workspaceId);
     await client.query("commit");

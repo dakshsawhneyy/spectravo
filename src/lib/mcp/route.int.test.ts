@@ -61,7 +61,7 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
   });
 
   // ---- what the route answers to a good call ----------------------------------------------------------------------------------------------------
-  it("initialize: 200, one JSON body, the server's name and version, its instructions, the protocol version it speaks, no tools capability (there is no tool yet); the call is logged", async () => {
+  it("initialize: 200, one JSON body, the server's name and version, its instructions, the protocol version it speaks, the tools capability (M2 has tools); the call is logged", async () => {
     const c = await newToken();
     const res = await route.POST(post(c.token, INIT));
     expect(res.status).toBe(200);
@@ -71,10 +71,10 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     const j = (await rpc(res)) as { result: { serverInfo: unknown; protocolVersion: string; instructions: string; capabilities: object } };
-    expect(j.result.serverInfo).toEqual({ name: "spectravo", version: "0.1.0" });
+    expect(j.result.serverInfo).toEqual({ name: "spectravo", version: "0.2.0" });
     expect(j.result.protocolVersion).toBe("2025-06-18");
-    expect(j.result.instructions).toMatch(/no tools yet/);
-    expect(Object.keys(j.result.capabilities)).not.toContain("tools");
+    expect(j.result.instructions).toMatch(/cannot schedule, post/);
+    expect(Object.keys(j.result.capabilities)).toContain("tools");
     expect(await rows(c.id)).toEqual([{ tool: "initialize", ok: true, code: "ok", n_created: 0 }]);
     const used = (await pool.query("select last_used_at from api_tokens where id = $1", [c.id])).rows[0].last_used_at as Date | null;
     expect(used).not.toBeNull();
@@ -93,12 +93,12 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
 
   it("a request the protocol layer answers with a JSON-RPC error is logged as ok=false, code rpc_error (a method that does not exist; a tool that does not exist)", async () => {
     const c = await newToken();
-    const r1 = await route.POST(post(c.token, { jsonrpc: "2.0", id: 5, method: "tools/list" }));
+    const r1 = await route.POST(post(c.token, { jsonrpc: "2.0", id: 5, method: "no/such/method" }));
     expect((await rpc(r1)).error).toBeDefined();
     const r2 = await route.POST(post(c.token, toolCall("schedule_post")));
     expect((await rpc(r2)).error).toBeDefined();
     expect(await rows(c.id)).toEqual([
-      { tool: "tools/list", ok: false, code: "rpc_error", n_created: 0 },
+      { tool: "no/such/method", ok: false, code: "rpc_error", n_created: 0 },
       { tool: "schedule_post", ok: false, code: "rpc_error", n_created: 0 },
     ]);
   });
