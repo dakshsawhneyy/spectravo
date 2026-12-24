@@ -48,10 +48,12 @@ export class Sim {
     const fg = gateFollowers({ state: this.state.followers, now, hasSnapshotToday: this.snapshotDays.has(utcDay(now)) });
     if (fg.run) {
       const previous = [...this.ledger].reverse().find((r) => r.kind === "followers")?.requestedAt ?? null;
+      // [S-284 F1] the retry of an armed follower stop is spent by the call, as for posts
+      this.state = reserveCall(this.state, "followers", fg.mode);
       const r = await readBlueskyFollowers({ did: this.did, now });
       this.ledger.push({ requestedAt: now, kind: "followers", outcome: r.call.outcome, asked: 1, returned: r.call.returned, httpStatus: r.call.httpStatus });
-      this.calls.push({ at: now, kind: "followers", mode: "normal", outcome: r.call.outcome, asked: 1, returned: r.call.returned, httpStatus: r.call.httpStatus });
-      this.state = applyAnswer(this.state, { kind: "followers", outcome: r.call.outcome, now, httpStatus: r.call.httpStatus, resetAt: r.call.resetAt, previousCallAt: previous });
+      this.calls.push({ at: now, kind: "followers", mode: fg.mode, outcome: r.call.outcome, asked: 1, returned: r.call.returned, httpStatus: r.call.httpStatus });
+      this.state = applyAnswer(this.state, { kind: "followers", outcome: r.call.outcome, now, httpStatus: r.call.httpStatus, resetAt: r.call.resetAt, previousCallAt: previous, callType: fg.mode });
       if (r.call.outcome === "ok") this.snapshotDays.add(utcDay(now));
     }
 

@@ -230,6 +230,31 @@ describe("gateFollowers (5.2): once per UTC day, not while in backoff", () => {
     expect(gatePosts({ state: emptyKindState(), now: NOW, due: [{ variantId: "a", slot: "d1", address: "x", publishedAt: NOW, fresh: true }], todayPostsCalls: [], accountSkip: false })).toMatchObject({ run: true });
     expect(postsStop.unreadableVersion).toBe(READER_VERSION);
   });
+
+  // [S-284 F1] the follower kind has the same stop as posts (5.3a steps 3, 4 and 6, "per connection and kind"), but NO daily probe: a profile read is
+  // already one call a day, so after the one retry nothing of that kind is called until READER_VERSION changes.
+  describe("[S-284 F1] a follower stop holds", () => {
+    const armed = (retryAt: Date | null, version = READER_VERSION): KindState => ({ ...emptyKindState(), unreadableStreak: 2, unreadableVersion: version, unreadableRetryAt: retryAt });
+    const gate = (state: KindState) => gateFollowers({ state, now: NOW, hasSnapshotToday: false });
+    it("the one retry: when its time has come the call is made, and it says it is THE retry (so the worker spends it)", () => {
+      expect(gate(armed(new Date(NOW.getTime() - 1)))).toEqual({ run: true, mode: "retry", reads: [] });
+      expect(gate(armed(NOW))).toEqual({ run: true, mode: "retry", reads: [] }); // exactly due
+    });
+    it("its time has not come: no call, however many ticks pass (the 96 profile reads a day of the S-284 walk)", () => {
+      expect(gate(armed(new Date(NOW.getTime() + 1)))).toEqual({ run: false, why: "stop_retry_not_due" });
+      expect(gate(armed(new Date(NOW.getTime() + D)))).toEqual({ run: false, why: "stop_retry_not_due" });
+    });
+    it("no retry left (retry_at null): no call at all, and no probe for this kind", () => {
+      expect(gate(armed(null))).toEqual({ run: false, why: "stop_no_retry" });
+    });
+    it("a stop armed under ANOTHER reader version does not hold: the daily read goes on as normal", () => {
+      expect(gate(armed(null, READER_VERSION - 1))).toEqual({ run: true, mode: "normal", reads: [] });
+    });
+    it("the kind's own backoff still comes first, and a snapshot of today still ends the day", () => {
+      expect(gateFollowers({ state: { ...armed(new Date(NOW.getTime() - 1)), nextTryAt: new Date(NOW.getTime() + 1) }, now: NOW, hasSnapshotToday: false })).toEqual({ run: false, why: "backoff" });
+      expect(gateFollowers({ state: armed(new Date(NOW.getTime() - 1)), now: NOW, hasSnapshotToday: true })).toEqual({ run: false, why: "have_today" });
+    });
+  });
 });
 
 describe("gateConnection (5.3 step 1): the three stops that hold both kinds", () => {

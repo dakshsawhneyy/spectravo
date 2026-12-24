@@ -135,11 +135,20 @@ export function gatePosts(args: { state: KindState; now: Date; due: readonly Due
   return { run: true, mode: "probe", reads: [newestFresh] };
 }
 
-/** Followers (5.2): once per UTC day, the first tick after 00:00 UTC that finds no snapshot row for today, and not while the kind is in backoff. */
+/**
+ * Followers (5.2): once per UTC day, the first tick after 00:00 UTC that finds no snapshot row for today, and not while the kind is in backoff.
+ * [S-284 F1] The follower kind has the SAME `unreadable` stop as posts (5.3a "per connection and kind"): while it holds, a day without a snapshot is
+ * NOT a reason to call. The only call is THE one retry (its `retry_at` has come; the worker spends it with `reserveCall(.., "followers", "retry")`
+ * and passes `callType: "retry"` to applyAnswer). There is no daily probe for this kind (a profile read is already one call a day, and 5.3a step 5 is
+ * about posts): with no retry left nothing is called until READER_VERSION changes or the stop is lifted by a readable answer.
+ */
 export function gateFollowers(args: { state: KindState; now: Date; hasSnapshotToday: boolean }): Gate {
   if (args.hasSnapshotToday) return { run: false, why: "have_today" };
   if (args.state.nextTryAt && args.state.nextTryAt.getTime() > args.now.getTime()) return { run: false, why: "backoff" };
-  return { run: true, mode: "normal", reads: [] };
+  if (!stopHolds(args.state)) return { run: true, mode: "normal", reads: [] };
+  if (!args.state.unreadableRetryAt) return { run: false, why: "stop_no_retry" };
+  if (args.state.unreadableRetryAt.getTime() > args.now.getTime()) return { run: false, why: "stop_retry_not_due" };
+  return { run: true, mode: "retry", reads: [] };
 }
 
 /** The connection-wide stops (5.3 step 1): they stop BOTH kinds. `login_ended` mirrors the connection row, it is never stored. */

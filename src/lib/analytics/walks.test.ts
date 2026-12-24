@@ -197,6 +197,62 @@ describe("walks: the loop over 30 days, a tick every 15 minutes", () => {
     });
   });
 
+  describe("an account whose profile cannot be read (the follower stop, 5.3a per KIND; [S-284 F1], the Skeptic's walk A1/A2)", () => {
+    const profileNoCount = () => fake.publicProfiles.set(DID, { followersCount: undefined }); // 200 without followersCount
+    const profileForeignDid = () => fake.publicProfiles.set(DID, { followersCount: 5, extra: { did: "did:plc:zzzzzzzzzzzzzzzzzzzzzzzz" } });
+
+    for (const [name, setup] of [["a 200 without followersCount", profileNoCount], ["a 200 about another account's DID", profileForeignDid]] as const) {
+      it(`${name}, 30 days, a new post every day: 2 whole calls in the first 24 h, 3 in all (it was 96 a day, 2880 in 30 days); the posts line is untouched`, async () => {
+        const sim = new Sim(DID);
+        for (let d = 1; d <= 28; d++) publish(sim, `p${d}`, day(d, 6, 0));
+        setup();
+        await runDays(sim, day(1), day(31));
+        const f = sim.callsOf("followers");
+        expect(f.every((c) => c.outcome === "unreadable")).toBe(true);
+        expect(f.map((c) => [c.at.getTime(), c.mode])).toEqual([
+          [day(1, 0, 0).getTime(), "normal"],
+          [day(1, 0, 15).getTime(), "normal"], // the fixed look 15 minutes after the first
+          [day(2, 0, 15).getTime(), "retry"], // the ONE retry, 24 h after the stop was armed
+        ]);
+        expect(f.filter((c) => c.at.getTime() - f[0].at.getTime() < 24 * H)).toHaveLength(2);
+        expect(sim.state.followers).toMatchObject({ unreadableVersion: 1, unreadableRetryAt: null, nextTryAt: null });
+        expect(sim.snapshotDays.size).toBe(0);
+        // the stop of one kind never blocks the other: every post is read once as d1, on time
+        expect(sim.callsOf("posts").every((c) => c.outcome === "ok" && c.mode === "normal")).toBe(true);
+        for (let d = 1; d <= 28; d++) expect(sim.rowsOf(`p${d}`).map((r) => [r.slot, r.status]), `p${d}`).toContainEqual(["d1", "read"]);
+        expect(sim.state.posts).toMatchObject({ unreadableStreak: 0, unreadableVersion: null });
+      });
+    }
+
+    it("the profile is fixed on day 5 (after the retry): the stop holds until the reader changes, so there is still no call (design 5.3a step 4: no probe for this kind)", async () => {
+      const sim = new Sim(DID);
+      profileNoCount();
+      await runDays(sim, day(1), day(5));
+      expect(sim.callsOf("followers")).toHaveLength(3);
+      fake.publicProfiles.set(DID, { followersCount: 100 });
+      await runDays(sim, day(5), day(12));
+      expect(sim.callsOf("followers")).toHaveLength(3);
+      expect(sim.snapshotDays.size).toBe(0);
+      // a new READER_VERSION lifts it: the next tick of the next UTC day reads again
+      sim.state.followers.unreadableVersion = 0;
+      await runDays(sim, day(12), day(13));
+      expect(sim.callsOf("followers").at(-1)).toMatchObject({ mode: "normal", outcome: "ok" });
+      expect(sim.state.followers).toMatchObject({ unreadableVersion: null, unreadableStreak: 0 });
+    });
+
+    it("the retry is readable (the profile is fixed on day 1 after the stop): the stop and the streak are cleared and the line goes on every day", async () => {
+      const sim = new Sim(DID);
+      profileNoCount();
+      await runDays(sim, day(1), day(1, 1, 0)); // two whole calls: the stop is armed
+      expect(sim.state.followers.unreadableVersion).toBe(1);
+      fake.publicProfiles.set(DID, { followersCount: 100 });
+      await runDays(sim, day(1, 1, 0), day(5));
+      const f = sim.callsOf("followers");
+      expect(f.map((c) => [c.mode, c.outcome]).slice(2)).toEqual([["retry", "ok"], ["normal", "ok"], ["normal", "ok"]]);
+      expect(sim.state.followers).toMatchObject({ unreadableVersion: null, unreadableRetryAt: null, unreadableStreak: 0 });
+    });
+  });
+
   describe("the follower spacing (test 31) and the day change [S-273 H3, S-279 J1]", () => {
     const outage = (sim: Sim, from: Date, to: Date) => answerWhen("getProfile", (now) => now >= from && now < to, { status: 429, body: {} });
 
