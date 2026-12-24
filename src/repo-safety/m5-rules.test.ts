@@ -168,3 +168,12 @@ describe("test 66 canary: the SSRF rule covers the analytics reader (atproto-met
     expect(src("src/providers/atproto-metrics-extra.ts", "providerFetch(url)")).toEqual([]);
   });
 });
+
+describe("test 66: the analytics reader is really under the rule", () => {
+  it("atproto-metrics.ts is in the scanned source and every providerFetch in it is built from readUrl()", () => {
+    const file = real.find((s) => s.path === "src/providers/atproto-metrics.ts");
+    expect(file, "the reader file must be scanned or the rule is vacuous for it").toBeDefined();
+    expect(file!.text).toMatch(/providerFetch\(\s*readUrl\(/);
+    expect(ssrfViolations([file!])).toEqual([]);
+  });
+});
