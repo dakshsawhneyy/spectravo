@@ -46,6 +46,8 @@ describe("the empty state: honest zeros, never a sample number (R3)", () => {
     expect(text).toContain("Not updated yet: no export has been run.");
     expect(boxes(h)).toEqual({ sent: 0, did_not_go_out: 0, not_seen_may_be_live: 0, not_sure_now: 0, waiting: 0, cancelled: 0 });
     expect(h).toContain('data-record-total="0"');
+    expect(h).toContain("data-record-empty"); // the plain sentence above the boxes, not only the table's own "No posts"
+    expect(html(FULL())).not.toContain("data-record-empty");
     expect(text).toContain("0 + 0 + 0 + 0 + 0 + 0 = 0");
   });
   it("holds no number other than 0 anywhere a visitor reads", () => {

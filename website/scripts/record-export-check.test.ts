@@ -82,6 +82,7 @@ describe("each planted fault is reported", () => {
   plant("an image from another site", () => check(FULL(), { bodyExtra: '<img src="https://tracker.example.com/p.gif"/>' }).errors, /image from another site/);
   plant("no policy", () => check(FULL(), { csp: null }).errors, /no content-security-policy/);
   plant("a policy that allows any connection", () => check(FULL(), { csp: "form-action &#x27;none&#x27;" }).errors, /connect-src/);
+  plant("a policy that allows forms", () => check(FULL(), { csp: "connect-src &#x27;self&#x27;; img-src &#x27;self&#x27;" }).errors, /form-action/);
   plant("a wrong canonical", () => check(FULL(), { canonical: "https://example.github.io/report-card/" }).errors, /canonical is/);
   plant("a short description", () => check(FULL(), { desc: "short" }).errors, /meta description is 5/);
   plant("a long title", () => check(FULL(), { title: "x".repeat(80) }).errors, /title> is 80/);

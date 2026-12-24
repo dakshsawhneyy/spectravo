@@ -122,6 +122,21 @@ describe("one platform post -> its ledger facts (scope probes P0..P13)", () => {
     // a hold and a first-try send: no second line at all
     expect(cls({ attempts: [attempt(1, "failed", "connection_expired"), attempt(2, "succeeded")] })).toMatchObject({ tries: 1, resentBy: null });
   });
+  it("a failed post whose only look is a lookup that found nothing, or a LinkedIn 422, is 'not seen, may be live', never 'did not go out' (N3)", () => {
+    const failed = { status: "failed", publishedAt: null, platformPostId: null };
+    expect(cls({ ...failed, attempts: [attempt(1, "failed", "not_found_after_unknown")] }).outcome).toBe("not_seen_may_be_live");
+    expect(cls({ ...failed, platform: "linkedin", attempts: [attempt(1, "failed", "unprocessable")] }).outcome).toBe("not_seen_may_be_live");
+    expect(cls({ ...failed, attempts: [attempt(1, "failed", "rate_limited")] }).outcome).toBe("not_posted_platform_said_so");
+  });
+  it("a look followed only by a hold or a Missed row is not a double candidate: a double needs a later TRY", () => {
+    expect(cls({ status: "paused", publishedAt: null, platformPostId: null, attempts: [attempt(1, "failed", "confirmed_absent_by_user"), attempt(2, "failed", "connection_expired")] }).doubleCandidate).toBeNull();
+    expect(cls({ status: "missed", publishedAt: null, platformPostId: null, attempts: [attempt(1, "failed", "not_found_after_unknown"), attempt(2, "failed", "login_ended_missed")] }).doubleCandidate).toBeNull();
+    expect(cls({ attempts: [attempt(1, "failed", "not_found_after_unknown"), attempt(2, "failed", "connection_expired"), attempt(3, "succeeded")] }).doubleCandidate).toBe("lookup_absent_then_retry");
+  });
+  it("a hold between a refusal Spectravo never retries and the send is not 'the attempt before': it is still 're-sent by me'", () => {
+    expect(cls({ attempts: [attempt(1, "failed", "bluesky_InvalidRequest"), attempt(2, "failed", "connection_expired"), attempt(3, "succeeded")] }).resentBy).toBe("me");
+    expect(cls({ attempts: [attempt(1, "failed", "bluesky_InvalidRequest"), attempt(2, "failed", "missed_by_sweeper"), attempt(3, "failed", "connection_expired"), attempt(4, "succeeded")] }).resentBy).toBe("me"); // rule 0 needs the Missed row DIRECTLY before the send (scope 4.3)
+  });
   it("a LinkedIn 422 then a re-send is a double candidate and 'me'", () => {
     expect(cls({ platform: "linkedin", attempts: [attempt(1, "failed", "unprocessable"), attempt(2, "succeeded")] })).toMatchObject({ doubleCandidate: "linkedin_422_then_resend", resentBy: "me" });
     expect(cls({ platform: "x", attempts: [attempt(1, "failed", "duplicate_of_earlier"), attempt(2, "succeeded")] }).doubleCandidate).toBe("x_duplicate_then_resend");
