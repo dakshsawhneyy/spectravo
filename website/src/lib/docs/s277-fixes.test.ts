@@ -1,7 +1,7 @@
 // S-287: the fixes for what the Skeptic found in the docs pages (S-277 F1-F3, L1-L5, Infos). One describe per finding.
 // Each test names the finding it guards; the mutant that proves it can fail is in work/builder/s287-report.md.
 import { describe, expect, it } from "vitest";
-import { fact } from "./app-facts";
+import { APP_FACTS, fact } from "./app-facts";
 import { DOCS } from "./content";
 import { linksIn, plainText } from "./inline";
 import notTrue from "./not-true-yet.json";
@@ -73,6 +73,25 @@ describe("S-277 L1: the install time on the page is the range of every timed run
   it("the README's own two numbers are among the runs (so the list above is the README's plus the later runs)", () => {
     expect(fact("readme.timing")).toContain("19 to 65 seconds");
     expect(fact("readme.timing")).toContain("118 seconds");
+  });
+});
+
+describe("S-277 I1: the LinkedIn 'not yet walked' label is checked against the app's SOURCE (the template that builds it), not only a test file", () => {
+  it("the source template, filled in for LinkedIn, gives the words the page quotes", () => {
+    const tpl = fact("li.walkedTemplate");
+    expect(tpl).toContain("not yet walked");
+    const label = tpl
+      .replace(/\$\{name === "LinkedIn" \? "( and reports)" : ""\}/, "$1")
+      .replace(/\$\{name\}/g, "LinkedIn")
+      .replace(/^`|`$/g, "");
+    expect(label, "the template did not reduce to plain words").not.toContain("${");
+    expect(label).toContain(fact("li.walkedLabel"));
+    expect(text("connect-linkedin")).toContain(fact("li.walkedLabel"));
+  });
+
+  it("the template fact reads src/wizard/wizard-model.ts, not a test file", () => {
+    const f = APP_FACTS.find((x) => x.id === "li.walkedTemplate");
+    expect(f && f.file).toBe("src/wizard/wizard-model.ts");
   });
 });
 

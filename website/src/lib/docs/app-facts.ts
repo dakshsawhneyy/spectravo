@@ -106,6 +106,7 @@ export const APP_FACTS: readonly AppFact[] = [
 
   // ---- LinkedIn ----
   { id: "li.walkedLabel", file: "src/app/connect/connect-page.int.test.ts", text: "From LinkedIn's docs and reports, not yet walked" },
+  { id: "li.walkedTemplate", file: "src/wizard/wizard-model.ts", text: "`From ${name}'s docs${name === \"LinkedIn\" ? \" and reports\" : \"\"}, not yet walked: a button may be called something else.`" },
   { id: "li.email", file: "src/wizard/linkedin.steps.ts", text: "It may also show email: LinkedIn's documentation says email comes with the sign-in product, and Spectravo never asks for it, so it is fine." },
   { id: "li.company", file: "src/wizard/linkedin.steps.ts", text: "LinkedIn is reported to ask for a Page when you create an app, even if you only post as yourself." },
   { id: "li.companyUse", file: "src/wizard/linkedin.steps.ts", text: "It needs no posts and no followers. Spectravo asks LinkedIn only for permission to post as you, never as the Page." },
