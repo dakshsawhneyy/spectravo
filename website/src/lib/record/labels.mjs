@@ -29,7 +29,7 @@ export function labelOf(line) {
     case "missed":
       return look
         ? { headline: "Missed, and not seen when looked", second: null, small: "It was due and Spectravo did not send it in time. I looked and did not see it, so it may be live." }
-        : { headline: "Missed", second: null, small: "It was due and Spectravo did not send it in time. It is never posted late. Nothing was posted." };
+        : { headline: "Missed", second: null, small: "It was due and Spectravo did not send it in time. It is not sent on its own afterwards. Nothing was posted." };
     case "unsure_now":
       return { headline: "Not sure right now", second: null, small: "The platform gave no clear answer yet." };
     case "waiting":
@@ -49,7 +49,7 @@ export function markLetter(line) {
 }
 export const MARK_LEGEND = [
   ["S", "Sent"],
-  ["T", "Sent on try 2 or later"],
+  ["T", "Sent after more than one try"],
   ["N", "Did not go out"],
   ["L", "Not seen, may be live"],
   ["?", "Not sure right now"],

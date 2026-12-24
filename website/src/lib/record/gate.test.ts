@@ -154,10 +154,11 @@ describe("banned claims (R8, scope 8)", () => {
     "Works on Threads",
     "Always on time",
     "We guarantee it",
+    "It is never sent late.",
   ])("bans: %s", (said) => expect(findBanned(said, banned).length).toBeGreaterThan(0));
   it.each([
     "Every incident we know about is listed below.",
-    "It is never posted late.",
+    "It is not sent on its own afterwards.",
     "Last updated 24 Dec 2026 (UTC).",
     "3 of 41 platform posts did not go out.",
     "Not seen, may be live.",

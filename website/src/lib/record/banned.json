@@ -19,6 +19,6 @@
     { "id": "comparison", "pattern": "\\bunlike\\s+(other|most)\\b|\\bbetter\\s+than\\b|\\bcompared\\s+(to|with)\\b|\\bcompetitors?\\b|\\bhootsuite\\b|\\bbuffer\\b|\\blater\\.com\\b|\\btypefully\\b", "why": "No comparison with another tool's record." },
     { "id": "other-people", "pattern": "\\busers?\\b|\\bcustomers?\\b|\\bsubscribers?\\b|\\bteams?\\b|\\bthousands?\\b", "why": "The page is one installation (Daksh's own). Users and stars live in metrics.md." },
     { "id": "unbuilt", "pattern": "\\banalytics\\b|\\bhosted\\b|\\bmcp\\b|\\bthreads\\b|\\binstagram\\b|\\btiktok\\b|\\byoutube\\b|\\bai\\s+writer\\b", "why": "Outside v1, or not built: no claim about it on this page." },
-    { "id": "since-start-claims", "pattern": "\\balways\\b|\\bnever\\b(?!\\s+(posted|sent|sends|send|posts)\\s+late)|\\bguarantee", "why": "'always', 'never' and 'guarantee' promise more than a small record can show. The one allowed 'never' is \"never posted late\" (the Missed rule)." }
+    { "id": "always-never", "pattern": "\\balways\\b|\\bnever\\b|\\bguarantee", "why": "'always', 'never' and 'guarantee' promise more than a small record can show (and 'never sent late' is false: a post up to 15 minutes late after a reconnect is sent)." }
   ]
 }

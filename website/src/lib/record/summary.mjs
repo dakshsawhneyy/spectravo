@@ -55,6 +55,11 @@ function numbersFor(lines) {
     removedByMe: count(lines, (l) => l.outcome === "removed_by_me"),
     confirmedByMe: count(lines, (l) => l.outcome === "sent_confirmed_by_me"),
     cancelledWithLook: count(lines, (l) => l.outcome === "cancelled" && hasLookFlag(l)),
+    // what is inside the two boxes that can hold a Missed post (the page says it under the number; the box label alone is the claim)
+    refused: count(lines, (l) => l.outcome === "not_posted_platform_said_so"),
+    missedNoLook: count(lines, (l) => l.outcome === "missed" && !hasLookFlag(l)),
+    notSeenLooked: count(lines, (l) => l.outcome === "not_seen_may_be_live"),
+    missedLook: count(lines, (l) => l.outcome === "missed" && hasLookFlag(l)),
   };
 }
 
