@@ -387,6 +387,15 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
     }
   });
 
+  it("the deploy action pin (S-275 L3, decision): the general rule holds, any 40-hex SHA of actions/deploy-pages passes, so a Dependabot bump needs no test edit; a short SHA or a tag does not", () => {
+    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    const bumped = swap(pages, step, "      - id: deployment\n        uses: actions/deploy-pages@0123456789abcdef0123456789abcdef01234567 # v5.0.2\n");
+    expect(lintWorkflow(PAGES_PATH, bumped)).toEqual([]);
+    for (const ref of ["0123456789abcdef", "v5", "main"]) {
+      expect(joined(PAGES_PATH, swap(pages, step, `      - id: deployment\n        uses: actions/deploy-pages@${ref}\n`)), ref).toMatch(/not pinned/);
+    }
+  });
+
   it("the deploy action stays pinned: a movable tag on it is rejected by the pin rule even inside the exception", () => {
     const bad = swap(pages, "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346", "actions/deploy-pages@v5");
     expect(joined(PAGES_PATH, bad)).toMatch(/not pinned/);
