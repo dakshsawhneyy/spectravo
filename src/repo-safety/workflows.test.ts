@@ -381,6 +381,12 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
     }
   });
 
+  it("wall 1 (S-275 L2): the file name is an exact match, not trimmed or normalised (trailing space, tab, newline, leading `./` or `/`, backslashes, double slash, `.yaml`)", () => {
+    for (const name of [".github/workflows/pages.yml ", ".github/workflows/pages.yml\t", ".github/workflows/pages.yml\n", " .github/workflows/pages.yml", "./.github/workflows/pages.yml", "/.github/workflows/pages.yml", ".github\\workflows\\pages.yml", ".github//workflows/pages.yml", ".github/workflows/pages.yaml"]) {
+      expect(joined(name, pages), JSON.stringify(name)).toMatch(/job "deploy" asks for a write permission/);
+    }
+  });
+
   it("the deploy action stays pinned: a movable tag on it is rejected by the pin rule even inside the exception", () => {
     const bad = swap(pages, "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346", "actions/deploy-pages@v5");
     expect(joined(PAGES_PATH, bad)).toMatch(/not pinned/);
