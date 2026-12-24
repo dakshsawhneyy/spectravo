@@ -95,6 +95,11 @@ function shapeCanaries() {
     { name: "AI token whose 43 characters start with _", rule: "spectravo-mcp-token", file: "notes.txt", line: `SPECTRAVO_AI_TOKEN=${mcpToken(mcpTail("_", "first"))}` },
     { name: "AI token whose 43 characters end with _", rule: "spectravo-mcp-token", file: "notes.txt", line: `SPECTRAVO_AI_TOKEN=${mcpToken(mcpTail("_", "last"))}` },
     { name: "AI token inside a JSON client config, no Bearer word before it", rule: "spectravo-mcp-token", file: "notes.txt", line: `{ "env": { "SPECTRAVO_TOKEN": "${mcpToken()}" } }` },
+    // S-289 L1 (Skeptic S-271): in JSON-serialised text (a log, a .jsonl chat transcript, an exported config) a newline is the two characters `\\n`, so the
+    // letter n stands right before `spv_`; URL-encoded text has two hex digits there. The rule must still see the token. (Backslashes are doubled in this file.)
+    { name: "AI token after a JSON-escaped newline (backslash, n)", rule: "spectravo-mcp-token", file: "notes.txt", line: `{"log":"first line\\n${mcpToken()}"}` },
+    { name: "AI token after a JSON-escaped tab (backslash, t)", rule: "spectravo-mcp-token", file: "notes.txt", line: `token\\t${mcpToken()}` },
+    { name: "AI token after a JSON-escaped carriage return (backslash, r)", rule: "spectravo-mcp-token", file: "notes.txt", line: `{"log":"line\\r${mcpToken()}"}` },
     { name: "bluesky app password in a fixture object", rule: "spectravo-bluesky-app-password", file: "notes.txt", line: `const account = { password: "${blueskyPassword()}" };` },
     // R3: the old config allowed docs/image-manifest.json by PATH, so anything inside it was invisible. (package-lock.json is a
     // different story, see below: gitleaks itself skips that file name.)
@@ -307,6 +312,9 @@ try {
     cleanups.push(dir);
     const placeholders = [
       "Just a sentence about tokens and keys, with no secret in it.",
+      // S-289 L1: a LONGER word-like string that merely ends in n or t right before `spv_` + 43 characters is not a token (only a backslash plus n/r/t is a separator)
+      `session${mcpToken()}`,
+      `transport${mcpToken()}`,
       "DATABASE_URL=postgres://spectravo:YOUR_DB_PASSWORD@localhost:5432/spectravo",
       "DATABASE_URL: postgres://spectravo:${POSTGRES_PASSWORD:?run sh install.sh}@postgres:5432/spectravo",
       "ENCRYPTION_KEY=",
