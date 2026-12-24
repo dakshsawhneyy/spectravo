@@ -101,3 +101,22 @@ How a page cannot say something false:
 - `check:export` also requires every page in `pages.ts` to exist in `out/`, one H1, title, description, canonical, no form, no outside script or image, and every outside link on the list (or a repository file) with `rel="noopener"`.
 
 Screenshots: none yet. If any is added, it must come from a throw-away instance with fake data, be listed in `docs/image-manifest.json` as PENDING, and the page must still read well without it.
+
+## Report card (`/report-card/`, S-301)
+
+One page with the numbers of Daksh's own Spectravo: posts sent, posts that did not go out, posts it was not sure about, double posts found, every incident we know about. **Every number is counted from a ledger file; there is no place in a page component where a total can be typed.** If the ledger has no posts (the state of this repository until the first real export is run) the page says "No posts recorded yet" and every number is 0. The design and the rules (R1 to R15) are in the report card scope, revision 2, which is kept in the project's planning notes and not in this repository; the code comments name each rule.
+
+```bash
+npm run record -- ~/Downloads/spectravo-export-YYYY-MM-DD.json    # merge ONE export into the ledger (offline, no network, no database)
+npm run record -- <file> --dry-run                                  # show what would change, write nothing
+npm run check:record                                                # the data against its own rules + git HEAD + a search for a raw export
+npm run build && npm run check:export                               # the built page is cross-checked with the ledger, number by number
+```
+
+**Weekly update (10 to 20 minutes, daily until the Missed-evidence change exists).** Sign in to your own Spectravo and download `/api/export?format=json` to a folder **outside the repository** (the script refuses a file inside any git working tree). Run `npm run record -- <file>`. Read the printed summary and the git diff of `src/data/record-ledger.json`: it holds no post text, so you can read all of it. For every post the script lists as "needs an entry", write an entry in `src/data/incidents.json` (every post with a flag is written up; there is no "not an incident" way out; one entry may cover many posts). Look at LinkedIn (and X later) by eye for double posts and add a row to `src/data/checks.json` (date, the window, how many posts the look covered, the result). Then commit **only the data files**, with the `git add` line the script prints (never `git add -A`; the script prints the line only after a search of the whole working tree found no raw export). Ask the Orchestrator to push.
+
+**Files.** `src/data/record-ledger.json` (written by the script, only ever grows, sticky flags), `record-tags.json` (hand tags: "made while testing", posts removed by me on the platform), `incidents.json` (hand-written entries), `checks.json` (hand-kept looks). The rules are in `src/lib/record/`: `classify.mjs` (what an export means), `merge.mjs` (the ledger only grows), `ledger-schema.mjs` (fixed fields, no free text), `summary.mjs` (the six boxes and every number), `gate.mjs` (the build rules R1 to R15), `banned.json` (claims the page must never make).
+
+**Two numbers say "at least" on purpose.** The app does not yet keep the evidence of a post it was unsure about and then found, nor of a Missed post that was re-sent before an export. Until the two small app changes in the scope (sections 4.2 and 4.6) are built, the page says so; when they are, pass the day they went live: `npm run record -- <file> --unsure-evidence-from YYYY-MM-DD --missed-evidence-from YYYY-MM-DD`.
+
+**Not linked yet.** No page links to the report card, and `check:export` fails if one does while the ledger has fewer than 30 sent posts or covers fewer than 14 days (`RECORD_FLOOR` in `src/lib/record/gate.mjs`). Never commit a raw export: a link or a post that went into git history stays there.
