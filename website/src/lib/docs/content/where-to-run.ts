@@ -8,7 +8,12 @@ export const WHERE_TO_RUN: DocPage = {
   blocks: [
     { t: "h2", id: "laptop", text: "On your laptop: the simple way" },
     { t: "p", text: "Install it on the computer you use every day (see [Install](/docs/install/)) and open http://127.0.0.1:3000 on that same computer. It posts while the computer is awake and Docker is running." },
-    { t: "p", text: "If the computer sleeps through a post's time by more than 15 minutes, that post is marked **Missed** and is not sent late. You are told, and you choose what to do. For posts at 3 a.m. with the lid closed, use a server." },
+    { t: "p", text: "If the computer sleeps through a post's time, nothing is sent while it sleeps. Once Spectravo is running again, a post that is up to 15 minutes past its time still goes out, late. A post more than 15 minutes past its time is marked **Missed** and is not sent late: it shows as Missed when you open Spectravo, and its page says \"Post it now, or pick a new time.\" For posts at 3 a.m. with the lid closed, use a server." },
+    { t: "p", text: "**Nothing tells you by default.** On a fresh install the app says this on its home page and in Settings:" },
+    { t: "app", caption: "Alerts are off", fact: "alerts.off" },
+    { t: "p", text: "So a Missed post waits until you open Spectravo and look. To get a message on your phone or in Discord, set up an alert. Settings says how:" },
+    { t: "app", caption: "How to turn them on", fact: "alerts.turnOn" },
+    { t: "p", text: "[The README](repo:README.md) has the steps. To restart after changing `.env`, run `docker compose up -d` in the folder where you installed Spectravo. A message can only be sent while Spectravo is running, so after a sleep it comes when the computer wakes and Spectravo finds the post missed." },
 
     { t: "h2", id: "server", text: "On a server (a VPS), through an SSH tunnel" },
     { t: "p", text: "Spectravo listens on `127.0.0.1` only. That address means this very computer, so from another computer `http://your-server:3000` does not work. This is on purpose: the sign-in is basic. Failed sign-ins are rate limited, but there is no password reset and the page is plain http, not https." },

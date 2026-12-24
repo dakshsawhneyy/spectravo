@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { fact } from "./app-facts";
 import { DOCS } from "./content";
-import { plainText } from "./inline";
+import { linksIn, plainText } from "./inline";
 import notTrue from "./not-true-yet.json";
 import { readRepoFile } from "./repo-source";
 import { pageStrings } from "./text";
@@ -69,5 +69,38 @@ describe("S-277 F2: what the app really does with paused LinkedIn posts after a 
   it("the rule is in the app's code: facts exist for the grace default, the resume rule and main's own test of it", () => {
     for (const id of ["grace.default", "resume.rule", "resume.test"]) expect(fact(id).length, id).toBeGreaterThan(20);
     expect(fact("grace.default")).toContain(`default ${grace}`);
+  });
+});
+
+describe("S-277 F3: on a default install nothing tells you about a Missed post, and the page says how to turn an alert on (the app's own words)", () => {
+  const grace = Number(/DEFAULT_MISSED_GRACE_MINUTES = (\d+);/.exec(readRepoFile("src/lib/schedule-policy.ts") ?? "")?.[1]);
+  const t = () => text("where-to-run").replace(/\s+/g, " ");
+
+  it("no sentence promises 'You are told' (it is only true once an alert is set up)", () => {
+    expect(everyLine().filter((l) => /you are told/i.test(l))).toEqual([]);
+  });
+
+  it("quotes the app's own 'Nothing will tell you' sentence and its own 'how to turn them on' sentence", () => {
+    expect(fact("alerts.off")).toContain("Nothing will tell you when a scheduled post goes out or fails.");
+    expect(fact("alerts.turnOn")).toContain("NTFY_TOPIC");
+    expect(fact("alerts.turnOn")).toContain("DISCORD_WEBHOOK_URL");
+    expect(t()).toContain(fact("alerts.off"));
+    expect(t()).toContain(fact("alerts.turnOn"));
+  });
+
+  it("says what the person does with a Missed post, in the app's words, and that a message needs Spectravo to be running", () => {
+    expect(t()).toContain(fact("missed.next"));
+    expect(t()).toContain("A message can only be sent while Spectravo is running");
+    expect(fact("readme.workerDown")).toContain("nothing can alert you");
+  });
+
+  it("says what happens at each point of the sleep: up to the grace it still goes out late, after it, Missed", () => {
+    expect(t()).toContain(`up to ${grace} minutes past its time still goes out, late`);
+    expect(t()).toContain(`more than ${grace} minutes past its time is marked Missed and is not sent late`);
+  });
+
+  it("links to the README for the steps (a file that exists in the repository)", () => {
+    const links = pageStrings(DOCS["where-to-run"]).flatMap(linksIn);
+    expect(links).toContain("repo:README.md");
   });
 });
