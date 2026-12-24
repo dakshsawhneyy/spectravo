@@ -26,6 +26,14 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # Report card privacy (scope 3.5, rule 3a): a raw Spectravo export holds every post text and account name. No file in the repository may look
+      # like one. The pattern has a bracket (expor[t]) so this file does not match itself, and [[:space:]]* so a minified copy is found too.
+      - name: No raw Spectravo export in the repository
+        run: |
+          if git grep -l -E '"format"[[:space:]]*:[[:space:]]*"spectravo-expor[t]"' -- ':/'; then
+            echo "A raw Spectravo export is committed (the files listed above). Remove it from the repository and from its history." >&2
+            exit 1
+          fi
 
   # Dependency audit (design 17.4, test 67): a high or critical advisory in a shipped dependency fails the build, unless
   # docs/security-exceptions.md holds an unexpired line for it. Fails closed if npm audit cannot run.
