@@ -8,37 +8,16 @@
 //   * Every answer ends in ONE word of a closed list (READ_OUTCOMES) plus the status number. A platform's own text is never kept (R11).
 //   * A number that cannot be read is NEVER a 0 (R1): the post is `unreadable`, and the others of the same answer are still stored (F4).
 //   * This file only reads and classifies. What the answer MEANS for the schedule (ladder, streak, stop) is src/lib/analytics/read-state.ts.
+import { isDid, strictPostUri } from "@/lib/analytics/address";
 import { GETPOSTS_MAX_CALLS_PER_TICK, GETPOSTS_MAX_URIS, MAX_ANSWER_BYTES } from "@/lib/analytics/config";
 import type { ReadKind, ReadOutcome } from "@/lib/analytics/types";
 import { readUrl } from "@/lib/oauth/hosts";
 import { providerFetch } from "@/lib/provider-http";
 
 // ---- the strict address rule (design 2.1a) -----------------------------------------------------------------------------------------
-
-const DID_PLC = /^did:plc:[a-z2-7]{24}$/;
-const DID_WEB = /^did:web:[A-Za-z0-9.-]+$/;
-const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
-const POST_PREFIX = "at://";
-const POST_COLLECTION = "/app.bsky.feed.post/";
-
-export function isDid(s: string): boolean {
-  return DID_PLC.test(s) || DID_WEB.test(s);
-}
-
-/**
- * A post address is readable only if it is exactly `at://<DID>/app.bsky.feed.post/<RKEY>`: the DID is well formed AND is the connection's own,
- * the record key follows the atproto record-key rules (1 to 512 characters of A-Z a-z 0-9 . - _ : ~, not "." or ".."), and there is no query, no
- * fragment, no handle form and no other collection. A post that fails it is "no link to read": counted, never sent, never retried.
- */
-export function strictPostUri(uri: string, connectionDid: string): boolean {
-  if (typeof uri !== "string" || !isDid(connectionDid) || !uri.startsWith(POST_PREFIX)) return false;
-  const rest = uri.slice(POST_PREFIX.length);
-  const at = rest.indexOf(POST_COLLECTION);
-  if (at < 0) return false;
-  const did = rest.slice(0, at);
-  const rkey = rest.slice(at + POST_COLLECTION.length);
-  return did === connectionDid && RKEY.test(rkey) && rkey !== "." && rkey !== "..";
-}
+// The rule lives in src/lib/analytics/address.ts (pure, no fetch) so the Analytics PAGE can name a post that has "no link to read" without importing a provider
+// (a page never reaches src/providers/, design test 8). This file re-exports it: the reader and its tests use the same function.
+export { isDid, strictPostUri };
 
 // ---- what a read returns -----------------------------------------------------------------------------------------------------------
 

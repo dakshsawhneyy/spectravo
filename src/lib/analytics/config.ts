@@ -59,3 +59,10 @@ export const ANALYTICS_EVERY_MS = 15 * MIN;
 export const FOLLOWER_SPREAD_DAYS = 7;
 /** A post's numbers settle for this long after it went out: younger posts are left out of Views and Interactions and are named (design 1.2, R2). */
 export const MIN_POST_AGE_MS = DAY;
+
+/**
+ * Which networks' numbers THIS build reads (the worker's readers, src/worker/jobs/analytics.ts, must be exactly these: a test says so) and which networks give a
+ * view number at all (X; Bluesky gives none, design 2.1). The page uses both to say "not given" or "not read yet" instead of a number. Part 2 adds "x" to the first.
+ */
+export const READ_PLATFORMS: readonly string[] = ["bluesky"];
+export const VIEW_PLATFORMS: readonly string[] = ["x"];
