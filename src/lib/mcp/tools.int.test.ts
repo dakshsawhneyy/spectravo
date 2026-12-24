@@ -12,7 +12,7 @@ import { TOOL_NAMES } from "@/lib/mcp/tools/types";
 // path itself (replay, the owner's edit, Schedule, the race) are in draft-write.int.test.ts.
 const url = process.env.TEST_DATABASE_URL;
 
-type Res = { structuredContent?: Record<string, any>; content?: Array<{ type: string; text: string }>; isError?: boolean }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Res = { structuredContent?: Record<string, any>; content?: Array<{ type: string; text: string }>; isError?: boolean };
 
 describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Postgres, real socket)", () => {
   let p: Pipeline;
@@ -37,7 +37,7 @@ describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Po
       `select v.status, v.included, v.linked, v.body, v.pending_platform, v.connection_id from post_variants v left join connections c on c.workspace_id = v.workspace_id and c.id = v.connection_id
         where v.post_id = $1 order by array_position(array['bluesky','x','linkedin','threads'], coalesce(c.platform, v.pending_platform))`,
       [postId],
-    )).rows as Array<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    )).rows as Array<Record<string, any>>;
   const countJobs = async () => Number((await p.pool.query("select count(*)::int n from pgboss.job where name = $1", [p.queue.PUBLISH_QUEUE])).rows[0].n);
 
   beforeAll(async () => {
@@ -114,14 +114,14 @@ describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Po
     expect(s.rejected).toEqual([]);
     expect(s.open_all_url).toMatch(/\/$/);
     expect(r.content![0].text).toMatch(/Created 2 drafts for Bluesky, LinkedIn\. Nothing is scheduled\./);
-    const [a, b] = s.cards as Array<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const [a, b] = s.cards as Array<Record<string, any>>;
     expect(a).toMatchObject({ status: "draft", revision: 1, note: "from the changelog", suggested_at: "2026-12-30T03:30:00.000Z", index: 0 });
     expect(a.open_url).toBe(`${(s.open_all_url as string)}compose/${a.post_id}`);
     // Only Bluesky is connected: the default is the connected platform, nothing else
     expect(a.tabs.map((x: any) => [x.platform, x.included, x.connected])).toEqual([["bluesky", true, true], ["x", false, false], ["linkedin", false, false], ["threads", false, false]]);
     expect(a.tabs[0]).toMatchObject({ used: 32, limit: 300, ok: true, problems: [] });
     expect(a.tabs[1]).toEqual({ platform: "x", included: false, connected: false });
-    expect(b.tabs.map((x: any) => [x.platform, x.included])).toEqual([["bluesky", true], ["x", false], ["linkedin", true], ["threads", false]]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(b.tabs.map((x: any) => [x.platform, x.included])).toEqual([["bluesky", true], ["x", false], ["linkedin", true], ["threads", false]]);
     expect(b.tile.badges).toEqual(["bluesky", "linkedin"]);
     // what is stored
     const rowsA = await variants(a.post_id);
@@ -190,7 +190,7 @@ describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Po
 
   it("the X tab carries the app's own estimate sentence; size problems refuse the call before anything is saved (21 items)", async () => {
     const r = await create([{ text: "price check https://example.com/page", platforms: ["x"] }]);
-    const x = r.structuredContent!.cards[0].tabs.find((q: any) => q.platform === "x"); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const x = r.structuredContent!.cards[0].tabs.find((q: any) => q.platform === "x");
     expect(x.estimated_cost).toMatch(/^About \$0\.\d+ to post \(estimated\)/);
     const before = Number((await p.pool.query("select count(*)::int n from posts where workspace_id = $1", [p.workspaceId])).rows[0].n);
     const many = await call(writer, "create_drafts", { items: Array.from({ length: 21 }, () => ({ text: "a", platforms: ["bluesky"] })) }).catch((e) => e as Error);
@@ -253,16 +253,16 @@ describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Po
     const aiId = made.structuredContent!.cards[0].post_id as string;
 
     const list = await call(reader, "list_posts", { limit: 50 });
-    const items = list.structuredContent!.items as Array<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const items = list.structuredContent!.items as Array<Record<string, any>>;
     const by = (id: string) => items.find((i) => i.post_id === id)!;
     expect(by(aiId)).toMatchObject({ ai_draft: true, ai_editable: true, snippet: "an AI draft for the list" });
-    expect(by(aiId).tabs.find((x: any) => x.platform === "bluesky")).toMatchObject({ state: "draft", label: "Draft" }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(by(aiId).tabs.find((x: any) => x.platform === "bluesky")).toMatchObject({ state: "draft", label: "Draft" });
     expect(by(composer.postId)).toMatchObject({ ai_draft: false, ai_editable: false });
-    const sTab = by(sched.postId).tabs.find((x: any) => x.platform === "bluesky"); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const sTab = by(sched.postId).tabs.find((x: any) => x.platform === "bluesky");
     expect(sTab).toMatchObject({ state: "scheduled", label: "Scheduled" });
     expect(sTab.detail).toMatch(/^Goes out /);
     expect(sTab.scheduled_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    const fTab = by(failedPost.postId).tabs.find((x: any) => x.platform === "bluesky"); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const fTab = by(failedPost.postId).tabs.find((x: any) => x.platform === "bluesky");
     expect(fTab).toMatchObject({ state: "failed", label: "Failed", detail: "This post could not be published. Nothing was posted." });
     for (const i of items) expect(i.open_url).toMatch(/\/compose\/[0-9a-f-]{36}$/);
     expect(JSON.stringify(list)).not.toContain(poison);
@@ -272,7 +272,7 @@ describe.skipIf(!url)("S-297: the six tools through the real MCP client (real Po
     expect([...stamps].sort().reverse()).toEqual(stamps);
 
     const one = await call(reader, "get_post_status", { post_id: failedPost.postId });
-    expect(one.structuredContent!.post.tabs.find((x: any) => x.platform === "bluesky")).toMatchObject({ state: "failed" }); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(one.structuredContent!.post.tabs.find((x: any) => x.platform === "bluesky")).toMatchObject({ state: "failed" });
     expect(JSON.stringify(one)).not.toContain(poison);
     const missing = await call(reader, "get_post_status", { post_id: randomUUID() });
     expect(missing.isError).toBe(true);
