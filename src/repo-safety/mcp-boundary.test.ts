@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, "../..");
 const entries = sourceFilesUnder(root, [...MCP_ENTRY_DIRS]);
 
 // The pinned exception (design 4.3, rev2 N1): the provider modules ARE reachable, through exactly these edges, and the guarantee there is "never CALLED" (the T4 test of
-// src/lib/mcp/never-calls-a-provider.int.test.ts). Today the X provider is not in this tree; when it merges, `src/providers/index.ts` gets more imports and THIS list grows by a
+// src/lib/mcp/cannot-publish.int.test.ts). Today the X provider is not in this tree; when it merges, `src/providers/index.ts` gets more imports and THIS list grows by a
 // reviewed edit. Any other edge into a provider module, or any new provider file in the reach, fails here until a person decides.
 const PINNED_PROVIDER_FILES = [
   "src/lib/provider-http.ts",
