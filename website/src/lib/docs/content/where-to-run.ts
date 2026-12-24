@@ -32,7 +32,7 @@ export const WHERE_TO_RUN: DocPage = {
       t: "note",
       tone: "careful",
       title: "Connect is blocked on a public address",
-      text: "If `APP_BASE_URL` is an address on the internet instead of 127.0.0.1 or localhost, the Connect pages refuse to work and say: \"Spectravo is set up to be reached from the internet ...\" and \"Use the SSH tunnel below\". A setting `M5_ALLOW_NON_LOOPBACK=1` in `.env` lifts the block; in the project's own notes it means \"I accept an unprotected login\". These pages do not walk you through it.",
+      text: `If \`APP_BASE_URL\` is an address on the internet instead of 127.0.0.1 or localhost, the Connect pages refuse to work and say: "${fact("msg.nonLoopback")} ..." and "${fact("msg.sshBelow")}". A setting \`M5_ALLOW_NON_LOOPBACK=1\` in \`.env\` lifts the block; in the project's own notes ${fact("doc.override")}. These pages do not walk you through it.`,
     },
 
     { t: "h2", id: "two-sites", text: "127.0.0.1 and localhost are two different sites" },

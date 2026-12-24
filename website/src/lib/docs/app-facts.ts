@@ -6,7 +6,7 @@
 // `file` is a path from the repository root. `text` is matched after collapsing white space, and after the escapes of a TypeScript string
 // (\" and \') and the HTML entities of a .tsx file (&gt; &lt; &amp; &#x27;) are undone, so a sentence that wraps over two lines still matches.
 // `absent` facts say a thing is NOT in a file (for example: no X provider yet).
-export const DOCS_WRITTEN_AGAINST = { commit: "11e4c18", branch: "main", date: "23 Dec 2026" } as const;
+export const DOCS_WRITTEN_AGAINST = { commit: "44310de", branch: "main", date: "24 Dec 2026" } as const;
 
 export type AppFact = { id: string; file: string; text: string } | { id: string; file: string; absent: RegExp; why: string };
 
@@ -134,16 +134,16 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "banner.amber", file: "src/lib/connections-countdown.ts", text: "export const AMBER_FROM_DAYS_LEFT = 7;" },
 
   { id: "doc.callbackForm", file: "docs/connect-linkedin.md", text: "<APP_BASE_URL>/api/oauth/linkedin/callback        e.g. http://127.0.0.1:3000/api/oauth/linkedin/callback" },
-  { id: "doc.override", file: "docs/connect-linkedin.md", text: "it means \"I accept an unprotected login\"" },
+  { id: "doc.override", file: "docs/connect-linkedin.md", text: "it means \"I accept a basic login on a public address\"" },
   { id: "doc.old", file: "docs/connect-linkedin.md", text: "**Install from before this change** (it uses `http://localhost:<port>`): nothing changes by itself." },
   { id: "doc.countdown", file: "docs/connect-linkedin.md", text: "Login ends in 41 days (Mon, 1 Feb 2027, 14:20 IST)" },
   // what a reconnect does with paused posts (S-287 F2): the rule in the code, the number, the app's own sentence, and main's own test of it
   { id: "resume.rule", file: "src/lib/connection-resume.ts", text: "due in the future, or late by no more than the grace -> `scheduled` again, same text and time, a fresh queue job" },
   { id: "grace.default", file: "src/lib/schedule-policy.ts", text: "Env MISSED_GRACE_MINUTES, default 15." },
-  { id: "status.pausedGrace", file: "src/lib/status.ts", text: "If it is more than ${grace} minutes past its time by then, it becomes Missed instead" },
+  { id: "status.pausedGrace", file: "src/lib/status-words.ts", text: "If it is more than ${grace} minutes past its time by then, it becomes Missed instead" },
   { id: "alerts.off", file: "src/lib/settings-view.ts", text: "Alerts are off. Nothing will tell you when a scheduled post goes out or fails." },
   { id: "alerts.turnOn", file: "src/lib/settings-view.ts", text: "To turn them on, set NTFY_TOPIC (ntfy) or DISCORD_WEBHOOK_URL (Discord) in the .env file next to Spectravo, then restart it. The README has the steps." },
-  { id: "missed.next", file: "src/lib/status.ts", text: "Post it now, or pick a new time." },
+  { id: "missed.next", file: "src/lib/status-words.ts", text: "Post it now, or pick a new time." },
   { id: "readme.workerDown", file: "README.md", text: "If the **worker itself** is not running, nothing can alert you (the thing that sends alerts is the worker)." },
   { id: "resume.test", file: "src/worker/linkedin-expiry.stack.int.test.ts", text: "5 min late is sent by the real worker; 40 min late is Missed with its alert" },
   { id: "doc.noRemove", file: "docs/connect-linkedin.md", text: "Never remove the sign-in product to get rid of it: without it LinkedIn refuses the connect." },
