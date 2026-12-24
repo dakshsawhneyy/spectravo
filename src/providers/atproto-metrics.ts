@@ -250,7 +250,15 @@ export function parsePostsAnswer(json: unknown, asked: readonly string[]): { out
  * - any other failure (unreachable, rate_limited, server_error, rejected) and a whole-call `unreadable` END the tick (stoppedBy), so one bad
  *   answer cannot cost a call per batch: the planner decides when to ask again.
  */
-export async function readBlueskyPosts(input: { did: string; addresses: readonly string[]; maxCalls?: number; now?: Date }): Promise<PostsRead> {
+export async function readBlueskyPosts(input: {
+  did: string;
+  addresses: readonly string[];
+  maxCalls?: number;
+  now?: Date;
+  /** [S-299, design 5.4] the worker's stop flag, asked BEFORE every call after the first: the call in flight finishes and no more are started. The first call is
+   *  always made: the worker has already committed its reservation (the spent retry) when it gets here. */
+  shouldStop?: () => boolean;
+}): Promise<PostsRead> {
   const maxCalls = input.maxCalls ?? GETPOSTS_MAX_CALLS_PER_TICK;
   const out: PostsRead = { calls: [], rows: [], noLink: [], notReached: [], stoppedBy: null };
   const seen = new Set<string>();
@@ -267,6 +275,7 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
   let saw200 = false;
   const isolated: Array<{ row: PostRow; call: CallRecord }> = []; // single addresses that answered 400, kept until the tick says whether they are the posts' problem
   while (queue.length > 0 && out.calls.length < maxCalls) {
+    if (out.calls.length > 0 && input.shouldStop?.()) break; // worker shutdown: what is not asked stays due (`notReached`)
     const batch = queue.shift()!;
     const params = new URLSearchParams();
     for (const u of batch) params.append("uris", u);
