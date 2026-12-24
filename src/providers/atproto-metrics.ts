@@ -243,6 +243,9 @@ export function parsePostsAnswer(json: unknown, asked: readonly string[]): { out
  * - dedupe, then drop (and report as `noLink`) every address that fails the strict rule, BEFORE batching;
  * - batches of at most 25; a 400 on a batch of more than one address is HALVED (two separate calls, left half first); a 400 on ONE address gives
  *   that post an `unreadable` row (the call log keeps `http_status 400` and the word `unreadable`), never the connection-level `rejected`;
+ * - [S-284 L1] EXCEPT when the tick got no 200 at all and isolated two or more addresses as 400: then it is the HOST that says no (a renamed or required
+ *   parameter), not two bad posts. No post gets a row (no slot is closed for good), and the tick is ONE whole-call `unreadable` (the last isolating
+ *   call is the one that counts for the schedule), which feeds the streak and the stop like any other unreadable answer;
  * - at most `maxCalls` (12) calls per tick in all; what is not reached stays due (`notReached`);
  * - any other failure (unreachable, rate_limited, server_error, rejected) and a whole-call `unreadable` END the tick (stoppedBy), so one bad
  *   answer cannot cost a call per batch: the planner decides when to ask again.
@@ -261,6 +264,8 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
   const queue: string[][] = [];
   for (let i = 0; i < good.length; i += GETPOSTS_MAX_URIS) queue.push(good.slice(i, i + GETPOSTS_MAX_URIS));
 
+  let saw200 = false;
+  const isolated: Array<{ row: PostRow; call: CallRecord }> = []; // single addresses that answered 400, kept until the tick says whether they are the posts' problem
   while (queue.length > 0 && out.calls.length < maxCalls) {
     const batch = queue.shift()!;
     const params = new URLSearchParams();
@@ -275,12 +280,20 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
     }
     if (a.status === 400) {
       // a 400 is deterministic: halve until the bad address is alone (the strict rule makes this rare)
-      out.calls.push(call("posts", "unreadable", 400, batch.length, 0, 0, null, false));
+      const rec = call("posts", "unreadable", 400, batch.length, 0, 0, null, false);
+      out.calls.push(rec);
       if (batch.length > 1) {
         const mid = Math.ceil(batch.length / 2);
         queue.unshift(batch.slice(0, mid), batch.slice(mid));
       } else {
-        out.rows.push({ uri: batch[0], status: "unreadable" });
+        isolated.push({ row: { uri: batch[0], status: "unreadable" }, call: rec });
+        // [S-284 L1] a second isolated 400 with no 200 in this tick: the host, not the posts. Stop here; no row is written.
+        if (!saw200 && isolated.length >= 2) {
+          rec.countsForState = true;
+          out.stoppedBy = "unreadable";
+          isolated.length = 0;
+          break;
+        }
       }
       continue;
     }
@@ -291,6 +304,7 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
       queue.unshift(batch);
       break;
     }
+    saw200 = true;
     const parsed = a.isJson ? parsePostsAnswer(a.json, batch) : { outcome: "unreadable" as const, rows: [] as PostRow[], returned: 0, read: 0 };
     out.rows.push(...parsed.rows);
     out.calls.push(call("posts", parsed.outcome, 200, batch.length, parsed.returned, parsed.read, null));
@@ -299,6 +313,7 @@ export async function readBlueskyPosts(input: { did: string; addresses: readonly
       break;
     }
   }
+  for (const i of isolated) out.rows.push(i.row);
   out.notReached = queue.flat();
   return out;
 }

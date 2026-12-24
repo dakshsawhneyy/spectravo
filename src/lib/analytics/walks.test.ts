@@ -253,6 +253,41 @@ describe("walks: the loop over 30 days, a tick every 15 minutes", () => {
     });
   });
 
+  describe("a SYSTEMIC 400 on every getPosts call ([S-284 L1], the Skeptic's walk B1: Bluesky renames or requires a parameter)", () => {
+    const COUNTS_ = COUNTS;
+    const setup = (n: number) => {
+      const sim = new Sim(DID);
+      for (let i = 0; i < n; i++) publish(sim, `q${i}`, new Date(day(1).getTime() - (2 * 24 + i) * H));
+      for (const p of sim.posts) fake.publicPosts.set(p.address!, { ...COUNTS_ });
+      return sim;
+    };
+    const unreadableRows = (sim: Sim) => sim.posts.flatMap((p) => p.snapshots).filter((s) => s.status === "unreadable").length;
+
+    it("30 due posts, 3 days: the state moves (unreadable, the stop is armed), the call count is bounded, and at most ONE post a day (the probe's) gets a row; it was 125 calls and 60 rows (all 30 d1 slots closed for good)", async () => {
+      const sim = setup(30);
+      fake.publicHook = (route) => (route === "getPosts" ? { status: 400, body: { error: "InvalidRequest", message: "Error: Params must have the property \"uris\"" } } : undefined);
+      await runDays(sim, day(1), day(4));
+      expect(sim.state.posts).toMatchObject({ lastOutcome: "unreadable", unreadableVersion: 1 });
+      expect(sim.posts.filter((p) => p.snapshots.filter((s) => s.status === "unreadable").length >= 2)).toHaveLength(0); // no slot closed
+      expect(unreadableRows(sim)).toBeLessThanOrEqual(3); // the daily probe's own post, one a day
+      const calls = sim.callsOf("posts");
+      expect(calls.length).toBeLessThanOrEqual(25); // ran: 23 (14 normal, 7 retry, 2 probes)
+      // the first two ticks (00:00, 00:15) are whole calls that arm the stop; after that only the retry and the probes
+      expect(sim.calls.filter((c) => c.kind === "posts" && c.mode === "normal").length).toBeLessThanOrEqual(14);
+    });
+
+    it("the host answers again after 3 days: every one of the 30 d1 slots is read (29 of 30 before; the d1 numbers were lost)", async () => {
+      const sim = setup(30);
+      fake.publicHook = (route) => (route === "getPosts" ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined);
+      await runDays(sim, day(1), day(4));
+      fake.publicHook = null;
+      await runDays(sim, day(4), day(6));
+      const withRead = sim.posts.filter((p) => p.snapshots.some((s) => s.slot === "d1" && s.status === "read"));
+      expect(withRead).toHaveLength(30);
+      expect(sim.state.posts).toMatchObject({ unreadableVersion: null, unreadableStreak: 0, lastOutcome: "ok" });
+    });
+  });
+
   describe("the follower spacing (test 31) and the day change [S-273 H3, S-279 J1]", () => {
     const outage = (sim: Sim, from: Date, to: Date) => answerWhen("getProfile", (now) => now >= from && now < to, { status: 429, body: {} });
 

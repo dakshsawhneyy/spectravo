@@ -303,17 +303,19 @@ describe("the reader against FakeBluesky over real HTTP", () => {
       expect(most).toBe(11);
     });
 
-    it("never more than 12 calls in a tick: what is not reached stays due", async () => {
+    it("never more than 12 calls in a tick: what is not reached stays due (one bad address in EVERY batch of 25, so answers keep coming and the tick is not a systemic 400)", async () => {
       const list = seed(100);
-      fake.publicHook = (route) => (route === "getPosts" ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined); // every call is a 400
+      const poisons = new Set([list[3], list[30], list[55], list[90]]);
+      fake.publicHook = (route, url) => (route === "getPosts" && url.searchParams.getAll("uris").some((u) => poisons.has(u)) ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined);
       const r = await readBlueskyPosts({ did: DID, addresses: list });
       expect(r.calls).toHaveLength(12);
       expect(fake.publicRequests("getPosts")).toHaveLength(12);
       expect(r.notReached.length).toBeGreaterThan(0);
       const covered = new Set([...r.rows.map((x) => x.uri), ...r.notReached]);
-      // every address is accounted for exactly once: isolated as unreadable or still due
+      // every address is accounted for exactly once: read, isolated as unreadable, or still due
       expect(covered.size).toBe(100);
       expect(r.rows.length + r.notReached.length).toBe(100);
+      expect(r.stoppedBy).toBeNull();
     });
 
     it("a 400 on a single address is that post's problem, never the connection's rejected", async () => {
@@ -322,6 +324,52 @@ describe("the reader against FakeBluesky over real HTTP", () => {
       expect(r.rows).toEqual([{ uri: uri("solo"), status: "unreadable" }]);
       expect(r.calls).toEqual([expect.objectContaining({ outcome: "unreadable", httpStatus: 400, asked: 1, countsForState: false })]);
       expect(r.stoppedBy).toBeNull();
+    });
+
+    describe("[S-284 L1] a SYSTEMIC 400 (no 200 at all in the tick, two or more addresses isolated): one whole-call unreadable, no per-post rows", () => {
+      const every400 = () => {
+        fake.publicHook = (route) => (route === "getPosts" ? { status: 400, body: { error: "InvalidRequest", message: "Error: Params must have the property \"uris\"" } } : undefined);
+      };
+
+      it("30 due posts, every getPosts answers 400: NO post gets an unreadable row (no slot is closed), exactly ONE call counts for the schedule, the tick ends as unreadable", async () => {
+        every400();
+        const r = await readBlueskyPosts({ did: DID, addresses: seed(30) });
+        expect(r.rows).toEqual([]);
+        expect(r.stoppedBy).toBe("unreadable");
+        const counting = r.calls.filter((c) => c.countsForState);
+        expect(counting).toEqual([expect.objectContaining({ kind: "posts", outcome: "unreadable", httpStatus: 400, returned: 0, read: 0 })]);
+        expect(r.calls.length).toBeLessThanOrEqual(12);
+        expect(r.calls.every((c) => c.outcome === "unreadable" && c.httpStatus === 400)).toBe(true);
+      });
+
+      it("two addresses, both 400, nothing else answered: the same (the second isolated 400 is the evidence)", async () => {
+        every400();
+        const r = await readBlueskyPosts({ did: DID, addresses: seed(2) });
+        expect(r.rows).toEqual([]);
+        expect(r.calls.filter((c) => c.countsForState)).toHaveLength(1);
+        expect(r.stoppedBy).toBe("unreadable");
+      });
+
+      it("one bad address among others stays that post's problem: the 200s prove the host is fine, so the row is written and nothing counts as a whole-call unreadable", async () => {
+        const POISON = uri("poison2");
+        fake.publicHook = (route, url) => (route === "getPosts" && url.searchParams.getAll("uris").includes(POISON) ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined);
+        const list = seed(6);
+        const r = await readBlueskyPosts({ did: DID, addresses: [...list.slice(0, 3), POISON, ...list.slice(3)] });
+        expect(r.rows.find((x) => x.uri === POISON)).toEqual({ uri: POISON, status: "unreadable" });
+        expect(r.rows.filter((x) => x.status === "read")).toHaveLength(6);
+        expect(r.stoppedBy).toBeNull();
+        expect(r.calls.filter((c) => c.countsForState && c.outcome === "unreadable")).toEqual([]);
+      });
+
+      it("a 200 earlier in the same tick also proves the host works: later 400s are per-post rows (the old rule), not a whole-call unreadable", async () => {
+        const list = seed(30); // batch 1 of 25 answers, batch 2 (5 addresses) is a 400 on every call
+        const second = new Set(list.slice(25));
+        fake.publicHook = (route, url) => (route === "getPosts" && url.searchParams.getAll("uris").some((u) => second.has(u)) ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined);
+        const r = await readBlueskyPosts({ did: DID, addresses: list });
+        expect(r.rows.filter((x) => x.status === "read")).toHaveLength(25);
+        expect(r.rows.filter((x) => x.status === "unreadable").map((x) => x.uri).sort()).toEqual([...second].sort());
+        expect(r.stoppedBy).toBeNull();
+      });
     });
   });
 
