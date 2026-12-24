@@ -1,5 +1,5 @@
 // Reads a file of the repository the way the docs tests need it (tests only; never imported by a page).
-//   - If this checkout already contains the commit the docs were written against (main 14d5f15), the WORKING TREE is the truth: when the app's
+//   - If this checkout already contains the commit the docs were written against (main 11e4c18), the WORKING TREE is the truth: when the app's
 //     words change later, a test fails and names the page to update.
 //   - If it does not (this branch was cut before that commit), the file is read AT that commit with `git show`, so quotes are checked against the
 //     app they describe and not against an older copy.

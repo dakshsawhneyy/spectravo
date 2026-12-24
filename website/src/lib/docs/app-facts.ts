@@ -6,7 +6,7 @@
 // `file` is a path from the repository root. `text` is matched after collapsing white space, and after the escapes of a TypeScript string
 // (\" and \') and the HTML entities of a .tsx file (&gt; &lt; &amp; &#x27;) are undone, so a sentence that wraps over two lines still matches.
 // `absent` facts say a thing is NOT in a file (for example: no X provider yet).
-export const DOCS_WRITTEN_AGAINST = { commit: "14d5f15", branch: "main", date: "23 Dec 2026" } as const;
+export const DOCS_WRITTEN_AGAINST = { commit: "11e4c18", branch: "main", date: "23 Dec 2026" } as const;
 
 export type AppFact = { id: string; file: string; text: string } | { id: string; file: string; absent: RegExp; why: string };
 
