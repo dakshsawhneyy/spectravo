@@ -214,6 +214,11 @@ describe("S-135 F4: the M5 built-server gates (tests 58, 60, 64) run in CI, not 
 describe("S-274 D-A: the Pages deploy job is the only write permission allowed, and only exactly so", () => {
   const PAGES_PATH = ".github/workflows/pages.yml";
   const pages = readRepoFile(PAGES_PATH);
+  // The deploy step is read from the real file, not typed here, so a Dependabot bump of deploy-pages (a new SHA) does not break these tests (S-275 L3).
+  const deployLine = /^ {8}uses: (actions\/deploy-pages@[0-9a-f]{40}) (# .*)$/m.exec(pages);
+  if (!deployLine) throw new Error("pages.yml has no pinned actions/deploy-pages line with a version comment");
+  const DEPLOY_REF = deployLine[1];
+  const DEPLOY_STEP = `      - id: deployment\n        uses: ${DEPLOY_REF} ${deployLine[2]}\n`;
   const DEPLOY_PERMS = "    permissions:\n      pages: write      # publish to Pages\n      id-token: write   # deploy-pages proves where it runs from (OIDC)\n";
 
   /** Replace exactly one occurrence, or fail loudly (a mutation that changes nothing proves nothing). */
@@ -299,13 +304,13 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
   });
 
   it("wall 8, what the job runs: the deploy job with another step, a run script, a checkout, an extra `with` or a second action is rejected", () => {
-    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    const step = DEPLOY_STEP;
     expect(pages).toContain(step);
     const co = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n";
     const variants: Record<string, string> = {
       "a run script after": step + "      - run: echo hi\n",
       "a checkout before": co + step,
-      "a second deploy action": step + "      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n",
+      "a second deploy action": step + DEPLOY_STEP.replace("      - id: deployment\n        uses", "      - uses"),
       "a run script instead": "      - run: curl https://example.invalid | sh\n",
       "another action instead": "      - id: deployment\n        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0\n",
       "a `with:` on the deploy action": step + "        with:\n          token: ${{ github.token }}\n",
@@ -378,7 +383,7 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
   });
 
   it("wall 8 (S-275 L1): look-alike action owners and names are rejected (evil/deploy-pages, actions/deploy-pages-x, a bare name, no @)", () => {
-    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    const step = DEPLOY_STEP;
     const sha = "0123456789abcdef0123456789abcdef01234567";
     for (const uses of [`evil/deploy-pages@${sha}`, `actions/deploy-pages-x@${sha}`, `xactions/deploy-pages@${sha}`, `deploy-pages@${sha}`, "actions/deploy-pages", `actions/deploy-pages/sub@${sha}`]) {
       const bad = swap(pages, step, `      - id: deployment\n        uses: ${uses}\n`);
@@ -393,7 +398,7 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
   });
 
   it("the deploy action pin (S-275 L3, decision): the general rule holds, any 40-hex SHA of actions/deploy-pages passes, so a Dependabot bump needs no test edit; a short SHA or a tag does not", () => {
-    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    const step = DEPLOY_STEP;
     const bumped = swap(pages, step, "      - id: deployment\n        uses: actions/deploy-pages@0123456789abcdef0123456789abcdef01234567 # v5.0.2\n");
     expect(lintWorkflow(PAGES_PATH, bumped)).toEqual([]);
     for (const ref of ["0123456789abcdef", "v5", "main"]) {
@@ -402,7 +407,7 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
   });
 
   it("the deploy action stays pinned: a movable tag on it is rejected by the pin rule even inside the exception", () => {
-    const bad = swap(pages, "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346", "actions/deploy-pages@v5");
+    const bad = swap(pages, DEPLOY_REF, "actions/deploy-pages@v5");
     expect(joined(PAGES_PATH, bad)).toMatch(/not pinned/);
   });
 });
