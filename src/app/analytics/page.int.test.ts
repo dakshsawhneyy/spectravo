@@ -135,6 +135,9 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     await read(ids[3], { slot: "d7", likes: 4, replies: 2, reposts: 1, quotes: 1, at: ago(2) }); // the LATEST good read of the post is the d7 one
     await read(ids[4], { status: "unreadable" });
     await read(ids[5], { likes: 99, replies: 99, reposts: 99, quotes: 99 });
+    // posts that are NOT published (failed, scheduled, a draft that never went out) are never "posts published"
+    await db.published(ws, c.id, { at: ago(1), status: "failed" });
+    await db.published(ws, c.id, { at: ago(1), status: "scheduled" });
     // a follower history with a gap day
     for (const [d, n] of [[30, 100], [29, 101], [27, 104], [10, 120], [1, 130], [0, 131]] as const) await snap(c.id, ago(d), n);
 
