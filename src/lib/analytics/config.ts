@@ -8,7 +8,7 @@ const DAY = 24 * HOUR;
 
 /** A slot is due this long after the post went out (5.2). */
 export const SLOT_DELAY_MS: Record<Slot, number> = { d1: DAY, d7: 7 * DAY, d28: 28 * DAY };
-/** Slots from the oldest to the newest. */
+/** Slots from the oldest to the newest. [S-284 L3] Three reads (Q4's default) with the cut-down column (Q17) chosen: the two defaults disagree; design 11 Q4 says how to go to two (remove `d28` here and in SLOT_DELAY_MS). */
 export const SLOT_ORDER: readonly Slot[] = ["d1", "d7", "d28"];
 /** Posts older than this are ignored (5.2): the longest comparison is a 90-day tile against its previous 90 days. */
 export const MAX_POST_AGE_MS = 180 * DAY;
