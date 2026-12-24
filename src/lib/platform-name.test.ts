@@ -131,7 +131,8 @@ describe("test 47: nobody types the Bluesky sentences again", () => {
   });
   it("the page, status and worker sites really use the helper (the guard above is not vacuous)", () => {
     const uses: Array<[string, string]> = [
-      ["lib/status.ts", "liveDetail("],
+      // S-210: the status sentences moved from lib/status.ts into lib/status-words.ts (status.ts re-exports them); the guard follows the words.
+      ["lib/status-words.ts", "liveDetail("],
       ["lib/schedule.ts", "alreadySendingMessage("],
       ["worker/jobs/publish.ts", "cannotDecryptMessage("],
       ["worker/jobs/resolve-unknown.ts", "noRecordMessage("],

@@ -1,0 +1,52 @@
+# spectravo.dev (website)
+
+The one-page landing site for Spectravo. Static Next.js export, separate from the app.
+
+```bash
+cd website
+npm install
+npm run dev      # http://localhost:4321
+npm run build    # writes ./out (plain static files, host anywhere)
+```
+
+## Where it is served from
+
+Two build-time env vars, read in one place (`src/lib/site.ts`); both default to "served at the root":
+
+| Var | Meaning | Example |
+|---|---|---|
+| `SITE_BASE_PATH` | `""` = domain root; `/spectravo` = GitHub Pages project site | `SITE_BASE_PATH=/spectravo npm run build` |
+| `SITE_ORIGIN` | scheme + host, used for canonical / Open Graph URLs | `https://dakshsawhneyy.github.io` (default) |
+
+Next adds the base path to `/_next/*`, the favicon and in-site links. Plain `<img src>` / CSS `url()` do not get it,
+so every image URL goes through `withBase()` (see `src/lib/assets.ts`); never hard-code `"/art/..."` in a component.
+`.github/workflows/pages.yml` builds with `SITE_BASE_PATH=/spectravo` and deploys `out/` to
+https://dakshsawhneyy.github.io/spectravo/. When a domain is added, change the two env values in that workflow
+(`SITE_BASE_PATH: ""`, `SITE_ORIGIN: https://your-domain`). `public/og.png` is the 1200x630 social card;
+`public/.nojekyll` is copied to `out/` so a Jekyll-based host would not drop `_next/`.
+
+Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in the ops workspace):
+
+- **Every claim is true today, or labelled as planned.** Platform badges say what works now.
+- **The status demo and the phone notifications use the app's real wording code** (`../src/lib/status.ts`,
+  `../src/providers/bluesky-errors.ts`, `../src/lib/alert-message.ts`). If the app's words change, the site changes
+  with the next build. These files must stay pure (no network, database or env imports) so the site builds with only
+  `cd website && npm install && npm run build`.
+- **No invented numbers.** No star counts, user counts or testimonials until they are real.
+- Not a clone of any reference site: own layout, own copy, Geist only, green primary.
+- **What works today** is one list in `src/lib/site.ts` (`PLATFORMS`, `FEATURES_STATUS`), shown in the "What works today, on the way to v0.1"
+  section. Change it there when the software changes. v0.1 is not tagged or released yet, so the page says "first release, not out yet";
+  update that wording when the tag exists. Competitor claims in `src/components/compare.tsx` carry a public link for each cell in a
+  comment; where we cannot back a word up, the cell says "Varies".
+
+## Hosted-version waitlist ("Want a hosted version?")
+
+A plain HTML `<form method="post">` to Buttondown's embed-subscribe URL (no `fetch`, no script). Config lives in ONE place,
+`src/lib/site.ts`: `BUTTONDOWN_USERNAME` (currently a `REPLACE_...` placeholder), `PRIVACY_CONTACT` (currently `null`) and
+`PRIVACY_APPROVED` (currently `false`). `WAITLIST_LIVE` needs all three, so while any is unset the form is disabled, has no action URL
+and says "Not live yet". `PRIVACY_APPROVED` also drives every DRAFT label, so the page cannot be live and still say "draft".
+To go live: Daksh creates the Buttondown account, approves the privacy text in `src/components/waitlist-privacy.tsx`, picks the
+contact address and the retention rule, then the three values are filled in. Go-live checks: the Buttondown account keeps double opt-in
+on, the metadata fields are stored (send one real test sign-up from a throw-away address), and the cookie line in the privacy text still
+matches what Buttondown's own page does. Nothing secret is involved (the username is public).
+Never commit a subscriber export.

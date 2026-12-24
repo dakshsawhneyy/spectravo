@@ -1,9 +1,9 @@
 # Spectravo
 
-**Free. Light. Honest.** The idea: write once, post everywhere. Today it posts to Bluesky; X and LinkedIn are next. Run it yourself with one command.
+**Free. Light. Honest.** The idea: write once, post everywhere. Posting to Bluesky works today; X and LinkedIn are in progress; Threads, Instagram and YouTube are not in the first release (v0.1), which isn't out yet. Run it yourself with one command.
 
 > **Status: early, built in public.** Posting to Bluesky works: you can schedule a post, and it is published by the
-> worker with retries and alerts. The composer (one idea, a version per platform), X and LinkedIn are next.
+> worker with retries and alerts. The composer (one text, a version per platform) is on the main branch; X and LinkedIn are in progress.
 > Failed sign-ins are rate limited (see [docs/security.md](docs/security.md)); optional two-factor sign-in is built (off by default); a password reset is not, so keep it on your own machine.
 
 ## Run it

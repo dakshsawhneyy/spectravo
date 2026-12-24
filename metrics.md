@@ -21,4 +21,4 @@ Idle stack, about 30 seconds after start, after one hello job.
 Notes:
 - The image size includes the `node:22-alpine` base image. The Spectravo layers on top are about 27 MB (website 22.9 MB, worker + migrate bundles 3.6 MB, static files and SQL under 1 MB), from `docker history`.
 - `postgres:17-alpine` is a separate image (424 MB on disk as shown by `docker images`) and is not part of the 271 MB.
-- These are one machine, one run, an empty database. They show the shape, not a benchmark. Comparison with Postiz (~4.4 GB image, ~9 services) is quoted from `shared/phase-plan.md` (Part A1, from the research), not measured here.
+- These are one machine, one run, an empty database. They show the shape, not a benchmark. Comparison with Postiz: its self-host compose file listed 9 services on 30 Nov 2026 (research note `postiz-teardown.md`, quoted, not re-checked). Its image size is NOT measured by us; a Reddit user reported 4.4 GB in July 2025, which is not a current figure.

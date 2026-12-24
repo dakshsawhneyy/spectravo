@@ -46,7 +46,7 @@ describe("linkedin-facts", () => {
   const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const SENTENCE_FILES = [
     "linkedin.ts", "linkedin-errors.ts", "linkedin-config.ts", "linkedin-text.ts",
-    "../lib/platform-name.ts", "../lib/status.ts", "../lib/week-view.ts", "../lib/alerts.ts", "../worker/jobs/resolve-unknown.ts", "../worker/jobs/publish.ts",
+    "../lib/platform-name.ts", "../lib/status.ts", "../lib/status-words.ts", "../lib/week-view.ts", "../lib/alerts.ts", "../lib/alert-message.ts", "../worker/jobs/resolve-unknown.ts", "../worker/jobs/publish.ts",
   ];
 
   it("nothing in the LinkedIn code, texts or docs promises restricted visibility (F35 / LA-06)", () => {
