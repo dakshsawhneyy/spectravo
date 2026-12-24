@@ -207,6 +207,18 @@ describe("gatePosts (5.3 step 1, 5.3a steps 4 and 5)", () => {
       // a followers row never counts
       expect(gate(armed(null), due(2), [{ requestedAt: new Date(Date.UTC(2026, 11, 10, 0, 1)), kind: "followers", outcome: "ok", asked: 1, returned: 1 }])).toMatchObject({ run: true, mode: "probe" });
     });
+    it("[S-284 L6] only a 1-id call that came back empty is a LEFT-OUT PROBE: a call of 2 or more ids that all came back empty (the retry, a normal call) uses up the day", () => {
+      const t = (m: number) => new Date(Date.UTC(2026, 11, 10, 0, m));
+      for (const asked of [2, 3, 25, 100]) {
+        expect(gate(armed(null), due(2), [call(t(1), asked, 0)]), `asked ${asked}`).toEqual({ run: false, why: "stop_no_probe_today" });
+      }
+      // an `ok` call with asked null (no count recorded) is not a probe either
+      expect(gate(armed(null), due(2), [call(t(1), null, 0)])).toEqual({ run: false, why: "stop_no_probe_today" });
+      // the same call of ONE id is a left-out probe and leaves room for the next probe (the J2 rule, unchanged)
+      expect(gate(armed(null), due(2), [call(t(1), 1, 0)])).toMatchObject({ run: true, mode: "probe" });
+      // a left-out probe AND an empty call of 2 ids: the 2-id call uses up the day
+      expect(gate(armed(null), due(2), [call(t(1), 1, 0), call(t(2), 2, 0)])).toEqual({ run: false, why: "stop_no_probe_today" });
+    });
     it("(iv) a probe waits for the kind's own next_try_at (a transient failure of a probe goes on the ladder)", () => {
       expect(gate({ ...armed(null), nextTryAt: new Date(NOW.getTime() + 1) }, due(2))).toEqual({ run: false, why: "backoff" });
     });
