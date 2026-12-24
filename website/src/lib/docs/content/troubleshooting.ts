@@ -34,7 +34,7 @@ export const TROUBLESHOOTING: DocPage = {
     { t: "h2", id: "login-ends", text: "A login ended (token expiry)" },
     { t: "p", text: "**LinkedIn.** The login lasts about 60 days. Settings counts it down, a banner appears from 7 days before the end, and after the end posts due later are paused, not lost. The banner says:" },
     { t: "app", caption: "Banner, before the end", fact: "banner.paused" },
-    { t: "p", text: "**Do this.** Press Reconnect LinkedIn on the Connect LinkedIn page: it is one button and a sign-in on linkedin.com. Paused posts come back, or become Missed; they are never sent late. [More](/docs/connect-linkedin/)." },
+    { t: "p", text: "**Do this.** Press Reconnect LinkedIn on the Connect LinkedIn page: it is one button and a sign-in on linkedin.com. Then each paused post is judged by its own time. One whose time has not come yet goes out at its time. One up to 15 minutes past its time goes out right away. One more than 15 minutes past its time becomes Missed: nothing is sent, and you choose what to do. [More](/docs/connect-linkedin/)." },
     { t: "p", text: "**Bluesky.** Bluesky has no 60-day end: Spectravo renews its two-hour pass by itself. If Bluesky refuses the saved login, the post page says:" },
     { t: "app", caption: "On the post", fact: "bs.rejected" },
     { t: "p", text: "**Do this.** Make a new app password in Bluesky and connect again. [More](/docs/connect-bluesky/)." },

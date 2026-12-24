@@ -19,6 +19,7 @@
     { "phrase": "sign up for", "why": "there are no accounts, billing or hosted mode" },
     { "phrase": "free trial", "why": "there is no trial: it is free software you run yourself" },
     { "phrase": "coming soon", "why": "no dates, no promises" },
-    { "phrase": "launch date", "why": "no dates, no promises" }
+    { "phrase": "launch date", "why": "no dates, no promises" },
+    { "phrase": "never sent late", "why": "S-277 F2: after a LinkedIn reconnect a paused post up to 15 minutes past its time goes out right away (main's own test: '5 min late is sent by the real worker'); only a post more than 15 minutes past becomes Missed" }
   ]
 }

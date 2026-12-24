@@ -134,7 +134,11 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "doc.override", file: "docs/connect-linkedin.md", text: "it means \"I accept an unprotected login\"" },
   { id: "doc.old", file: "docs/connect-linkedin.md", text: "**Install from before this change** (it uses `http://localhost:<port>`): nothing changes by itself." },
   { id: "doc.countdown", file: "docs/connect-linkedin.md", text: "Login ends in 41 days (Mon, 1 Feb 2027, 14:20 IST)" },
-  { id: "doc.paused", file: "docs/connect-linkedin.md", text: "(paused, resumed or Missed, never sent late)" },
+  // what a reconnect does with paused posts (S-287 F2): the rule in the code, the number, the app's own sentence, and main's own test of it
+  { id: "resume.rule", file: "src/lib/connection-resume.ts", text: "due in the future, or late by no more than the grace -> `scheduled` again, same text and time, a fresh queue job" },
+  { id: "grace.default", file: "src/lib/schedule-policy.ts", text: "Env MISSED_GRACE_MINUTES, default 15." },
+  { id: "status.pausedGrace", file: "src/lib/status.ts", text: "If it is more than ${grace} minutes past its time by then, it becomes Missed instead" },
+  { id: "resume.test", file: "src/worker/linkedin-expiry.stack.int.test.ts", text: "5 min late is sent by the real worker; 40 min late is Missed with its alert" },
   { id: "doc.noRemove", file: "docs/connect-linkedin.md", text: "Never remove the sign-in product to get rid of it: without it LinkedIn refuses the connect." },
   { id: "doc.noPush", file: "docs/connect-linkedin.md", text: "The push alert (ntfy/Discord) is a separate, later item (C1)." },
   { id: "doc.cookie", file: "docs/connect-linkedin.md", text: "Your sign-in belongs to one address (`localhost` and `127.0.0.1` count as two)." },

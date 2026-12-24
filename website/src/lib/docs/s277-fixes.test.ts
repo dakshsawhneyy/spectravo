@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { fact } from "./app-facts";
 import { DOCS } from "./content";
 import { plainText } from "./inline";
+import notTrue from "./not-true-yet.json";
+import { readRepoFile } from "./repo-source";
 import { pageStrings } from "./text";
 
 const lines = (slug: keyof typeof DOCS) => pageStrings(DOCS[slug]).map(plainText);
@@ -35,5 +37,37 @@ describe("S-277 F1: the second-copy command works as written, in the folder wher
 
   it("says where the second copy's files end up, so its docker compose commands are run in the right folder", () => {
     expect(text("install")).toContain("spectravo2/spectravo");
+  });
+});
+
+describe("S-277 F2: what the app really does with paused LinkedIn posts after a reconnect (up to 15 minutes late goes out; it is not 'never sent late')", () => {
+  const grace = Number(/DEFAULT_MISSED_GRACE_MINUTES = (\d+);/.exec(readRepoFile("src/lib/schedule-policy.ts") ?? "")?.[1]);
+
+  it("the grace is read from the app's own source, not typed twice (not vacuous: it is a number)", () => {
+    expect(grace).toBeGreaterThan(0);
+    expect(Number.isInteger(grace)).toBe(true);
+  });
+
+  it("'never sent late' is on the list of phrases no docs page may say, and no page says it", () => {
+    expect(notTrue.claims.map((c) => c.phrase)).toContain("never sent late");
+    expect(everyLine().filter((l) => /never sent late/i.test(l))).toEqual([]);
+  });
+
+  it("the LinkedIn page and the troubleshooting page both say the real rule", () => {
+    for (const slug of ["connect-linkedin", "troubleshooting"] as const) {
+      const t = text(slug).replace(/\s+/g, " ");
+      expect(t, `${slug}: up to ${grace} minutes past its time goes out right away`).toContain(`up to ${grace} minutes past its time goes out right away`);
+      expect(t, `${slug}: more than ${grace} minutes past becomes Missed`).toContain(`more than ${grace} minutes past its time becomes Missed`);
+      expect(t, `${slug}: not yet due goes at its time`).toContain("has not come yet goes out at its time");
+    }
+  });
+
+  it("the LinkedIn page shows the app's own sentence from a paused post", () => {
+    expect(text("connect-linkedin")).toContain(`If it is more than ${grace} minutes past its time by then, it becomes Missed instead`);
+  });
+
+  it("the rule is in the app's code: facts exist for the grace default, the resume rule and main's own test of it", () => {
+    for (const id of ["grace.default", "resume.rule", "resume.test"]) expect(fact(id).length, id).toBeGreaterThan(20);
+    expect(fact("grace.default")).toContain(`default ${grace}`);
   });
 });

@@ -65,10 +65,14 @@ export const CONNECT_LINKEDIN: DocPage = {
       items: [
         "Settings shows a countdown, for example: \"Login ends in 41 days (Mon, 1 Feb 2027, 14:20 IST)\". It turns amber when 7 days are left and red when 1 day is left.",
         "A banner on every signed-in page says the same from 7 days before the end.",
-        `After the end, posts due after it are **paused**, not lost. When you reconnect they come back or become Missed, never sent late. The banner says: "Reconnect before then, or posts due after it will be paused."`,
+        `After the end, posts due after it are **paused**, not lost. The banner says: "Reconnect before then, or posts due after it will be paused."`,
         "The banner only shows on screen. A push alert to your phone or Discord for an ending login is not built yet: it is a separate, later item.",
       ],
     },
     { t: "p", text: "Put the end date in your own calendar. Problems? See [troubleshooting](/docs/troubleshooting/)." },
+    { t: "h2", id: "paused", text: "What happens to paused posts when you reconnect" },
+    { t: "p", text: "When you reconnect, each paused post is judged by its own time, with its text and time unchanged. One whose time has not come yet goes out at its time. One up to 15 minutes past its time goes out right away, so it goes out up to 15 minutes late. One more than 15 minutes past its time becomes **Missed**: nothing is sent, and you choose what to do (the post's page offers to post it now or to pick a new time)." },
+    { t: "app", caption: "A paused post's own page says (the sentence goes on)", fact: "status.pausedGrace", fill: { grace: "15" } },
+    { t: "p", text: "15 minutes is Spectravo's default. `MISSED_GRACE_MINUTES` in `.env` can change it." },
   ],
 };
