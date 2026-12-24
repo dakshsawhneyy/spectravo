@@ -416,7 +416,8 @@ try {
         });
         r.on("error", (e) => {
           clearInterval(timer);
-          answered ? resolve(answered) : reject(e);
+          if (answered) resolve(answered);
+          else reject(e);
         });
         const piece = Buffer.alloc(pieceBytes, 120);
         const timer = setInterval(() => {
