@@ -95,3 +95,29 @@ export function makeExport(posts: FxPost[], exportedAt = "2026-12-24T10:00:00.00
 export const single = (opts: VariantOpts = {}, exportedAt?: string) => makeExport([post([variant(opts)])], exportedAt);
 
 export const BSKY_LINK = "https://bsky.app/profile/someone.bsky.social/post/3n3quzbxeekjt";
+
+// ---- ledger lines built directly (for the page and the summary tests; the merge tests build them from exports) ----
+let lineCounter = 0;
+export type LedgerLine = {
+  ref: string; platform: string; day: string; outcome: string; tries: number; path: string[];
+  everFailed: boolean; everMissed: boolean; everUnsure: boolean; everHeld: boolean; lookedNotSeen: boolean; maybeLive: boolean;
+  unsureEnding: string | null; resentBy: string | null; doubleCandidate: string | null; link: string | null; goneFromApp: boolean; firstSeen: string; lastSeen: string;
+};
+export function ledgerLine(over: Partial<LedgerLine> = {}): LedgerLine {
+  lineCounter += 1;
+  return {
+    ref: lineCounter.toString(16).padStart(12, "0"),
+    platform: "bluesky",
+    day: "2026-12-10",
+    outcome: "sent",
+    tries: 1,
+    path: ["ok"],
+    everFailed: false, everMissed: false, everUnsure: false, everHeld: false, lookedNotSeen: false, maybeLive: false,
+    unsureEnding: null, resentBy: null, doubleCandidate: null, link: null, goneFromApp: false,
+    firstSeen: "2026-12-24", lastSeen: "2026-12-24",
+    ...over,
+  };
+}
+export const ledgerOf = (lines: LedgerLine[], extra: Record<string, unknown> = {}) => ({
+  ledgerVersion: 1, asOf: lines.length ? "2026-12-24T10:00:00.000Z" : null, unsureEvidenceFrom: null, missedEvidenceFrom: null, lines, ...extra,
+});
