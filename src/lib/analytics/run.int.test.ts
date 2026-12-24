@@ -330,20 +330,14 @@ describe.skipIf(!url)("one analytics tick (Postgres + FakeBluesky)", () => {
 
   it("a batch the host refuses with a 400 is halved: ONE `unreadable` row for the bad address, every other post read, both 400 calls in the ledger, and the SCHEDULE does not move (the posts line says ok)", async () => {
     const w = await world(4);
-    const bad = w.variants[2].address;
-    fake.publicHook = (route, u) => {
-      if (route !== "getPosts") return undefined;
-      const uris = u.searchParams.getAll("uris");
-      return uris.length > 1 && uris.includes(bad) ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined;
-    };
-    // the bad address alone: the host answers 200 without it (so the test needs the halving to end in a 400 of ONE address instead)
+    const bad = w.variants[3].address; // the OLDEST post is asked last, so the isolating 400 is the LAST call of the tick: if it moved the schedule, the state would show it
     fake.publicHook = (route, u) => {
       if (route !== "getPosts") return undefined;
       return u.searchParams.getAll("uris").includes(bad) ? { status: 400, body: { error: "InvalidRequest", message: "bad" } } : undefined;
     };
     await tick();
-    expect((await snaps(w.variants[2].id)).map((r) => [r.status, r.likes])).toEqual([["unreadable", null]]);
-    for (const i of [0, 1, 3]) expect((await snaps(w.variants[i].id)).map((r) => r.status), `variant ${i}`).toEqual(["read"]);
+    expect((await snaps(w.variants[3].id)).map((r) => [r.status, r.likes])).toEqual([["unreadable", null]]);
+    for (const i of [0, 1, 2]) expect((await snaps(w.variants[i].id)).map((r) => r.status), `variant ${i}`).toEqual(["read"]);
     const st = await stateOf(w.conn.id);
     expect(st).toMatchObject({ posts_last_outcome: "ok", posts_unreadable_streak: 0, posts_unreadable_version: null, posts_failures: 0 });
     const calls = (await ledger(w.conn.id)).filter((r) => r.kind === "posts").map((r) => [r.outcome, r.http_status, r.asked]);

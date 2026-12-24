@@ -54,3 +54,8 @@ export const TOTAL_MONTH_CAP_MICRO_USD = READ_CAPS.posts.monthMicroUsd + READ_CA
 export const CALLS_PER_TICK = 20;
 /** The worker looks every 15 minutes (design 5.1): a cheap database check, a platform is called only when a read is due. */
 export const ANALYTICS_EVERY_MS = 15 * MIN;
+
+/** Followers gained (design 1.2, Q18): accounts whose own counting periods differ by more than this many days get no sum, only each account's gain and period. */
+export const FOLLOWER_SPREAD_DAYS = 7;
+/** A post's numbers settle for this long after it went out: younger posts are left out of Views and Interactions and are named (design 1.2, R2). */
+export const MIN_POST_AGE_MS = DAY;

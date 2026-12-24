@@ -39,12 +39,13 @@ describe.skipIf(!url)("the analytics ledger and state row (Postgres)", () => {
       c.release();
     }
   }
-  const rows = (connectionId: string) => db.pool.query("select * from analytics_reads where connection_id = $1 order by requested_at, id", [connectionId]).then((r) => r.rows);
+  const rows = (connectionId: string) => db.pool.query("select * from analytics_reads where connection_id = $1 order by requested_at, asked desc nulls last, id", [connectionId]).then((r) => r.rows);
 
   describe("the state row: insert-then-lock (F9)", () => {
-    it("the FIRST call makes the row (nothing existed) and a second transaction waits for it: the lock exists on the very first tick", async () => {
+    for (const existing of [false, true]) it(`${existing ? "the row EXISTS (a later tick): `select ... for update` makes the second transaction wait" : "the FIRST call makes the row (nothing existed) and a second transaction waits for it: the lock exists on the very first tick"}`, async () => {
       const conn = await db.connection(ws);
-      expect((await db.pool.query("select 1 from analytics_state where connection_id = $1", [conn.id])).rowCount).toBe(0);
+      if (existing) await tx((c) => lockState(c, ws.workspaceId, conn.id));
+      expect((await db.pool.query("select 1 from analytics_state where connection_id = $1", [conn.id])).rowCount).toBe(existing ? 1 : 0);
       const order: string[] = [];
       const a = tx(async (c) => {
         await lockState(c, ws.workspaceId, conn.id);
@@ -88,9 +89,10 @@ describe.skipIf(!url)("the analytics ledger and state row (Postgres)", () => {
   describe("reserveRead: the ceiling is written first and the caps are checked in the same lock (design 3.3 and 5.3 step 3)", () => {
     const caps = { monthMicroUsd: 10_000, dayCalls: null };
 
-    it("TWO WORKERS, no state row yet: A passes the check and holds the lock; B (started while A holds it) sees A's committed reservation and is REFUSED: exactly one row, the sum never passes the cap", async () => {
+    for (const existing of [false, true]) it(`TWO WORKERS, ${existing ? "the state row exists" : "no state row yet"}: A passes the check and holds the lock; B (started while A holds it) sees A's committed reservation and is REFUSED: exactly one row, the sum never passes the cap`, async () => {
       const w = await db.workspace();
       const conn = await db.connection(w, { platform: "x" });
+      if (existing) await tx((c) => lockState(c, w.workspaceId, conn.id));
       const results: string[] = [];
       const a = tx(async (c) => {
         await lockState(c, w.workspaceId, conn.id);
