@@ -383,6 +383,16 @@ try {
     await mcpRow("a well-shaped token with no database behind it gets a fixed refusal, never a stack or the token", own1, { authorization: `Bearer ${fakeToken}` }, { status: 503 });
     await mcpRow("GET /api/mcp is 405 (no stream, no session)", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "GET");
     await mcpRow("DELETE /api/mcp is 405", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "DELETE");
+    // S-289 L3: the route has no OPTIONS handler, but Next.js answers OPTIONS itself: 204, an Allow header that names only OPTIONS and POST, and no CORS header.
+    // The route is not called, so no token is asked for and nothing is looked up; the answer carries no information and lets no browser page call the route.
+    try {
+      const res = await fetch(`${own}/api/mcp`, { method: "OPTIONS" });
+      const allow = (res.headers.get("allow") ?? "").split(",").map((x) => x.trim()).sort().join(",");
+      const cors = [...res.headers.keys()].filter((k) => k.startsWith("access-control-"));
+      check("MCP: OPTIONS /api/mcp is Next's own 204 with `Allow: OPTIONS, POST` and no CORS header (no token needed, the route is not called)", res.status === 204 && allow === "OPTIONS,POST" && cors.length === 0, `HTTP ${res.status}, Allow: ${res.headers.get("allow") ?? "none"}, CORS headers: ${cors.join(",") || "none"}`);
+    } catch (e) {
+      check("MCP: OPTIONS /api/mcp is Next's own 204", false, e.message);
+    }
     // S-289 F1 (Skeptic S-271): the answer must come BEFORE the body has arrived. A slow body (24 x 64 KB, one piece every 100 ms, about 2.4 s in all)
     // is sent on a real socket; the check is how much of it the client had sent when the first byte of the answer came back. When a request that has a
     // body goes through src/proxy.ts, Next.js buffers the whole body for the proxy and waits for its end before any route runs, so the answer then comes

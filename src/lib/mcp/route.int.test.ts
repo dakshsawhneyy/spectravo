@@ -211,7 +211,9 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     }
   });
 
-  it("the route exports POST and nothing that answers another method (Next answers 405 for the rest): no GET, no DELETE, no OPTIONS", () => {
+  // S-289 L3 (Skeptic S-271): the module exports only POST. Next.js itself answers OPTIONS with 204 and an Allow header (no token, no CORS headers: the route is not
+  // called, so it can not add any) and 405 for GET, HEAD, PUT, PATCH and DELETE; scripts/check-built-app.mjs checks those real answers on the built server.
+  it("the route module exports POST and nothing that answers another method (it has no GET, DELETE or OPTIONS handler of its own: Next answers those, see check-built-app)", () => {
     expect(Object.keys(route).sort()).toEqual(["POST", "dynamic", "runtime"]);
   });
 
