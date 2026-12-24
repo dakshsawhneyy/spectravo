@@ -113,6 +113,11 @@ describe("Views and Interactions: latest good read, posts older than 24 h, named
       expect(t.views).toMatchObject({ kind: "number", value: 1000, viewsMissing: 1, coverage: { total: 3, counted: 2, notReadYet: 1 } });
       expect(t.interactions).toMatchObject({ value: 4 + 2 + 5, coverage: { total: 4, counted: 3 } });
     });
+    it("All, and the person has only Bluesky: Views says Bluesky does not give it, NOT 'X is not read yet' about an account they never connected", () => {
+      const only = [acct("c-bsky", "bluesky", "a", daysAgo(200), [])];
+      expect(computeTotals(base({ posts: [], accounts: only })).views).toEqual({ kind: "not_given", networks: ["bluesky"] });
+      expect(computeTotals(base({ posts: [], accounts: only, network: "x" })).views.kind).toBe("not_read_yet"); // X chosen explicitly: the words about X
+    });
     it("All with X NOT read (this build): Views is `not_read_yet` for X, no number", () => {
       const t = computeTotals(base({ posts: xposts, accounts }));
       expect(t.views).toMatchObject({ kind: "not_read_yet", networks: ["x"] });
@@ -282,7 +287,8 @@ function oracle(i: TotalsInput) {
 
   let views: number | null = 0;
   let any = false;
-  const giving = (i.network === "all" ? ["bluesky", "x"] : [i.network]).filter((n) => i.viewPlatforms.includes(n));
+  const connectedNets = ["bluesky", "x"].filter((n) => conns.some((a) => a.platform === n));
+  const giving = (i.network === "all" ? connectedNets : [i.network]).filter((n) => i.viewPlatforms.includes(n));
   const readGiving = giving.filter((n) => i.readPlatforms.includes(n));
   for (const p of inRange) if (readGiving.includes(p.platform) && p.latest && p.latest.views !== null) { views += p.latest.views; any = true; }
   void any;

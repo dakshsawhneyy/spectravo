@@ -1,0 +1,379 @@
+// S-299 R5/R6: the Analytics page, rendered by the REAL page function from REAL rows (Postgres), against its own tables; no platform at all.
+// What it proves: every number on the page is the database's number (checked against SQL written separately); a number a network did not give is words, never a 0;
+// the LinkedIn card is exactly the pinned text and holds no digit; platform-supplied text (an account label) cannot become markup; the empty page; a stranger's address
+// parameters cannot break it; another workspace's numbers never show; the cost line; a state shows one line and a warning above the tiles; the page writes nothing.
+// Skipped when TEST_DATABASE_URL is not set (CI sets it).
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+let signedIn: { userId: string; workspaceId: string; email: string } | null = null;
+vi.mock("@/lib/auth", () => ({ getCurrentUser: async () => signedIn }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+  notFound: () => {
+    throw new Error("notFound");
+  },
+  useRouter: () => ({ refresh: () => {} }),
+  usePathname: () => "/analytics",
+  useSearchParams: () => new URLSearchParams(),
+}));
+// next/image refuses a static file the test runner turns into a plain string (no width); the page's pictures are not what these tests read
+vi.mock("next/image", () => ({
+  default: ({ src, alt, className }: { src: string | { src: string }; alt: string; className?: string }) => createElement("img", { src: typeof src === "string" ? src : src.src, alt, className }),
+}));
+vi.mock("@/components/sv/sv-shell", () => ({
+  SvShell: ({ children, active }: { children: ReactNode; active: string }) => createElement("div", { "data-testid": "shell", "data-active": active }, children),
+  whoIs: (email: string) => ({ name: email, initials: "T" }),
+}));
+
+import { setupAnalyticsDb, atUri, type AnalyticsDb } from "@/test-support/analytics-db";
+import AnalyticsPage from "@/app/analytics/page";
+import { LINKEDIN_CARD } from "@/lib/analytics/lines";
+import { TOTAL_MONTH_CAP_MICRO_USD } from "@/lib/analytics/config";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-24T12:00:00Z");
+const DAY = 86_400_000;
+const ago = (days: number, hours = 0) => new Date(NOW.getTime() - days * DAY - hours * 3_600_000);
+const day = (d: Date) => d.toISOString().slice(0, 10);
+
+describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
+  let db: AnalyticsDb;
+  let ws: { workspaceId: string; userId: string };
+
+  beforeAll(async () => {
+    for (const m of ["log", "warn", "info", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
+    db = await setupAnalyticsDb();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  }, 60_000);
+  afterAll(async () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await db?.cleanup();
+  }, 60_000);
+
+  /** a fresh workspace per test, signed in */
+  async function fresh(tz = "UTC") {
+    ws = await db.workspace();
+    await db.pool.query("update users set timezone = $2, display_name = 'Test Person' where id = $1", [ws.userId, tz]);
+    signedIn = { userId: ws.userId, workspaceId: ws.workspaceId, email: "an@example.test" };
+    return ws;
+  }
+  afterEach(async () => {
+    await db.cleanup();
+  });
+
+  const render = async (q: { range?: string | string[]; net?: string | string[] } = {}) => renderToStaticMarkup(await AnalyticsPage({ searchParams: Promise.resolve(q) }));
+  const testid = (html: string, id: string) => {
+    const m = html.match(new RegExp(`data-testid="${id}"[^>]*>([\\s\\S]*?)</(?:p|b|li|section|div|ul|span)>`));
+    return m ? m[1].replace(/<[^>]+>/g, "").trim() : null;
+  };
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+  async function snap(connectionId: string, d: Date, followers: number) {
+    await db.pool.query("insert into account_snapshots (workspace_id, connection_id, day, followers, read_at) values ($1, $2, $3, $4, $5)", [ws.workspaceId, connectionId, day(d), followers, d]);
+  }
+  async function read(variantId: string, o: { slot?: string; status?: string; likes?: number | null; replies?: number; reposts?: number; quotes?: number; at?: Date }) {
+    const status = o.status ?? "read";
+    const n = status === "read";
+    await db.pool.query(
+      `insert into post_metric_snapshots (workspace_id, post_variant_id, slot, status, read_at, likes, replies, reposts, quotes, source)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'bluesky_getposts')`,
+      [ws.workspaceId, variantId, o.slot ?? "d1", status, o.at ?? NOW, n ? (o.likes ?? 0) : null, n ? (o.replies ?? 0) : null, n ? (o.reposts ?? 0) : null, n ? (o.quotes ?? 0) : null],
+    );
+  }
+  async function posts(conn: { id: string; did: string }, n: number, ageDays: (i: number) => number) {
+    const out: string[] = [];
+    for (let i = 0; i < n; i++) out.push(await db.published(ws, conn.id, { at: ago(ageDays(i)), address: atUri(conn.did, `r${i}x${Math.random().toString(36).slice(2, 8)}`) }));
+    return out;
+  }
+
+  it("a signed-out visitor is sent to the front page", async () => {
+    signedIn = null;
+    await expect(render()).rejects.toThrow("redirect /");
+  });
+
+  it("the EMPTY page: no connection at all: the empty state with the two networks, no tile, no number, no LinkedIn", async () => {
+    await fresh();
+    const html = await render();
+    expect(html).toContain('data-testid="analytics-empty"');
+    expect(html).toContain("Nothing to count");
+    expect(html).toContain("Not connected. Spectravo reads Bluesky numbers for free.");
+    expect(html).not.toContain('data-testid="tile-');
+    expect(html).not.toContain('data-testid="linkedin-card"');
+    expect(html).toContain('data-active="analytics"');
+  });
+
+  it("a connected account with nothing read: no number is invented: 'No numbers yet', Views in words, followers 'Counting starts at the first read'", async () => {
+    await fresh();
+    await db.connection(ws, { label: "me.bsky.social", createdAt: ago(0, 1) });
+    const html = await render();
+    const t = text(html);
+    expect(html).not.toContain('data-testid="analytics-empty"');
+    expect(testid(html, "tile-posts-value")).toBe("0");
+    expect(testid(html, "tile-views-words")).toBe("Not given by Bluesky");
+    expect(testid(html, "tile-interactions-words")).toBe("No posts yet");
+    expect(testid(html, "tile-followers-words")).toBe("Counting starts tomorrow");
+    expect(t).toContain("No numbers yet. Spectravo reads your Bluesky numbers in the background");
+    expect(t).toContain("Counting starts at the first read");
+    expect(html).not.toContain('data-testid="followers-now"');
+  });
+
+  it("every number on the page is the database's number (checked against separate SQL)", async () => {
+    await fresh();
+    const c = await db.connection(ws, { label: "me.bsky.social", createdAt: ago(100) });
+    const ids = await posts(c, 6, (i) => [2, 3, 5, 9, 20, 40][i]);
+    // 4 posts with a good read, one only unreadable, one never read; the 40-day-old one is outside the 30-day range
+    await read(ids[0], { likes: 10, replies: 2, reposts: 3, quotes: 1 });
+    await read(ids[1], { likes: 5, replies: 0, reposts: 0, quotes: 0 });
+    await read(ids[2], { likes: 0, replies: 0, reposts: 0, quotes: 0 });
+    await read(ids[3], { slot: "d1", likes: 1, replies: 1, reposts: 1, quotes: 1, at: ago(8) });
+    await read(ids[3], { slot: "d7", likes: 4, replies: 2, reposts: 1, quotes: 1, at: ago(2) }); // the LATEST good read of the post is the d7 one
+    await read(ids[4], { status: "unreadable" });
+    await read(ids[5], { likes: 99, replies: 99, reposts: 99, quotes: 99 });
+    // a follower history with a gap day
+    for (const [d, n] of [[30, 100], [29, 101], [27, 104], [10, 120], [1, 130], [0, 131]] as const) await snap(c.id, ago(d), n);
+
+    const html = await render();
+    // the page
+    const sql = await db.pool.query(
+      `select count(*)::int as posts from post_variants where workspace_id = $1 and status = 'published' and published_at > $2`, [ws.workspaceId, ago(30)]);
+    expect(Number(testid(html, "tile-posts-value"))).toBe(sql.rows[0].posts);
+    expect(sql.rows[0].posts).toBe(5);
+    const inter = await db.pool.query(
+      `select coalesce(sum(likes + replies + reposts + quotes), 0)::int as n from (
+         select distinct on (s.post_variant_id) s.* from post_metric_snapshots s join post_variants v on v.id = s.post_variant_id
+          where s.workspace_id = $1 and s.status = 'read' and v.published_at > $2 order by s.post_variant_id, s.read_at desc) x`, [ws.workspaceId, ago(30)]);
+    expect(inter.rows[0].n).toBe(16 + 5 + 0 + 8);
+    expect(testid(html, "tile-interactions-value")).toBe("29");
+    const t = text(html);
+    expect(t).toContain("from 4 of 5 posts");
+    expect(t).toContain("1 post Spectravo could not read");
+    expect(t).not.toContain("99"); // the 40-day-old post is not in the 30-day total
+    // followers: the common start is the window's own first day (30 days ago: a snapshot exists), 131 - 100
+    expect(testid(html, "tile-followers-value")).toBe("+31");
+    expect(testid(html, "followers-now")).toBe("131");
+    expect(testid(html, "followers-gain")).toBe("+31 in the last 30 days");
+    expect(testid(html, "card-posts")).toBe("5");
+    expect(testid(html, "card-interactions")).toBe("29");
+    // the other ranges move the numbers with the data
+    const h7 = await render({ range: "7" });
+    expect(testid(h7, "tile-posts-value")).toBe("3");
+    expect(testid(h7, "tile-interactions-value")).toBe("21"); // ids[0] 16 + ids[1] 5 + ids[2] 0; the 9-day-old post (d7 read, 8) is outside 7 days
+  });
+
+  it("(the 7-day figure, computed rather than guessed)", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const ids = await posts(c, 3, (i) => [2, 3, 5][i]);
+    await read(ids[0], { likes: 10, replies: 2, reposts: 3, quotes: 1 });
+    await read(ids[1], { likes: 5 });
+    await read(ids[2], { likes: 0 });
+    const h7 = await render({ range: "7" });
+    expect(testid(h7, "tile-posts-value")).toBe("3");
+    expect(testid(h7, "tile-interactions-value")).toBe("21");
+    expect(testid(h7, "tile-posts-value")).toBe(testid(await render({ range: "7", net: "bluesky" }), "tile-posts-value"));
+  });
+
+  it("Views and Bluesky: never a number, never 0, on the tile and on the card", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const [v] = await posts(c, 1, () => 3);
+    await read(v, { likes: 3 });
+    const html = await render();
+    expect(testid(html, "tile-views-words")).toBe("Not given by Bluesky");
+    expect(html).not.toContain('data-testid="tile-views-value"');
+    expect(text(html)).toContain("Not given by Bluesky");
+  });
+
+  it("the LinkedIn card: only with a LinkedIn connection, the exact words, no digit, no chart, no number, not even in the label's neighbourhood; only on All", async () => {
+    await fresh();
+    await db.connection(ws, { createdAt: ago(100) });
+    expect(await render()).not.toContain('data-testid="linkedin-card"');
+    await db.connection(ws, { platform: "linkedin", label: "Dana Example", createdAt: ago(10) });
+    const html = await render();
+    const m = html.match(/<section class="an-card an-li"[\s\S]*?<\/section>/);
+    expect(m).not.toBeNull();
+    const card = m![0];
+    expect(text(card)).toContain(`${LINKEDIN_CARD.lead} ${LINKEDIN_CARD.body}`);
+    expect(text(card).replace("Dana Example", "")).not.toMatch(/\d/);
+    expect(card).not.toMatch(/<svg[^>]*class="ln"|follower-line|an-chart|an-stat|an-fol/);
+    expect(await render({ net: "bluesky" })).not.toContain('data-testid="linkedin-card"');
+    // LinkedIn numbers are never added to a tile: a LinkedIn post exists and is not counted
+    const li = (await db.pool.query("select id from connections where workspace_id = $1 and platform = 'linkedin'", [ws.workspaceId])).rows[0].id as string;
+    await db.published(ws, li, { at: ago(2), address: "urn:li:share:123" });
+    expect(testid(await render(), "tile-posts-value")).toBe("0");
+  });
+
+  it("LinkedIn only (no X, no Bluesky): the empty frame and the LinkedIn card; no tile", async () => {
+    await fresh();
+    await db.connection(ws, { platform: "linkedin", label: "Dana Example" });
+    const html = await render();
+    expect(html).toContain('data-testid="analytics-empty"');
+    expect(html).toContain('data-testid="linkedin-card"');
+    expect(html).not.toContain('data-testid="tile-');
+  });
+
+  it("XSS: an account label and an address parameter can never become markup", async () => {
+    await fresh();
+    const evil = `<img src=x onerror=alert(1)><script>alert('x')</script>"'&`;
+    await db.connection(ws, { label: evil, createdAt: ago(100) });
+    await db.connection(ws, { platform: "linkedin", label: evil, createdAt: ago(100) });
+    for (const q of [{}, { range: "<script>alert(1)</script>", net: "\"><img src=x onerror=alert(2)>" }, { range: ["7", "<b>"], net: ["x"] }]) {
+      const html = await render(q);
+      expect(html).not.toContain("<script");
+      expect(html).not.toContain("<img src=x");
+      expect(html).not.toMatch(/<[^>]*onerror/); // the words may appear as escaped text, never inside a tag
+      if (!Array.isArray(q.net)) expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;"); // the label is shown, as text (the X-only view has no card to show it on)
+    }
+  });
+
+  it("odd address parameters give the default view; the choices are links (no script needed)", async () => {
+    await fresh();
+    await db.connection(ws, { createdAt: ago(100) });
+    const def = await render();
+    for (const q of [{ range: "31" }, { range: "0" }, { range: "-7" }, { net: "linkedin" }, { net: "ALL" }, { range: "7; drop table posts" }, { range: [] as string[] }]) {
+      expect(await render(q), JSON.stringify(q)).toBe(def);
+    }
+    expect(def).toContain('href="/analytics?range=7"');
+    expect(def).toContain('href="/analytics?net=bluesky"');
+    expect(def).toMatch(/aria-current="true"[^>]*data-testid="range-30"|data-testid="range-30"[^>]*aria-current="true"/);
+    expect(await render({ range: "90", net: "x" })).toMatch(/data-testid="range-90"/);
+  });
+
+  it("the network filter: X chosen with only a Bluesky account says no X account is connected; Bluesky chosen shows its card", async () => {
+    await fresh();
+    await db.connection(ws, { label: "me.bsky.social", createdAt: ago(100) });
+    const x = await render({ net: "x" });
+    expect(x).toContain('data-testid="no-cards"');
+    expect(x).toContain("No X account is connected.");
+    expect(await render({ net: "bluesky" })).toContain('data-testid="card-bluesky"');
+  });
+
+  it("another workspace's numbers never show", async () => {
+    const other = await db.workspace();
+    const oc = await db.connection(other, { label: "someone-else.bsky.social", createdAt: ago(100) });
+    const [op] = await posts2(other, oc, 1);
+    await db.pool.query(
+      `insert into post_metric_snapshots (workspace_id, post_variant_id, slot, status, read_at, likes, replies, reposts, quotes, source) values ($1, $2, 'd1', 'read', $3, 777, 0, 0, 0, 'bluesky_getposts')`, [other.workspaceId, op, NOW]);
+    await db.pool.query("insert into account_snapshots (workspace_id, connection_id, day, followers) values ($1, $2, $3, 888888)", [other.workspaceId, oc.id, day(NOW)]);
+    await fresh();
+    await db.connection(ws, { label: "mine.bsky.social", createdAt: ago(100) });
+    const html = await render();
+    expect(text(html)).not.toMatch(/777|888,?888|someone-else/);
+    expect(testid(html, "tile-posts-value")).toBe("0");
+
+    async function posts2(w: { workspaceId: string; userId: string }, conn: { id: string; did: string }, n: number) {
+      const out: string[] = [];
+      for (let i = 0; i < n; i++) out.push(await db.published(w, conn.id, { at: ago(2), address: atUri(conn.did, `o${i}abc`) }));
+      return out;
+    }
+  });
+
+  it("the cost line: this month's reads against the cap; last month's reads are not in it", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const ins = (at: Date, n: number) =>
+      db.pool.query(
+        `insert into analytics_reads (workspace_id, connection_id, kind, mode, requested_at, outcome, est_micro_usd) select $1, $2, 'posts', 'bluesky', $3, 'ok', 0 from generate_series(1, $4)`,
+        [ws.workspaceId, c.id, at, n],
+      );
+    await ins(new Date("2026-12-02T10:00:00Z"), 7);
+    await ins(new Date("2026-12-24T09:00:00Z"), 5);
+    await ins(new Date("2026-11-30T23:59:00Z"), 40); // last month
+    const html = await render();
+    const t = text(html);
+    expect(t).toContain("12 reads this month, about $0.00 of $" + (TOTAL_MONTH_CAP_MICRO_USD / 1_000_000).toFixed(2));
+    expect(t).toContain("12 Bluesky reads (free)");
+    expect(t).toContain("its own estimate, not what a network charged");
+  });
+
+  it("a state: ONE line on the card, the same words once above the tiles; old numbers stay; nothing turns into 0", async () => {
+    await fresh("Asia/Kolkata");
+    const c = await db.connection(ws, { label: "me.bsky.social", createdAt: ago(100) });
+    await snap(c.id, ago(30), 100);
+    await snap(c.id, ago(0), 140);
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, followers_next_try_at, followers_last_outcome, followers_failures) values ($1, $2, $3, $4, 'unreachable', 2)`,
+      [c.id, ws.workspaceId, ago(0, 3), new Date("2026-12-24T12:25:00Z")],
+    );
+    const html = await render();
+    const t = text(html);
+    expect(testid(html, "card-pill")).toBe("Trying again");
+    expect(testid(html, "card-state")).toBe("Bluesky did not answer. Spectravo will try again at 24 Dec, 17:55.");
+    expect(html.match(/data-testid="card-state"/g)).toHaveLength(1);
+    expect(html).toContain('data-testid="tile-warnings"');
+    expect(t).toMatch(/Bluesky \(me\.bsky\.social\): Bluesky did not answer\./);
+    expect(testid(html, "followers-now")).toBe("140"); // the old number stays
+    expect(testid(html, "tile-followers-value")).toBe("+40");
+    expect(html).toContain("an-fresh stale");
+  });
+
+  it("an `unreadable` stop names the kind and still shows the numbers it has; a deactivated account names the day it will look again (Settings zone)", async () => {
+    await fresh("Asia/Kolkata");
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, posts_unreadable_version, posts_last_outcome, posts_unreadable_retry_at) values ($1, $2, $3, 1, 'unreadable', null)`,
+      [c.id, ws.workspaceId, ago(0, 2)],
+    );
+    expect(testid(await render(), "card-state")).toContain("when it read your post numbers, so it kept the old numbers and guessed nothing");
+    await db.pool.query("delete from analytics_state where connection_id = $1", [c.id]);
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, followers_next_try_at) values ($1, $2, $3, $4)`, [c.id, ws.workspaceId, ago(0, 2), new Date("2026-12-24T18:30:00Z")]);
+    await db.pool.query(
+      `insert into analytics_reads (workspace_id, connection_id, kind, mode, requested_at, outcome) values ($1, $2, 'followers', 'bluesky', $3, 'account_deactivated')`, [ws.workspaceId, c.id, ago(0, 1)]);
+    expect(testid(await render(), "card-state")).toBe("Bluesky says this account is deactivated. Spectravo kept the old numbers and will look again on 25 Dec, 00:00 your time.");
+  });
+
+  it("login ended: the connection's own status, the day in the person's zone; the numbers stay", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100), status: "expired" });
+    await db.pool.query("update connections set updated_at = $2 where id = $1", [c.id, new Date("2026-12-18T10:00:00Z")]);
+    await snap(c.id, ago(0), 50);
+    const html = await render();
+    expect(testid(html, "card-pill")).toBe("Login ended");
+    expect(testid(html, "card-state")).toContain("Your Bluesky login ended on 18 Dec.");
+    expect(testid(html, "followers-now")).toBe("50");
+  });
+
+  it("the follower line is a picture with a text alternative; a missing day is a gap, not a bridge; with one snapshot there is no line, only words", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    await snap(c.id, ago(0), 10);
+    let html = await render();
+    expect(html).toContain('data-testid="follower-line-empty"');
+    expect(testid(html, "follower-text")).toBe("1 of 30 days counted, counting since 24 Dec (nothing before that is drawn): 10 followers on 24 Dec.");
+    await snap(c.id, ago(5), 7);
+    await snap(c.id, ago(4), 8);
+    html = await render();
+    expect(html).toContain('role="img"');
+    expect(html).toMatch(/aria-label="3 of 30 days counted, counting since 19 Dec/);
+    const d = html.match(/<path class="ln" d="([^"]*)"/)![1];
+    expect((d.match(/M/g) ?? []).length).toBe(1); // 19 and 20 Dec are joined; 24 Dec is alone: no line to it, no bridge
+    expect(d).not.toMatch(/NaN|Infinity/);
+    expect(html).toContain("not counted"); // the hatched zone before counting began
+  });
+
+  it("the page writes nothing: every table is the same after a render (and after every choice)", async () => {
+    await fresh("Asia/Kolkata");
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    await db.connection(ws, { platform: "linkedin", createdAt: ago(100) });
+    const [v] = await posts(c, 1, () => 2);
+    await read(v, { likes: 3 });
+    await snap(c.id, ago(1), 5);
+    const count = async () => {
+      const r = await db.pool.query(
+        `select (select count(*) from posts) p, (select count(*) from post_variants) v, (select count(*) from post_metric_snapshots) s, (select count(*) from account_snapshots) a,
+                (select count(*) from analytics_reads) r, (select count(*) from analytics_state) st, (select count(*) from connections) c, (select count(*) from users) u,
+                (select count(*) from sessions) se, (select coalesce(sum(n_tup_upd + n_tup_ins + n_tup_del), 0) from pg_stat_user_tables where relname in ('connections','analytics_state','users')) w`);
+      return JSON.stringify(r.rows[0]);
+    };
+    const before = await count();
+    for (const q of [{}, { range: "7" }, { range: "90", net: "bluesky" }, { net: "x" }]) await render(q);
+    expect(await count()).toBe(before);
+  });
+});

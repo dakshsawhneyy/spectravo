@@ -146,8 +146,9 @@ export type TotalsInput = {
 
 const sumInteractions = (l: NonNullable<PostRec["latest"]>) => l.likes + l.replies + l.reposts + l.quotes;
 
-export function viewsOf(posts: readonly PostRec[], now: Date, network: Network, readPlatforms: readonly string[], viewPlatforms: readonly string[], allPostsInRange: readonly PostRec[]): ViewsTile {
-  const selected: string[] = network === "all" ? ["bluesky", "x"] : [network];
+export function viewsOf(posts: readonly PostRec[], now: Date, network: Network, readPlatforms: readonly string[], viewPlatforms: readonly string[], allPostsInRange: readonly PostRec[], connected: readonly string[] = ["bluesky", "x"]): ViewsTile {
+  // "All" means the networks this person has connected: a Bluesky-only person is told about Bluesky, not about an X they never connected
+  const selected: string[] = network === "all" ? ["bluesky", "x"].filter((n) => connected.includes(n)) : [network];
   const giving = selected.filter((n) => viewPlatforms.includes(n));
   if (giving.length === 0) return { kind: "not_given", networks: selected };
   const readable = giving.filter((n) => readPlatforms.includes(n));
@@ -185,7 +186,7 @@ export function computeTotals(a: TotalsInput): Totals {
     window: w,
     network: a.network,
     posts,
-    views: viewsOf(settled, a.now, a.network, a.readPlatforms, a.viewPlatforms, inRange),
+    views: viewsOf(settled, a.now, a.network, a.readPlatforms, a.viewPlatforms, inRange, accounts.map((x) => x.platform)),
     interactions,
     followers: followersGained(accounts, w, a.now),
   };
