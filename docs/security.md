@@ -352,8 +352,10 @@ What is built, and what protects it:
 * Wrong codes are counted in the **same three buckets as wrong passwords** (also at the "turn off" form), so codes cannot be guessed for free.
 * Switching 2FA on or off needs the password again, so a stolen browser session alone cannot lock you out with its own authenticator or switch it off.
 * **Switching 2FA on or off signs out every other browser** (every other session of your account, in the same database transaction; the browser you
-  did it in stays signed in). Turning 2FA on after a suspected break-in therefore also ends a session somebody stole earlier. Abandoning a setup you
-  never confirmed signs nobody out.
+  did it in stays signed in). Turning 2FA on after a suspected break-in therefore also ends a session somebody stole earlier. It does **not** end **AI tokens**
+  (`/api/mcp`, see "AI access (MCP)" below; S-289, Skeptic S-271 L6): after a suspected break-in use **"Sign out everywhere"** (it revokes every AI token too)
+  or revoke the AI tokens by themselves. Whether switching 2FA should end them is still an open question for the owner (design question Q3, rev2 I1).
+  Abandoning a setup you never confirmed signs nobody out.
 * "Your password is right, this account also needs a code" is said only after a **correct** password; an email that does not exist still gets the
   ordinary "do not match".
 
