@@ -508,6 +508,45 @@ export const posts = pgTable(
   ],
 );
 
+// One row per post that an AI client made through /api/mcp (S-297, work/builder/mcp-design.md 2.7, 1.3, 4.2). A SEPARATE table, so the heavily constrained post
+// tables and the scheduling code are not edited. It answers three questions: was this post made by an AI (a row exists), which token made it (the audit
+// and the "Suggested by" note), and has the owner touched it since (`ai_revision` = the `posts.revision` right after the AI's last write, set in the SAME
+// transaction as that write; the owner's autosave bumps `posts.revision`, so the two numbers differ from then on, and the AI may no longer edit or discard).
+// `suggested_at` is only a note: nothing in the scheduler reads it. The row disappears with the post (cascade); the token is never deleted (api_tokens),
+// so `token_id` always resolves (NO ACTION, not RESTRICT: deleting a whole workspace removes both tables in one statement and must not be blocked).
+export const postAiMeta = pgTable(
+  "post_ai_meta",
+  {
+    postId: uuid("post_id").primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").notNull(),
+    // What the AI client called itself, when the protocol revision says so. UNTRUSTED label: shown as plain text only.
+    clientName: text("client_name"),
+    suggestedAt: timestamptz("suggested_at"),
+    suggestedTimezone: text("suggested_timezone"),
+    note: text("note"),
+    aiRevision: integer("ai_revision").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "post_ai_meta_post_fk",
+      columns: [t.workspaceId, t.postId],
+      foreignColumns: [posts.workspaceId, posts.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "post_ai_meta_token_fk",
+      columns: [t.workspaceId, t.tokenId],
+      foreignColumns: [apiTokens.workspaceId, apiTokens.id],
+    }).onDelete("no action"),
+    check("post_ai_meta_revision_positive", sql`${t.aiRevision} >= 1`),
+    check("post_ai_meta_note_length", sql`${t.note} is null or char_length(${t.note}) <= 280`),
+    check("post_ai_meta_client_name_length", sql`${t.clientName} is null or char_length(${t.clientName}) <= 80`),
+  ],
+);
+
 // A variant is that idea as it will be sent to ONE connection (platform text + status).
 // The platform is NOT stored here: it is the connection's platform. One fact in one
 // place, so a "linkedin" variant pointing at an "x" connection cannot exist.
