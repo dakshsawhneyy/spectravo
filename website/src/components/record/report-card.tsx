@@ -88,7 +88,7 @@ function PlatformTable({ s, data }: { s: Summary; data: RecordData }) {
   return (
     <section aria-labelledby="platform-title" className="mt-10" data-record-platforms>
       <h2 id="platform-title" className="text-[1.35rem] leading-tight">By platform</h2>
-      <div className="mt-4 overflow-x-auto">
+      <div className="mt-4 overflow-x-auto" role="region" aria-label="Platform numbers table, scrolls sideways on a narrow screen" tabIndex={0}>
         <table className="w-full min-w-[40rem] border-collapse text-left text-[14px]">
           <caption className="pb-2 text-left text-[13px] text-muted">Every box has its own column. Each row adds up to its number of platform posts.</caption>
           <thead>
@@ -184,9 +184,14 @@ function Strip({ data }: { data: RecordData }) {
       <p className="mt-2 max-w-[44rem] text-[15px] leading-relaxed text-muted">
         One mark for each platform post, oldest first. Each mark is a letter, not only a colour. A dot means the post has a write-up under &quot;Incidents we know about&quot;.
       </p>
-      <p className="mt-2 text-[13px] text-muted" data-record-legend>
-        {MARK_LEGEND.map(([l, t]) => `${l} ${t}`).join("   ")}
-      </p>
+      <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[13px]" data-record-legend aria-label="What each letter means">
+        {MARK_LEGEND.map(([l, t]) => (
+          <li key={l} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[12px] font-semibold shadow-[var(--sh-ring)] ${markClass[l]}`}>{l}</span>
+            <span>{l === "?" ? "Question mark: " : `${l}: `}{t}</span>
+          </li>
+        ))}
+      </ul>
       {lines.length === 0 ? (
         <p className="mt-4 text-[15px] text-muted">No posts recorded yet, so there are no marks.</p>
       ) : (
@@ -228,7 +233,7 @@ function Strip({ data }: { data: RecordData }) {
       )}
       <details className="mt-5">
         <summary className="cursor-pointer py-1 text-[15px] font-medium">The same list as a table</summary>
-        <div className="mt-2 overflow-x-auto">
+        <div className="mt-2 overflow-x-auto" role="region" aria-label="Every platform post as a table, scrolls sideways on a narrow screen" tabIndex={0}>
           <table className="w-full min-w-[34rem] border-collapse text-left text-[14px]">
             <caption className="pb-2 text-left text-[13px] text-muted">All platform posts, oldest first.</caption>
             <thead>
