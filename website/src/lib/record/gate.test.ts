@@ -1,0 +1,280 @@
+import { describe, expect, it } from "vitest";
+import { checkRecord, floorStatus, growProblems, RECORD_FLOOR } from "./gate.mjs";
+import { latestChecks, needsWriteUp, severityFloor, validateChecks, validateIncidents, validateTags } from "./incidents.mjs";
+import { compileBanned, findBanned, stringsIn } from "./banned.mjs";
+import bannedFile from "./banned.json";
+import { ledgerLine as L, ledgerOf } from "./fixtures";
+
+const banned = compileBanned(bannedFile);
+const EV = [{ label: "the fix", href: "https://github.com/dakshsawhneyy/spectravo/commit/abcdef1" }];
+const entry = (over: Record<string, unknown> = {}) => ({
+  id: "bluesky-rate-limit",
+  date: "2026-12-10",
+  severity: "Medium",
+  class: "I3",
+  cause: "platform",
+  title: "A post was refused once and sent on the second try",
+  whatHappened: "Bluesky refused the first try. The post went out on the second.",
+  whatYouWouldHaveSeen: "A short delay and one failed try on the post page.",
+  whatChanged: "Nothing: this is how the retry is meant to work.",
+  status: "accepted",
+  evidence: EV,
+  refs: [] as string[],
+  ...over,
+});
+const flagged = () => L({ tries: 2, path: ["refused", "ok"], everFailed: true, resentBy: "me", outcome: "sent" });
+const data = (lines: any[], entries: any[] = [], extra: Record<string, unknown> = {}) => ({
+  ledger: ledgerOf(lines, extra),
+  incidents: { entries },
+  tags: { madeWhileTesting: [], removedByMe: [] },
+  checks: { checks: [] },
+  banned,
+});
+const run = (d: any, more: any = {}) => checkRecord({ ...d, now: new Date("2026-12-24T12:00:00Z"), ...more });
+
+describe("the empty record (the state of the repository today)", () => {
+  it("passes every rule with no lines, no incidents and no looks", () => {
+    expect(run(data([]))).toEqual({ errors: [], warnings: [] });
+  });
+});
+
+describe("R7: every flagged post is written up, no way out (scope 6.3, checklist 19)", () => {
+  it("a post with a failed try and no entry fails the build, naming the post and no more", () => {
+    const l = flagged();
+    const r = run(data([l]));
+    expect(r.errors.join("\n")).toContain(`R7: post ${l.ref}`);
+  });
+  it("naming the post in an entry fixes it; removing the entry brings the error back", () => {
+    const l = flagged();
+    expect(run(data([l], [entry({ refs: [l.ref] })])).errors).toEqual([]);
+    expect(run(data([l], [])).errors.length).toBe(1);
+  });
+  it("one entry may cover many posts", () => {
+    const a = flagged();
+    const b = flagged();
+    expect(run(data([a, b], [entry({ refs: [a.ref, b.ref] })])).errors).toEqual([]);
+  });
+  it.each([
+    ["everFailed", { everFailed: true }],
+    ["everMissed", { everMissed: true }],
+    ["everUnsure", { everUnsure: true, unsureEnding: "found_live" }],
+    ["everHeld", { everHeld: true }],
+    ["lookedNotSeen", { lookedNotSeen: true }],
+    ["maybeLive", { maybeLive: true }],
+    ["doubleCandidate", { doubleCandidate: "my_look_then_resend" }],
+    ["an outcome of not posted", { outcome: "not_posted_platform_said_so" }],
+    ["removed by me", { outcome: "removed_by_me" }],
+    ["an unknown code on the path", { path: ["review"], tries: 1 }],
+  ])("%s makes a post a candidate", (_n, over) => expect(needsWriteUp(L(over as any))).toBe(true));
+  it("a plain sent, waiting or cancelled post is not", () => {
+    for (const o of ["sent", "sent_confirmed_by_me", "waiting", "cancelled"]) expect(needsWriteUp(L({ outcome: o }))).toBe(o === "sent_confirmed_by_me" ? false : false);
+  });
+});
+
+describe("incident entries (scope 6.2): shape, privacy, severity", () => {
+  const ledger = ledgerOf([flagged()]);
+  const ref = ledger.lines[0].ref;
+  const check = (over: Record<string, unknown>) => validateIncidents({ entries: [entry({ refs: [ref], ...over })] }, ledger as any);
+  it("a good entry passes", () => expect(check({})).toEqual([]));
+  it.each([
+    ["an unknown ref", { refs: ["ffffffffffff"] }],
+    ["no refs", { refs: [] }],
+    ["an unknown field", { note: "x" }],
+    ["a cause outside the list", { cause: "bad luck" }],
+    ["a class outside the list", { class: "I9" }],
+    ["a status outside the list", { status: "ignored" }],
+    ["evidence outside the repository", { evidence: [{ label: "x", href: "https://example.com/a" }] }],
+    ["no evidence", { evidence: [] }],
+    ["an email in the words", { whatHappened: "Mail from someone@example.com arrived." }],
+    ["a uuid in the words", { whatHappened: "Post 123e4567-e89b-42d3-a456-426614174000 failed." }],
+    ["a web address in the words", { whatHappened: "See https://example.com/x for details." }],
+    ["a manual id", { whatHappened: "It had manual:abc as id." }],
+    ["a bearer token", { whatHappened: "The header was Bearer abcdefgh12345678." }],
+    ["an empty title", { title: "" }],
+    ["a day that is not a day", { date: "2026-13-40" }],
+  ])("refuses %s", (_n, over) => expect(check(over).length).toBeGreaterThan(0));
+  it("does not echo the offending words back", () => expect(check({ whatHappened: "Mail from someone@example.com arrived." }).join()).not.toContain("someone@"));
+  it("two entries may not share an id", () => {
+    expect(validateIncidents({ entries: [entry({ refs: [ref] }), entry({ refs: [ref] })] }, ledger as any).join()).toMatch(/twice/);
+  });
+  it("severity is never lower than the facts: a Missed post that may be live is High (box 'Not seen, may be live')", () => {
+    const l = L({ outcome: "missed", everMissed: true, maybeLive: true });
+    expect(severityFloor(l, {})).toBe("High");
+    const led = ledgerOf([l]);
+    expect(validateIncidents({ entries: [entry({ refs: [l.ref], severity: "Low" })] }, led as any).join()).toMatch(/lower than the facts/);
+    expect(validateIncidents({ entries: [entry({ refs: [l.ref], severity: "High" })] }, led as any)).toEqual([]);
+  });
+  it("a refused post is at least Medium; a clean recovery may be Low", () => {
+    expect(severityFloor(L({ outcome: "not_posted_platform_said_so", everFailed: true }), {})).toBe("Medium");
+    expect(severityFloor(L({ outcome: "unsure_now", everUnsure: true, unsureEnding: "still_unsure" }), {})).toBe("High");
+    expect(severityFloor(L({ everUnsure: true, unsureEnding: "found_live" }), {})).toBe("Low");
+  });
+  it("the 'cannot tell' case is Medium unless the entry records it as automatic (N9); the page never lowers it", () => {
+    const l = L({ tries: 2, path: ["refused", "ok"], everFailed: true, resentBy: "auto_or_me" });
+    expect(severityFloor(l, {})).toBe("Medium");
+    expect(severityFloor(l, { recordedAsAutomatic: "the worker log shows the retry at 09:02" })).toBe("Low");
+    expect(severityFloor(l, { recordedAsAutomatic: "yes" })).toBe("Medium");
+  });
+  it("a double post, a false status or a wrong post is High whatever the posts say", () => {
+    for (const c of ["I1", "I2", "I5"]) expect(check({ class: c, severity: "Medium" }).join()).toMatch(/lower than the facts/);
+  });
+  it("outcomeChanges rows must belong to the entry and carry a typed reason", () => {
+    expect(check({ outcomeChanges: [{ ref, from: "missed", to: "sent", reason: "Post it now after the miss" }] })).toEqual([]);
+    expect(check({ outcomeChanges: [{ ref: "ffffffffffff", from: "missed", to: "sent", reason: "Post it now after the miss" }] }).length).toBeGreaterThan(0);
+    expect(check({ outcomeChanges: [{ ref, from: "missed", to: "sent", reason: "ok" }] }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("banned claims (R8, scope 8)", () => {
+  it.each([
+    "Spectravo never fails.",
+    "Zero downtime so far.",
+    "100% of posts were sent",
+    "99.5 percent reliable",
+    "A rate of 3%",
+    "Our uptime is good",
+    "Success rate is high",
+    "It never double posts.",
+    "It never duplicates a post",
+    "Verified live on LinkedIn",
+    "See the live record",
+    "Real-time numbers",
+    "Updated automatically",
+    "We list every incident.",
+    "All incidents are listed here",
+    "Every post is reviewed before release",
+    "Spectravo looks, and tells you.",
+    "Since launch we have sent 40 posts",
+    "Rock solid",
+    "Trusted by many",
+    "Unlike other tools, ours is honest",
+    "Better than Buffer",
+    "Our users love it",
+    "Analytics will come",
+    "Works on Threads",
+    "Always on time",
+    "We guarantee it",
+  ])("bans: %s", (said) => expect(findBanned(said, banned).length).toBeGreaterThan(0));
+  it.each([
+    "Every incident we know about is listed below.",
+    "It is never posted late.",
+    "Last updated 24 Dec 2026 (UTC).",
+    "3 of 41 platform posts did not go out.",
+    "Not seen, may be live.",
+    "Bluesky: none found in 32, looked at by me on 21 Dec.",
+    "One person, small numbers.",
+    "Sent: LinkedIn said created. It cannot be read back, so I check by eye.",
+  ])("allows: %s", (said) => expect(findBanned(said, banned)).toEqual([]));
+  it("a hand-written incident that says one fails the build", () => {
+    const l = flagged();
+    const r = run(data([l], [entry({ refs: [l.ref], whatChanged: "Spectravo never fails now." })]));
+    expect(r.errors.join()).toMatch(/R8: incident 1 says "never fail"/);
+  });
+  it("an empty list would be a vacuous check, so it throws", () => {
+    expect(() => compileBanned({ banned: [] } as any)).toThrow(/vacuous/);
+  });
+  it("stringsIn finds every string at any depth", () => {
+    expect(stringsIn({ a: "x", b: [{ c: "y" }, 3], d: null }).sort()).toEqual(["x", "y"]);
+  });
+});
+
+describe("R5 and R13", () => {
+  it("a ledger with lines and no asOf fails; an asOf in the future fails; an old one only warns", () => {
+    const l = L();
+    expect(run(data([l], [], { asOf: null })).errors.join()).toMatch(/asOf date \(R5\)/);
+    expect(run(data([l], [], { asOf: "2027-06-01T00:00:00.000Z" })).errors.join()).toMatch(/in the future/);
+    const old = run(data([l], [], { asOf: "2026-11-01T00:00:00.000Z" }));
+    expect(old.errors).toEqual([]);
+    expect(old.warnings.join()).toMatch(/days old/);
+  });
+  it("an attempt code the list does not know fails the build (R13), even if an entry names the post", () => {
+    const l = L({ path: ["review", "ok"], tries: 2 });
+    const r = run(data([l], [entry({ refs: [l.ref], severity: "High" })]));
+    expect(r.errors.join()).toMatch(/R13: post/);
+  });
+  it("a ledger that breaks the schema stops before anything else is judged", () => {
+    expect(run({ ...data([L()]), ledger: { lines: [] } }).errors[0]).toMatch(/^ledger:/);
+  });
+});
+
+describe("R4: the ledger only grows (against git HEAD)", () => {
+  const a = L({ ref: "aaaaaaaaaaaa" });
+  const b = L({ ref: "bbbbbbbbbbbb", outcome: "missed", everMissed: true });
+  const before = ledgerOf([a, b]);
+  const grow = (lines: any[], extra: Record<string, unknown> = {}, changes: any[] = []) => growProblems(before, ledgerOf(lines, extra), changes);
+  it("the same ledger, or one with a new line, is fine", () => {
+    expect(grow([a, b])).toEqual([]);
+    expect(grow([a, b, L()])).toEqual([]);
+  });
+  it("deleting a line fails, and so does swapping a line for a new one (a pure count would miss the swap)", () => {
+    expect(grow([a]).join()).toMatch(/gone from the ledger|has 1 lines/);
+    const swapped = grow([a, L({ ref: "cccccccccccc" })]);
+    expect(swapped.join()).toMatch(/post bbbbbbbbbbbb is in git HEAD and gone/);
+  });
+  it("turning a sticky flag off fails", () => expect(grow([a, { ...b, everMissed: false, outcome: "waiting" }]).join()).toMatch(/everMissed was true and is now false/));
+  it("shrinking an attempt record fails", () => expect(grow([{ ...a, path: [], tries: 0 }, b]).join()).toMatch(/shrank/));
+  it("turning missed into sent needs a typed reason in an incident entry", () => {
+    const sent = { ...b, outcome: "sent" };
+    expect(grow([a, sent]).join()).toMatch(/no typed reason/);
+    expect(grow([a, sent], {}, [{ ref: b.ref, from: "missed", to: "sent", reason: "Post it now after the miss" }])).toEqual([]);
+  });
+  it("sent turning into a failure fails; sent turning into removed_by_me is allowed", () => {
+    expect(grow([{ ...a, outcome: "not_posted_platform_said_so" }, b]).join()).toMatch(/no typed reason/);
+    expect(grow([{ ...a, outcome: "removed_by_me" }, b])).toEqual([]);
+  });
+  it("asOf going back, an evidence date moving, a changed platform and a changed firstSeen fail", () => {
+    const dated = ledgerOf([a], { missedEvidenceFrom: "2026-12-19" });
+    expect(growProblems(dated, ledgerOf([a], { missedEvidenceFrom: "2026-12-20" })).join()).toMatch(/never moved/);
+    expect(growProblems(ledgerOf([a]), ledgerOf([a], { asOf: "2026-12-01T00:00:00.000Z" })).join()).toMatch(/back in time/);
+    expect(grow([{ ...a, platform: "linkedin" }, b]).join()).toMatch(/changed platform/);
+    expect(grow([{ ...a, firstSeen: "2026-12-25" }, b]).join()).toMatch(/firstSeen/);
+  });
+  it("it is wired into checkRecord when a HEAD copy is given", () => {
+    expect(checkRecord({ ...data([a]), headLedger: before, now: new Date("2026-12-24T12:00:00Z") }).errors.join()).toMatch(/R4:/);
+  });
+});
+
+describe("hand tags and by-hand looks", () => {
+  const l = L({ platform: "linkedin", day: "2026-12-05" });
+  const ledger = ledgerOf([l, L({ platform: "linkedin", day: "2026-12-06" })]);
+  it("tags must name posts that are in the ledger, once", () => {
+    expect(validateTags({ madeWhileTesting: [l.ref], removedByMe: [] }, ledger as any)).toEqual([]);
+    expect(validateTags({ madeWhileTesting: ["ffffffffffff"], removedByMe: [] }, ledger as any).length).toBe(1);
+    expect(validateTags({ madeWhileTesting: [l.ref, l.ref], removedByMe: [] }, ledger as any).length).toBe(1);
+    expect(validateTags({ madeWhileTesting: [] }, ledger as any).length).toBe(1);
+    expect(validateTags({ madeWhileTesting: [], removedByMe: [l.ref] }, ledger as any).join()).toMatch(/not removed_by_me/);
+  });
+  const look = (over: Record<string, unknown> = {}) => ({ platform: "linkedin", date: "2026-12-21", method: "by_eye", windowFrom: "2026-12-05", windowTo: "2026-12-20", n: 2, result: "none_found", incident: null, ...over });
+  it("a look cannot cover more posts than the ledger has in its window (no number nobody recorded)", () => {
+    expect(validateChecks({ checks: [look()] }, ledger as any, { entries: [] })).toEqual([]);
+    expect(validateChecks({ checks: [look({ n: 3 })] }, ledger as any, { entries: [] }).join()).toMatch(/more than the 2 posts/);
+    expect(validateChecks({ checks: [look({ platform: "bluesky", n: 1 })] }, ledger as any, { entries: [] }).join()).toMatch(/more than the 0 posts/);
+  });
+  it("only the by-eye method exists today; a find names its incident; a look is dated after its window", () => {
+    expect(validateChecks({ checks: [look({ method: "bluesky_list" })] }, ledger as any, { entries: [] }).length).toBeGreaterThan(0);
+    expect(validateChecks({ checks: [look({ result: "found", incident: null })] }, ledger as any, { entries: [] }).length).toBeGreaterThan(0);
+    expect(validateChecks({ checks: [look({ result: "none_found", incident: "x" })] }, ledger as any, { entries: [] }).length).toBeGreaterThan(0);
+    expect(validateChecks({ checks: [look({ date: "2026-12-19" })] }, ledger as any, { entries: [] }).join()).toMatch(/before the window/);
+    expect(validateChecks({ checks: [{ ...look(), extra: 1 }] }, ledger as any, { entries: [] }).length).toBeGreaterThan(0);
+  });
+  it("the newest look per platform is the one shown", () => {
+    const f = { checks: [look({ date: "2026-12-21" }), look({ date: "2026-12-22", windowTo: "2026-12-21" })] };
+    expect(latestChecks(f as any).linkedin?.date).toBe("2026-12-22");
+    expect(latestChecks(f as any).bluesky).toBeNull();
+  });
+});
+
+describe("R11: the floor", () => {
+  const many = (n: number, firstDay: string) => ledgerOf(Array.from({ length: n }, (_, i) => L({ day: i === 0 ? firstDay : "2026-12-20" })), { asOf: "2026-12-24T10:00:00.000Z" });
+  it("is met only with enough sent posts AND enough days", () => {
+    expect(RECORD_FLOOR).toEqual({ sent: 30, days: 14 });
+    expect(floorStatus(many(30, "2026-12-10") as any)).toMatchObject({ sent: 30, days: 14, met: true });
+    expect(floorStatus(many(29, "2026-12-10") as any).met).toBe(false);
+    expect(floorStatus(many(30, "2026-12-11") as any).met).toBe(false);
+    expect(floorStatus(ledgerOf([]) as any)).toMatchObject({ sent: 0, days: 0, met: false });
+  });
+  it("counts only sent posts, not waiting ones", () => {
+    const l = ledgerOf(Array.from({ length: 40 }, (_, i) => L({ day: i === 0 ? "2026-11-01" : "2026-12-20", outcome: i < 10 ? "sent" : "waiting" })), { asOf: "2026-12-24T10:00:00.000Z" });
+    expect(floorStatus(l as any)).toMatchObject({ sent: 10, met: false });
+  });
+});

@@ -16,10 +16,17 @@ export const LINE_FIELDS = ["ref", "platform", "day", "outcome", "tries", "path"
 export const MAX_PATH = 40;
 export const MAX_LINES = 20000;
 
+const safeIso = (s) => {
+  try {
+    return new Date(s).toISOString();
+  } catch {
+    return null; // new Date("2026-13-40...") is an Invalid Date, and toISOString throws on it
+  }
+};
 /** A real calendar day written YYYY-MM-DD (no 31 Feb). */
-export const isDay = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(`${s}T00:00:00.000Z`).toISOString().slice(0, 10) === s;
+export const isDay = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && safeIso(`${s}T00:00:00.000Z`)?.slice(0, 10) === s;
 /** The exact text Date#toISOString writes. */
-export const isIsoTime = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s) && new Date(s).toISOString() === s;
+export const isIsoTime = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(s) && safeIso(s) === s;
 
 const sameKeys = (obj, fields) => {
   const keys = Object.keys(obj);
