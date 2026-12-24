@@ -8,10 +8,15 @@
   .sv .nav { display: flex; order: 10; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
   .sv .nav a { flex: 1 0 auto; white-space: nowrap; }
 }
-/* five links (Write, Posts, Week, Settings, Security) must fit a 390 px phone without hiding the last one behind a sideways scroll */
+/* six links (Write, Posts, Week, Analytics, Settings, Security) must fit a 390 px phone without hiding the last one behind a sideways scroll (S-155; S-299 added the sixth:
+   found in Chrome, "Security" was cut to "See") */
 @media (max-width: 480px) {
   .sv .nav { gap: 2px; padding: 3px; }
-  .sv .nav a { padding: 0 9px; font-size: 14px; }
+  .sv .nav a { padding: 0 6px; font-size: 13px; }
+}
+/* a 360 px phone */
+@media (max-width: 380px) {
+  .sv .nav a { padding: 0 4px; font-size: 12.5px; }
 }
 
 /* ---------- /week ---------- */
@@ -76,4 +81,9 @@
   .sv .wk-nav .wk-steps { width: 100%; }
   .sv .wk-nav .wk-steps .btn { flex: 1; }
   .sv .dl-row .btn { flex: 1 1 100%; }
+}
+
+/* a 320 px phone: the six links still all show */
+@media (max-width: 340px) {
+  .sv .nav a { padding: 0 2px; font-size: 12px; }
 }

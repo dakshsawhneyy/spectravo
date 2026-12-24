@@ -53,6 +53,8 @@ describe("the export entry points", () => {
     expect(shell).toContain('active: "write" | "posts" | "week" | "analytics" | "settings" | "security" | null');
     expect(shell).toContain('aria-current={active === "analytics" ? "page" : undefined}'); // S-299: the Analytics link says it is the current page
     // S-155 (found in Chrome at 390 px): with five links the last one, Security, was cut off behind a sideways scroll
-    expect(readFileSync("src/app/sv/sv-week.css", "utf8")).toMatch(/@media \(max-width: 480px\) \{[\s\S]*?\.sv \.nav a \{ padding: 0 9px;/);
+    expect(readFileSync("src/app/sv/sv-week.css", "utf8")).toMatch(/@media \(max-width: 480px\) \{[\s\S]*?\.sv \.nav a \{ padding: 0 6px; font-size: 13px;/);
+    expect(readFileSync("src/app/sv/sv-week.css", "utf8")).toMatch(/@media \(max-width: 380px\) \{[\s\S]*?\.sv \.nav a \{ padding: 0 4px; font-size: 12\.5px;/);
+    expect(readFileSync("src/app/sv/sv-week.css", "utf8")).toMatch(/@media \(max-width: 340px\) \{[\s\S]*?\.sv \.nav a \{ padding: 0 2px; font-size: 12px;/); // measured in Chrome at 320, 360, 375, 390, 414 px (s299-evidence/nav-check.mjs)
   });
 });

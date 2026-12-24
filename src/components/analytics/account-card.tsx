@@ -28,7 +28,7 @@ export function FollowerLine({ series, windowStartDay, days, countingSince }: { 
   return (
     <div className="an-chart" data-testid="follower-line">
       {countingSince ? (
-        <div className="pre" style={{ width: `${x(first.day)}%` }} aria-hidden="true"><span>Before {dayText(countingSince)}: not counted</span></div>
+        <div className="pre" style={{ width: `${x(first.day)}%` }} aria-hidden="true">{x(first.day) >= 14 ? <span>Before {dayText(countingSince)}: not counted</span> : null}</div>
       ) : null}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={followerSeriesText({ series, countingSince }, days)} focusable="false">
         <path className="ln" d={path} />
