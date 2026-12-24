@@ -74,4 +74,70 @@ describe.skipIf(!url)("the worker reads Bluesky for the Analytics page (real pro
     ]);
     expect(w.output()).not.toMatch(/failed|error/i);
   }, 90_000);
+
+  /** how often the fake host was asked about this account (its profile) and about this account's posts */
+  const asks = (did: string) => ({
+    profile: fake.requests.filter((r) => r.path.startsWith("/xrpc/app.bsky.actor.getProfile") && r.path.includes(encodeURIComponent(did))).length,
+    posts: fake.requests.filter((r) => r.path.startsWith("/xrpc/app.bsky.feed.getPosts") && r.path.includes(encodeURIComponent(`at://${did}/`))).length,
+  });
+
+  it("TWO real workers started together: the host is asked once for each thing (the lock in the database, not luck)", async () => {
+    await w?.kill9();
+    const ws = await db.workspace();
+    const conn = await db.connection(ws, { label: "race.bsky.social", createdAt: new Date(Date.now() - 10 * DAY) });
+    const addr = atUri(conn.did, "racepost1");
+    const variant = await db.published(ws, conn.id, { at: new Date(Date.now() - 2 * DAY), address: addr });
+    fake.publicProfiles.set(conn.did, { followersCount: 77 });
+    fake.publicPosts.set(addr, { likeCount: 1, replyCount: 0, repostCount: 0, quoteCount: 0 });
+    fake.publicDelayMs = 1500; // both workers are up and asking before the first answer comes back
+    const env = { DATABASE_URL: url, ENCRYPTION_KEY_VERSION: "1", NODE_ENV: "test", BLUESKY_APPVIEW_URL: fake.url };
+    const a = startWorker(env);
+    const b = startWorker(env);
+    try {
+      await Promise.all([a.waitFor(/worker: started/), b.waitFor(/worker: started/)]);
+      await until("both reads are stored", async () => {
+        const f = await db.pool.query("select 1 from account_snapshots where connection_id = $1", [conn.id]);
+        const m = await db.pool.query("select 1 from post_metric_snapshots where post_variant_id = $1", [variant]);
+        return f.rowCount === 1 && m.rowCount === 1;
+      });
+      await new Promise((r) => setTimeout(r, 3500)); // the slower worker has had every chance to ask again
+      expect(asks(conn.did)).toEqual({ profile: 1, posts: 1 });
+      const ledger = await db.pool.query("select kind, outcome from analytics_reads where connection_id = $1 order by kind", [conn.id]);
+      expect(ledger.rows).toEqual([{ kind: "followers", outcome: "ok" }, { kind: "posts", outcome: "ok" }]);
+    } finally {
+      fake.publicDelayMs = 0;
+      await a.kill9();
+      await b.kill9();
+    }
+  }, 120_000);
+
+  it("a worker killed (kill -9) while its call is in flight: the next worker does not ask again, the reservation is not wasted twice, and nothing is half written", async () => {
+    const ws = await db.workspace();
+    const conn = await db.connection(ws, { label: "crash.bsky.social", createdAt: new Date(Date.now() - 10 * DAY) });
+    fake.publicProfiles.set(conn.did, { followersCount: 55 });
+    fake.publicDelayMs = 30_000; // the answer never arrives in time
+    const env = { DATABASE_URL: url, ENCRYPTION_KEY_VERSION: "1", NODE_ENV: "test", BLUESKY_APPVIEW_URL: fake.url };
+    const first = startWorker(env);
+    try {
+      await first.waitFor(/worker: started/);
+      await until("the profile call is in flight", () => asks(conn.did).profile === 1, 30_000);
+      const mid = await db.pool.query("select outcome from analytics_reads where connection_id = $1 and kind = 'followers'", [conn.id]);
+      expect(mid.rows).toEqual([{ outcome: "reserved" }]); // written and committed BEFORE the call
+      await first.kill9();
+    } finally {
+      await first.kill9();
+      fake.publicDelayMs = 0;
+    }
+    expect((await db.pool.query("select 1 from account_snapshots where connection_id = $1", [conn.id])).rowCount).toBe(0);
+    const second = startWorker(env);
+    try {
+      await second.waitFor(/worker: started/);
+      await new Promise((r) => setTimeout(r, 4000));
+      expect(asks(conn.did).profile).toBe(1); // the reserved row is still inside its 10 minutes: no second call, no second spend
+      const rows = await db.pool.query("select outcome from analytics_reads where connection_id = $1 and kind = 'followers'", [conn.id]);
+      expect(rows.rows).toEqual([{ outcome: "reserved" }]);
+    } finally {
+      await second.kill9();
+    }
+  }, 120_000);
 });
