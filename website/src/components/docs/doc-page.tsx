@@ -47,8 +47,8 @@ export function DocPage({ current, h1, lead, children }: { current: string; h1: 
               </ul>
             </nav>
             <p className="mt-6 text-[13px] leading-relaxed text-faint">
-              Written against Spectravo&apos;s code on the {DOCS_WRITTEN_AGAINST.branch} branch at commit {DOCS_WRITTEN_AGAINST.commit} ({DOCS_WRITTEN_AGAINST.date}). Spectravo changes: if a sentence
-              here and the app disagree, the app is right.
+              Written against Spectravo&apos;s code on the {DOCS_WRITTEN_AGAINST.branch} branch at commit {DOCS_WRITTEN_AGAINST.commit} ({DOCS_WRITTEN_AGAINST.date}). Spectravo changes, and a page can fall behind.
+              If a sentence here and the app disagree, please open an issue in the project&apos;s repository.
             </p>
           </div>
         </div>
