@@ -141,7 +141,7 @@ describe.skipIf(!url)("F1: after 'Let me edit' no screen says 'Nothing was poste
 
   it("/week: the row, the section line and the top line say it can still show up; the proven-failed line does NOT count this post and does not claim 'Nothing was posted' for it", async () => {
     const s = await edited("week");
-    const html = renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({}) }));
+    const html = renderToStaticMarkup(await WeekPage({ searchParams: Promise.resolve({ view: "list" }) }));
     const mine = new RegExp(`<li[^>]*data-testid="week-row"[\\s\\S]*?${s.text}[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
     expect(mine).toContain(s.text);
     const row = flat(mine);

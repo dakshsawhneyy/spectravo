@@ -135,7 +135,9 @@ describe.skipIf(!url)("S-136 sessions: rotation on login, cookie flags, logout (
     expect(days).toBeGreaterThan(29.9);
     expect(days).toBeLessThanOrEqual(30);
     const row = await rowFor(s.value);
-    expect(Math.abs(new Date(row.expires_at).getTime() - s.options.expires!.getTime())).toBeLessThan(2000); // server and cookie agree
+    // S-184: the cookie carries the ABSOLUTE end (30 days); the row's expires_at is the idle deadline (14 days, sliding) and created_at + 30 days is the same absolute end
+    expect(Math.abs(new Date(row.created_at).getTime() + 30 * 86_400_000 - s.options.expires!.getTime())).toBeLessThan(2000); // server and cookie agree
+    expect((new Date(row.expires_at).getTime() - Date.now()) / 86_400_000).toBeGreaterThan(13.9);
   });
 
   it("Secure: off on plain http (localhost must work), ON when the proxy says https, ON when APP_BASE_URL is https", async () => {

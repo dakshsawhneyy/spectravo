@@ -145,7 +145,7 @@ describe("tests 23, 25, 43: the callback address and the guards", () => {
   });
 
   it("the non-loopback sentence and the SSH tunnel lines exist, and every code has a message that names no secret", () => {
-    expect(connectMessage("non_loopback", "x")).toMatch(/rate limiting/);
+    expect(connectMessage("non_loopback", "x")).toMatch(/failed sign-ins are rate limited/);
     expect(SSH_TUNNEL_LINES.length).toBe(3);
     for (const code of CONNECT_CODES) {
       const m = connectMessage(code, "linkedin");

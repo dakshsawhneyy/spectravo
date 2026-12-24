@@ -42,7 +42,6 @@ function calls(): Call[] {
 // file -> number of console calls it may have, and why they are safe. The test fails if the number changes: look, then update.
 const ALLOWED: Record<string, { count: number; why: string }> = {
   "src/app/api/health/route.ts": { count: 1, why: "driver error name, code and message of a failed `select 1` (no query text, no credentials: see the driver check below)" },
-  "src/app/api/hello/route.ts": { count: 1, why: "err.message of the queue send" },
   "src/db/migrate.ts": { count: 4, why: "fixed phrases; the folder path; the failure prints the error object (driver errors carry no credentials: checked below)" },
   "src/lib/alerts.ts": { count: 1, why: "a fixed phrase naming WHICH setting is wrong, never its value (the comment on the line says so)" },
   "src/lib/boot-check.ts": { count: 1, why: "M5: the refusal to start in a deployment mode this build does not have: the fixed sentence 'spectravo: refusing to start.' plus the mode error's own message (it names the setting and the allowed values, never a secret); the line is printed once and the process exits 1 (src/worker/boot-refusal.test.ts, scripts/check-callback-logging.mjs)" },

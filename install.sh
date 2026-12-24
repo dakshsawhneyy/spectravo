@@ -24,8 +24,10 @@
 #                           Leave it unset for your first copy (spectravo) or an install you already have.
 #   SPECTRAVO_REPO          git URL to clone (default: the official repo)
 #   SPECTRAVO_WAIT_SECONDS  how long to wait for the app to come up (default 180)
+#   SPECTRAVO_WINDOWS_CURL  WSL only: the Windows curl used to ask Windows about the port (default curl.exe)
 #
-# POSIX sh on purpose: works with dash (Ubuntu/WSL), bash/zsh in sh mode (macOS) and git-bash.
+# POSIX sh on purpose: tested with dash (Ubuntu in WSL). macOS (sh = bash in POSIX mode) has not been run; Git Bash has no Docker
+# here, so only its helper functions were run (see docs/install.md for what is tested and what is not).
 #
 # Everything that runs is inside main(), and main is called on the LAST line. If a download is cut
 # short, the shell hits a syntax error before main is called, so half a script never runs.
@@ -34,6 +36,10 @@ set -eu
 
 REPO_URL="${SPECTRAVO_REPO:-https://github.com/dakshsawhneyy/spectravo.git}"
 WAIT_SECONDS="${SPECTRAVO_WAIT_SECONDS:-180}"
+# WSL only: the Windows-side curl used to ask Windows about a port (see windows_side_answers). Set it if curl.exe is not on your PATH.
+WIN_CURL="${SPECTRAVO_WINDOWS_CURL:-curl.exe}"
+# Where the Windows steps are written down (the installer may be running from a pipe, with no docs next to it).
+DOCS_URL="https://github.com/dakshsawhneyy/spectravo/blob/main/docs/install.md"
 KEY_TMP=""
 
 # Remove the temporary .env copy if we stop half way through writing it.
@@ -46,6 +52,60 @@ trap 'cleanup; exit 129' HUP
 
 step() { printf '\n==> %s\n' "$*"; }
 say() { printf '    %s\n' "$*"; }
+
+# Which kind of computer is this? Only used to give the right advice when something is missing.
+# Sets $os_kind: macos, wsl (Linux inside Windows), gitbash (Git Bash / MSYS on Windows), linux, or other.
+# `uname -r` says "...microsoft-standard-WSL2" inside WSL 2 (and "...-Microsoft" in WSL 1).
+os_kind=""
+detect_os() {
+  os_name=$(uname -s 2>/dev/null || true)
+  os_rel=$(uname -r 2>/dev/null || true)
+  case "$os_name" in
+    Darwin) os_kind=macos ;;
+    MINGW* | MSYS* | CYGWIN*) os_kind=gitbash ;;
+    Linux)
+      case "$os_rel" in
+        *[Mm]icrosoft* | *WSL*) os_kind=wsl ;;
+        *) os_kind=linux ;;
+      esac ;;
+    *) os_kind=other ;;
+  esac
+}
+
+# WSL only: a folder on the Windows drive (/mnt/c/...) works, but is slower, and Linux file permissions (chmod 600 on .env) do not
+# apply there (executed: .env showed mode 777). Say so once; never stop. The advice must not lead into a refusal (S-194 F4: "cd ~, then run
+# it again" AFTER this install had finished ends in "already installed in /mnt/c/...", because the install is a Docker project that remembers its folder).
+note_if_windows_drive() {
+  [ "$os_kind" = wsl ] || return 0
+  case "$1" in
+    /mnt/[a-zA-Z] | /mnt/[a-zA-Z]/*)
+      say "NOTE: this folder is on the Windows drive ($1)."
+      say "It works, but it is slower, and file permissions such as 'chmod 600' for .env do not apply on the Windows drive."
+      say "For a faster install, stop now (Ctrl-C: nothing has been started yet), cd ~ and run the installer from your Linux home folder."
+      say "If this install finishes here, do NOT start another one in ~: it would stop, because this one is already installed here."
+      say "To move a finished install to your Linux home folder: docs/install.md, section \"Moving an install off the Windows drive\" ($DOCS_URL)." ;;
+  esac
+}
+
+# One line telling the person how to find the program that holds a port (for the "port is already in use" message).
+port_lookup_hint() {
+  case "$os_kind" in
+    macos) printf '%s' "To see which program uses it:  lsof -nP -iTCP:$1 -sTCP:LISTEN" ;;
+    linux | wsl) printf '%s' "To see which program uses it:  ss -ltnp 'sport = :$1'   (add sudo to see other users' programs)" ;;
+    gitbash) printf '%s' "To see which program uses it:  netstat -ano | findstr :$1   (the last number is the program's id: Task Manager > Details)" ;;
+    *) printf '%s' "To see which program uses it, use netstat or lsof on your system." ;;
+  esac
+}
+
+# WSL only. True if a program on WINDOWS answers on 127.0.0.1:$1. curl.exe is the Windows curl, reached through WSL's Windows
+# interop; if it is not there (or interop is off) we cannot tell, and say nothing. curl exit 7 = nobody listens (free).
+# 0 = answered, 28 = connected but no answer in time, 52 = empty answer, 56 = connection cut: something is listening.
+windows_side_answers() {
+  command -v "$WIN_CURL" >/dev/null 2>&1 || return 1
+  wrc=0
+  "$WIN_CURL" -s --max-time 3 --noproxy '*' "http://127.0.0.1:$1/" >/dev/null 2>&1 </dev/null || wrc=$?
+  case "$wrc" in 0 | 28 | 52 | 56) return 0 ;; *) return 1 ;; esac
+}
 
 # fail "what went wrong" "how to fix it" ...   (every argument after the first is one line of advice)
 fail() {
@@ -313,32 +373,121 @@ main() {
   # -------------------------------------------------------------------------------------------
   step "1/5 Checking Docker"
 
-  command -v docker >/dev/null 2>&1 || fail "Docker is not installed (no 'docker' command found)." \
-    "Install Docker, then run this again:" \
-    "  macOS / Windows: Docker Desktop  https://docs.docker.com/desktop/" \
-    "  Linux:           Docker Engine + the Compose plugin  https://docs.docker.com/engine/install/" \
-    "  Windows users: run this inside WSL (Ubuntu) or git-bash, with Docker Desktop's WSL integration on."
+  detect_os
+
+  if ! command -v docker >/dev/null 2>&1; then
+    case "$os_kind" in
+      macos)
+        fail "Docker is not installed (no 'docker' command found)." \
+          "Install Docker Desktop for Mac: https://docs.docker.com/desktop/setup/install/mac-install/" \
+          "Open it once and wait until it says Docker is running. Then run this again." ;;
+      wsl)
+        fail "Docker is not available inside WSL (no 'docker' command found)." \
+          "Pick one way, then run this again in a NEW Ubuntu window:" \
+          "  1. Docker Desktop for Windows: https://docs.docker.com/desktop/setup/install/windows-install/" \
+          "     Start it, then Settings > Resources > WSL integration: switch on this Linux, Apply & restart." \
+          "  2. Docker Engine inside this Linux: https://docs.docker.com/engine/install/ubuntu/" ;;
+      gitbash)
+        fail "This is Git Bash on Windows, and there is no Docker here." \
+          "Spectravo's installer is tested inside WSL (Ubuntu), not in Git Bash." \
+          "Open the Ubuntu app (not there yet? type 'wsl --install' in PowerShell, then restart Windows)," \
+          "set up Docker for WSL (docs/install.md, section \"Windows 11 (use WSL2)\": $DOCS_URL), and run the installer in that Ubuntu window." ;;
+      linux)
+        fail "Docker is not installed (no 'docker' command found)." \
+          "Install Docker Engine and the Compose plugin: https://docs.docker.com/engine/install/" \
+          "Then run this again." ;;
+      *)
+        fail "Docker is not installed (no 'docker' command found)." \
+          "Install Docker, then run this again:" \
+          "  macOS / Windows: Docker Desktop  https://docs.docker.com/desktop/" \
+          "  Linux:           Docker Engine + the Compose plugin  https://docs.docker.com/engine/install/" \
+          "  Windows users: run this inside WSL (Ubuntu), with Docker Desktop's WSL integration on." ;;
+    esac
+  fi
 
   command -v curl >/dev/null 2>&1 || fail "curl is not installed." \
     "Install it (Debian/Ubuntu: sudo apt install curl), then run this again."
+
+  # Git Bash with a `docker` on the PATH (Docker Desktop puts docker.exe there) gets past every check below. It has never been run that
+  # way (S-194 F3: even the "is this folder already installed?" check compares paths in a form that is UNKNOWN there). Say so, once, and go on.
+  if [ "$os_kind" = gitbash ]; then
+    say "NOTE: this is Git Bash on Windows. That is not supported here: the installer was tested only inside Ubuntu (WSL)."
+    say "Use Ubuntu (WSL) instead: docs/install.md, section \"Windows 11 (use WSL2)\" ($DOCS_URL)."
+    say "Going on anyway. If something fails, that is the likely reason."
+  fi
 
   if ! server_out=$(docker version --format '{{.Server.Version}}' 2>&1); then
     case "$server_out" in
       *"permission denied"*)
         fail "Docker is installed, but your user is not allowed to talk to it." \
           "Linux fix:  sudo usermod -aG docker \"\$USER\"   then log out and back in (or run: newgrp docker)." ;;
+      *"WSL integration"* | *"could not be found in this WSL"*)
+        # Docker Desktop leaves a 'docker' stand-in in WSL that says this until the integration is switched on.
+        fail "Docker Desktop is on this PC, but its WSL integration is off for this Linux." \
+          "In Docker Desktop: Settings > Resources > WSL integration: switch on this Linux, then Apply & restart." \
+          "Open a NEW Ubuntu window and run this again." ;;
       *)
-        fail "Docker is installed, but its daemon is not running." \
-          "macOS / Windows: open Docker Desktop and wait until it says it is running." \
-          "Linux:           sudo systemctl start docker" \
-          "Then run this again." ;;
+        case "$os_kind" in
+          macos)
+            fail "Docker is installed but not running." \
+              "Open Docker Desktop and wait until it says it is running." \
+              "Then run this again." ;;
+          wsl)
+            fail "Docker is installed but not running." \
+              "Docker Desktop: open it on Windows and wait until it says it is running." \
+              "Docker Engine inside this Linux:  sudo service docker start   (or: sudo systemctl start docker)" \
+              "Then run this again." ;;
+          gitbash)
+            fail "Docker is installed but not running." \
+              "Open Docker Desktop and wait until it says it is running. Then run this again." \
+              "(Spectravo's installer is tested inside WSL (Ubuntu), not in Git Bash.)" ;;
+          linux)
+            fail "Docker is installed but not running." \
+              "Linux:  sudo systemctl start docker" \
+              "Then run this again." ;;
+          *)
+            fail "Docker is installed but not running." \
+              "macOS / Windows: open Docker Desktop and wait until it says it is running." \
+              "Linux:           sudo systemctl start docker" \
+              "Then run this again." ;;
+        esac ;;
     esac
   fi
 
   compose_raw=$(docker compose version --short 2>/dev/null || true)
-  [ -n "$compose_raw" ] || fail "Docker Compose v2 is missing ('docker compose version' failed)." \
-    "Install the Compose plugin: https://docs.docker.com/compose/install/" \
-    "(The old 'docker-compose' command with a dash is not enough.)"
+  if [ -z "$compose_raw" ]; then
+    # An old separate 'docker-compose' (with a dash) is a common reason: say so, so nobody wonders why it "is installed".
+    old_compose=""
+    if command -v docker-compose >/dev/null 2>&1; then
+      old_compose=$(docker-compose --version 2>/dev/null </dev/null | head -n 1 || true)
+    fi
+    # The package that holds `docker compose` has a DIFFERENT name depending on where Docker came from (S-204 F2, executed on Ubuntu 26.04 in WSL):
+    #   Ubuntu's own packages (docker.io):             docker-compose-v2      (`apt-get install docker-compose-plugin` there says "Unable to locate package")
+    #   Docker's own apt repository (docker-ce):       docker-compose-plugin  (only exists after that repository is added)
+    case "$os_kind" in
+      macos | gitbash) set -- "Update Docker Desktop: it comes with the Compose plugin." ;;
+      wsl)
+        set -- "Docker Desktop: update it (it comes with Compose)." \
+          "Docker inside this Linux (Ubuntu's own packages, 'docker.io'):   sudo apt-get install docker-compose-v2" \
+          "Docker inside this Linux (from Docker's own apt repository, 'docker-ce'):   sudo apt-get install docker-compose-plugin" \
+          "Not sure which you have?  dpkg -l docker.io docker-ce   (the line that starts with 'ii' is yours)" ;;
+      linux)
+        set -- "Ubuntu/Debian with Ubuntu's own packages ('docker.io'):   sudo apt-get install docker-compose-v2" \
+          "Ubuntu/Debian with Docker's own apt repository ('docker-ce'):   sudo apt-get install docker-compose-plugin" \
+          "Not sure which you have?  dpkg -l docker.io docker-ce   (the line that starts with 'ii' is yours)" \
+          "Other systems: https://docs.docker.com/compose/install/linux/" ;;
+      *) set -- "Install the Compose plugin: https://docs.docker.com/compose/install/" ;;
+    esac
+    if [ -n "$old_compose" ]; then
+      fail "Docker Compose v2 is missing ('docker compose version' failed)." \
+        "You only have the separate 'docker-compose' command ($old_compose)." \
+        "Spectravo uses 'docker compose' (with a space): the plugin of current Docker, version 2.24 or newer." \
+        "$@"
+    fi
+    fail "Docker Compose v2 is missing ('docker compose version' failed)." \
+      "$@" \
+      "(The old 'docker-compose' command with a dash is not enough.)"
+  fi
 
   # "2.40.3+ds1-0ubuntu1", "v2.24.0" and "2.29.1-desktop.1" all become major=2 minor=40 / 24 / 29.
   compose_clean=$(printf '%s' "$compose_raw" | sed 's/^v//')
@@ -350,7 +499,7 @@ main() {
   fi
   if [ "$compose_major" -lt 2 ] || { [ "$compose_major" -eq 2 ] && [ "$compose_minor" -lt 24 ]; }; then
     fail "Docker Compose $compose_raw is too old. Spectravo needs 2.24 or newer." \
-      "Update Docker Desktop, or on Linux install the latest docker-compose-plugin:" \
+      "Update Docker Desktop, or on Linux update the Compose package (docker-compose-v2 with Ubuntu's own docker.io, docker-compose-plugin with Docker's own apt repository):" \
       "  https://docs.docker.com/compose/install/"
   fi
   say "Docker $server_out, Compose $compose_raw: OK"
@@ -374,6 +523,7 @@ main() {
     cd ./spectravo
   fi
   dir=$(pwd)
+  note_if_windows_drive "$(pwd -P)"
 
   # -------------------------------------------------------------------------------------------
   step "3/5 Setting up .env and the encryption key"
@@ -456,11 +606,22 @@ main() {
   fi
   if [ "$running_port" != "$port" ]; then
     rc=0
-    curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$port/" || rc=$?
+    # --noproxy '*': an address on THIS computer must never go through a company or VPN proxy (the proxy would answer for the port).
+    curl -s -o /dev/null --max-time 3 --noproxy '*' "http://127.0.0.1:$port/" || rc=$?
     if [ "$rc" -ne 7 ]; then
       next_port=$((port + 1))
       fail "Port $port is already in use by another program." \
+        "$(port_lookup_hint "$port")" \
         "Stop whatever is using it, or pick another port and run this again:" \
+        "  cd $(quoted_dir "$dir") && SPECTRAVO_PORT=$next_port sh install.sh"
+    fi
+    # WSL: the check above only sees programs inside Linux. Your browser runs on Windows, so ask Windows too.
+    if [ "$os_kind" = wsl ] && windows_side_answers "$port"; then
+      next_port=$((port + 1))
+      fail "Port $port is already in use by a program on Windows." \
+        "Linux cannot see it, but Windows answers on 127.0.0.1:$port, so your browser would open THAT program, not Spectravo." \
+        "To see which one, in PowerShell or cmd:  netstat -ano | findstr :$port   (the last number is the program's id: Task Manager > Details)." \
+        "Close it, or pick another port and run this again:" \
         "  cd $(quoted_dir "$dir") && SPECTRAVO_PORT=$next_port sh install.sh"
     fi
   fi
@@ -488,7 +649,7 @@ main() {
   waited=0
   healthy=0
   while [ "$waited" -lt "$WAIT_SECONDS" ]; do
-    body=$(curl -fsS --max-time 5 "$url" 2>/dev/null || true)
+    body=$(curl -fsS --max-time 5 --noproxy '*' "$url" 2>/dev/null || true)
     case "$body" in
       *'"ok":true'*'"db":"up"'* | *'"ok": true'*'"db": "up"'*) healthy=1; break ;;
     esac
@@ -513,6 +674,23 @@ main() {
   say "Back up .env (it holds your encryption key). Do not commit it or share it."
   say "Stop:               docker compose down      (your data is kept)"
   say "Stop and erase all: docker compose down -v   (deletes the database)"
+
+  # WSL: you will open this address in a Windows browser, and everything above ran inside Linux. Ask Windows (curl.exe runs on
+  # the Windows side) whether it really reaches Spectravo. A different program on that port, or WSL's localhost forwarding
+  # being off, would otherwise leave you looking at the wrong page after a message that said "running".
+  if [ "$os_kind" = wsl ] && command -v "$WIN_CURL" >/dev/null 2>&1; then
+    win_body=$("$WIN_CURL" -s --max-time 5 --noproxy '*' "$url" 2>/dev/null </dev/null | tr -d '\r' || true)
+    case "$win_body" in
+      *'"ok":true'*'"db":"up"'* | *'"ok": true'*'"db": "up"'*) ;;
+      *)
+        printf '\n'
+        say "WARNING: Spectravo runs inside WSL, but Windows did not answer at $shown."
+        say "Your Windows browser may show another program or nothing. The usual reasons:"
+        say "  - another Windows program uses port $port: close it, or run again with SPECTRAVO_PORT=<another number>"
+        say "  - WSL's localhost forwarding is off (localhostForwarding=true in .wslconfig in your Windows user folder, then: wsl --shutdown)"
+        say "Meanwhile you can open $shown in a browser inside WSL." ;;
+    esac
+  fi
 }
 
 main "$@"

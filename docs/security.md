@@ -95,16 +95,18 @@ as "forwarded headers are ignored". Behind an https proxy set `APP_BASE_URL=http
    ```
 
    This only forgets failed attempts. It does not change your password or any data.
-4. If you **forgot the password**: there is no email reset in v1 and no reset command yet (planned, see "Forgot the password" at the
-   end of this file). Your posts are not touched by any of this.
+4. If you **forgot the password**: there is no email reset in v1 and no reset command yet. The documented steps are in
+   **`docs/recovery.md`** (also for lost 2FA recovery codes). Your posts are not touched by any of this.
 
 ## Forgot the password
 
 Not built yet. There is no email service in Spectravo, so there is no "send me a reset link". The planned self-host answer is a command
 you run on the machine that hosts it (it needs access to the database, which is the same trust as owning the box). Until then the
-only way back in is to change the hash by hand in the database, which needs a hash made by `hashPassword` in `src/lib/auth.ts`.
+only way back in is to change the hash by hand in the database, with a hash made by `hashPassword` in `src/lib/auth.ts`:
+the exact steps, and a **proposal** for the smallest `npm run reset-password` command (not built; Daksh decides), are in
+**`docs/recovery.md`**.
 Changing the hash also ends every known-browser cookie of that account (a database trigger); it does **not** end the sessions, so after a
-reset because of a suspected break-in also use "Sign out everywhere" once you are back in.
+reset because of a suspected break-in also use "Sign out everywhere" once you are back in (or follow the extra step in `docs/recovery.md`).
 
 ## CSRF: every route that can change something
 
@@ -118,13 +120,35 @@ The **scheme** of the `Origin` must be the app's own (S-137 F2): `https` when `A
 `X-Forwarded-Proto: https`, or the request arrived over https; otherwise `http`. So `http://app.example` is refused on an https app
 (a man in the middle on plain http), and `https://127.0.0.1:3000` on a plain-http app. **Behind an https proxy set
 `APP_BASE_URL=https://your.domain`** (nginx does not send `X-Forwarded-Proto` unless told to); without either, every form post is refused
-with the word `origin_scheme` in the `X-Spectravo-Refused` header. Opening an https-configured app through an http SSH tunnel
-(`http://localhost:3000`) is refused the same way: use the https address.
+with the word `origin_scheme` in the `X-Spectravo-Refused` header (the answer says in plain words: open the address in `APP_BASE_URL` or fix it).
+**One exception, on purpose (S-185 F4):** an `http://` `Origin` is accepted on an https-configured app when it is a loopback address (`localhost`,
+`127.0.0.1`, `[::1]`) AND exactly the `Host` the request arrived with AND the request is not https (no `X-Forwarded-Proto: https`). Nobody sits
+between a browser and its own loopback, and a page on another site cannot send such an `Origin` (it would have to be this app on this port), so
+the owner with a wrong `APP_BASE_URL`, or an SSH tunnel to `localhost:3000`, can still sign in. It does not apply to any other name.
 A tool like curl (no cookie, no `Origin`) is let through: it is not a browser holding your session.
 Reads (GET/HEAD/OPTIONS) change nothing anywhere in the app (checked by test), so they need no CSRF check, with ONE named exception:
 the OAuth callback (`api/oauth/[platform]/callback/route.ts#GET`) is a GET that saves a connection, because the platform redirects the
 browser to it. Its protection is the one-time `state` (see its row), and the test names it, so no other GET can become a writer unnoticed.
+(One more thing a read does, S-184: a request that carries a valid session cookie moves that session's idle deadline forward, see "Sessions
+and the cookie". It is not a change a stranger can cause: it needs the cookie, and a request the proxy refused never gets that far.)
 `src/lib/csrf-routes.test.ts` scans the source and **fails when this table and the code disagree**, so a new action cannot be added unlisted.
+**What that test can and cannot see (S-185 F2)** — it does not prove the class closed, it makes the common slips fail:
+* *Seen:* in every `"use server"` file and every route file (`route.ts`, and also `route.tsx`, `route.js`, `route.jsx`: what Next serves with its default
+  `pageExtensions`, checked by a real `next build`, S-199 R2; `route.mjs` and `route.cjs` are read too, as extra cover in case `pageExtensions` is ever
+  widened: today Next does not serve them), the exports `export [async] function NAME` and `export const NAME = ...` (arrow functions
+  and wrapped handlers included). *Not read, so it fails the build of the test instead of passing:* `export default`, `export { X }`, `export * from`
+  and re-exports, a class, and any export of a route file that is neither a method nor Next's route config. A second check **imports** every
+  route file and compares what it really exports with what the text scan found.
+* *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
+  `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
+  And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database through `@/lib/db`** (a route that
+  writes through `getPool()`/`getDb()` first and checks the session after fails, S-199 R1; other ways to write are listed under *Not seen*); the code before the session check may not mention the database, a job queue or a network call.
+* *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
+  or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
+  a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`; and, for the
+  no-cookie call (S-250 L2, shown by two mutants that passed the full suite): a write that does not go through `getPool()`/`getDb()` of `@/lib/db`
+  (a route or helper that opens its own `pg` client), or one scheduled to run after the handler already answered (`setTimeout`), is not recorded by
+  that call; the text check only sees such words in the handler's own body, not in a helper it calls.
 
 | Entry | Kind | Changes data | Session check | CSRF |
 |---|---|---|---|---|
@@ -160,17 +184,56 @@ browser to it. Its protection is the one-time `state` (see its row), and the tes
 | `settings-actions.ts#adoptBrowserTimeZoneAction` | Server Action | first sign-in: takes the browser's time zone once, only while the account still has the default `UTC` and has never saved a zone (same name check as Settings; their own `users` row only; returns true only when it changed the row) | yes (no session: returns false, nothing is read or written) | covered: proxy + Next Origin check |
 | `api/export/route.ts#GET` | route handler | nothing (reads the signed-in workspace's posts, schedule, attempts and account labels in pages of 200 rows; the allow-list of columns is `src/repo-safety/export-columns.ts`, see `docs/export.md`) | yes (no session: 401, nothing is read) | not needed: read-only. A cross-site page cannot read the answer (`SameSite=Lax` cookie, `Content-Disposition: attachment`, `nosniff`, `no-store`, no CORS header), and a forced top-level download lands on the person's own machine |
 | `api/health/route.ts#GET` | route handler | nothing (reads `select 1`) | no (public by design) | not needed: read-only |
-| `api/hello/route.ts#GET` | route handler | nothing (reads hello_log) | **no** | not needed: read-only (but see the finding below) |
-| `api/hello/route.ts#POST` | route handler | **queues a hello job** | **no** | covered: proxy (cross-site browser requests refused) |
 
 The only settings write is the time zone (`saveTimezoneAction`; alert channels are environment variables, so there is no route for them).
 The connect page and the OAuth callback (M5) and the export download (M6) are in the table above; any new action or route must be added to
 it or the test fails.
 
-**Finding F1 (not fixed here, flagged):** `/api/hello` is the M1 smoke test ("delete in M2", still used by `scripts/smoke.sh` and the CI
-compose-smoke job). Anyone who can reach the port can queue hello jobs (one `hello_log` row each) and read the last five. It cannot
-hurt posts or tokens, and the compose file only publishes the port on `127.0.0.1`, but on a public server it is an open write path.
-Fix when the smoke test moves to `/api/health` plus a real flow: delete the route. Not done here because CI depends on it.
+**Finding F1 (S-136), closed by S-184: `/api/hello` is deleted.** It was the M1 smoke test: `POST` queued a "hello" job (one `hello_log` row
+each) and `GET` listed the last five, with no session check, so on a public server it was an open write path (it could not hurt posts or tokens).
+The only callers were `scripts/smoke.sh` and the CI compose-smoke job, which are `curl`s with no session, so "require the session" would have
+broken them for no gain. Removed instead; the smoke test now checks `/api/health` and that the worker container is healthy. The rule that keeps
+it from coming back is in `src/lib/csrf-routes.test.ts`: every route handler that is not a `GET` must check the session (as described above), is called
+with no cookie in the test and must answer 401/403, and the only
+route handlers without a session check are the public health check and the OAuth callback. (Left in place, unused: the worker's `hello` queue
+handler and the empty `hello_log` table; removing them needs a migration and is a separate decision.)
+
+## Host allow-list (DNS rebinding)
+
+Spectravo is meant to be reached on your own machine (`http://localhost:3000`, or through an SSH tunnel to it) or at the one address you set in
+`APP_BASE_URL`. A web page on another site cannot normally talk to it. **DNS rebinding** is the way round that: the attacker's own domain first
+answers with his server (so you load his page), then, a moment later, with `127.0.0.1`. Your browser now lets the page's scripts call "its own
+site", which is your Spectravo; the cookie, `SameSite` and the CSRF check (`Origin` against `Host`: both say the attacker's name) see nothing wrong.
+What cannot be faked is the `Host` header: a page's script is not allowed to set it. So `src/proxy.ts` first checks it, for **every** request
+(reads too: the attacker reads your pages with plain GETs), and answers a Host it does not know with a plain **400** page
+(`Spectravo does not answer to this address.`, header `X-Spectravo-Refused: host_not_allowed`) before anything else runs.
+
+**Every accepted form** (everything else is refused; names are compared whole and in lower case, never "ends with"):
+
+| # | Form | Example | Notes |
+|---|---|---|---|
+| 1 | The host of `APP_BASE_URL`, with its port | `APP_BASE_URL=https://spectravo.example.com` accepts `spectravo.example.com` and `spectravo.example.com:443`; `APP_BASE_URL=http://spectravo.example.com:8080` accepts `spectravo.example.com:8080` only | the default port may be written or left out; any other port is refused |
+| 2 | `localhost`, `127.0.0.1` or `[::1]` **with an explicit port** that is one of: the port the server listens on (`PORT`; Next.js sets it itself, the Docker image sets 3000), `SPECTRAVO_PORT` (the host port in the compose file's `.env`), or a port that `APP_BASE_URL` writes out (`http://localhost:8080`; the 443 an https URL implies is the public address's port and does not count); with none of them set, 3000 | `http://localhost:3000`, `http://127.0.0.1:3000`, an SSH tunnel `ssh -L 3000:127.0.0.1:3000 you@server` | this is the way in that **cannot** be broken by a wrong `APP_BASE_URL`. A tunnel to another local port (`-L 8080:...`) shows `localhost:8080`: use 3000 on your side, or set `SPECTRAVO_PORT=8080`. `SPECTRAVO_PORT` can be given in `.env` or in your shell (`SPECTRAVO_PORT=3001 docker compose up -d`): the compose file hands the same number to the port mapping and to the web container (the shell value wins over `.env` in both places), so the app and the mapping never disagree. The refusal page offers only that port (the one it knows is published); with no `SPECTRAVO_PORT` set at all (not started through the compose file) it names no number, because the port inside a container is not necessarily one you can reach |
+| 3 | Behind **your own reverse proxy**, `TRUSTED_PROXY_HOPS=1` or more: the **last** `X-Forwarded-Host` entry (the one your proxy wrote), when it is the host of `APP_BASE_URL` (form 1), **and** the request looks as if it came through that proxy: its `Host` is the proxy's own upstream name for the app (one word such as `web`, or an IP address such as `127.0.0.1` / `172.18.0.2`, never a dotted domain), and `X-Forwarded-For` has at least as many entries as hops (the rule the sign-in limit uses) | nginx with the default `Host` (its upstream name, `web:3000` or `127.0.0.1:3000`) and `proxy_set_header X-Forwarded-Host $host;` | without `TRUSTED_PROXY_HOPS` the header is **ignored**: the page doing the rebinding can set it (it is not a forbidden header name), so believing it would undo the whole check. With it, a page doing the rebinding still cannot get in: its own dotted name is in `Host` and it cannot change that (S-185 F6). The app **cannot see who opened the connection**, so this is not proof of a hop: **the app's port must be reachable only through your proxy** (the compose file publishes `127.0.0.1` only; do not publish it on other addresses). Caddy and nginx with `proxy_set_header Host $host;` pass the real Host and need only form 1. A proxy that sends a dotted internal name as `Host` (`spectravo.internal`) is refused: pass the public `Host` through, or give the upstream a one-word name |
+
+Refused, on purpose: any other name or port; `localhost.` and `app.example.com.` (a trailing dot); `a@localhost:3000` (user info); a list of hosts;
+an empty port (`localhost:`) or a leading zero; a name that is not plain ASCII (write the `xn--` form in `APP_BASE_URL`); `127.0.0.2`,
+`0.0.0.0`, `[::]`, other IP forms; bare `localhost` (port 80) unless `APP_BASE_URL` says so; and a request with no `Host` at all. Nothing from the
+request is repeated in the answer.
+
+**If you locked yourself out** (a typo in `APP_BASE_URL`, a new domain not set yet): open `http://localhost:3000` (or `127.0.0.1:3000`; use your
+`SPECTRAVO_PORT` if you changed it; on the machine itself or through an SSH tunnel). That form never depends on `APP_BASE_URL`, so the page that
+shows the 400 can always be left. **Signing in there works too, also when `APP_BASE_URL` starts with `https://`** (S-185 F4): the form's
+`Origin` is `http://localhost:<port>`, and the scheme rule below accepts that one case (the `Origin` is exactly the loopback `Host` the request came
+to, and nothing says the request is https). A public name over plain http stays refused. Tested with requests carrying the headers a browser sends, not in a real browser: a browser that does
+not store a `Secure` cookie on `http://localhost` (Safari is known for this; **not tested here**, UNKNOWN) would show the login page again after
+signing in: there, fix `APP_BASE_URL` first. Then fix `APP_BASE_URL` in `.env` and restart (`docker compose up -d`). The 400 page itself names the
+setting and the local address.
+`APP_BASE_URL` also decides where links in alerts and the connect pages point, so it has to be right anyway.
+
+What this does **not** do: it is not a login, it does not stop someone who can already send requests with any Host they like (that is a
+person on your network, who still has to get through the sign-in and its limits), and it does not replace the CSRF check or the cookie flags.
+It closes one door: a web page you visit that tries to use your browser as a bridge to a local-only Spectravo.
 
 ## Sessions and the cookie
 
@@ -181,6 +244,14 @@ Fix when the smoke test moves to `/api/health` plus a real flow: delete the rout
   than Strict so a link in an alert still opens you signed in), path `/`, 30 days. **`Secure`** is set when the app is served over https:
   `APP_BASE_URL` starts with `https://`, or the proxy sends `X-Forwarded-Proto: https`. Over plain `http://localhost` it is off (it would
   not work otherwise). Behind an https proxy, set `APP_BASE_URL=https://your.domain` so the flag never depends on a header.
+* **Two limits (S-184):** a session ends **30 days after sign-in at the latest** (the absolute limit, however busy it is), **and** after
+  **`SESSION_IDLE_DAYS` days without being used** (the idle limit, default **14**, a whole number of days in `.env`; anything else means 14;
+  30 or more means "no idle limit in effect", the 30-day limit comes first). The idle limit **slides**: every request that carries a valid
+  session cookie moves the idle deadline to "now + `SESSION_IDLE_DAYS`", never past the 30-day end. So a browser you use every week stays
+  signed in for the 30 days; one you leave alone for 14 days must sign in again. What does **not** extend a session: a missing, unknown or
+  already ended cookie; a request the proxy refused (wrong `Host`, cross-site); the sign-in itself starts a new session, it does not extend an
+  old one. **No new column**: the row's `expires_at` is the idle deadline (it moves), `created_at` is the start of the 30 days. Sessions that
+  already existed when this was installed keep their old end (30 days after their sign-in) until their next use, which then applies the idle limit.
 * **Storage:** the database keeps only the SHA-256 of the token. A copy of the database cannot sign anyone in.
 * **Logout** deletes the session row on the server, so a copied cookie value stops working at once (not only the browser's copy).
 * **Sign out everywhere** (button on `/security`, a Server Action covered by the CSRF check like every other): in one transaction it deletes **every**

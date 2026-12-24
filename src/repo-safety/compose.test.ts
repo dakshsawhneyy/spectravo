@@ -4,6 +4,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import yaml from "js-yaml";
 import { PASSWORD_EXPR, PASSWORD_MESSAGE, lintCompose } from "./compose";
 import { readRepoFile, repoRoot } from "./repo";
 
@@ -38,6 +39,14 @@ describe("62h compose lint: the real file", () => {
   it("web publishes 127.0.0.1 only, and the image runs `node server.js`", () => {
     expect(composeText).toMatch(/- "127\.0\.0\.1:\$\{SPECTRAVO_PORT:-3000\}:3000"/);
     expect(composeText).toMatch(/command: \["node", "server\.js"\]/);
+  });
+
+  // S-185 F1: the host port reaches the app. Compose fills ${SPECTRAVO_PORT} into the port mapping from the shell or .env, but the web container
+  // only gets what `environment:` (or the .env file) holds; the app's Host allow-list needs the same number to accept localhost:<host port>.
+  it("web gets SPECTRAVO_PORT from the same expression as the port mapping (the other services do not need it)", () => {
+    const services = (yaml.load(composeText) as { services: Record<string, { environment?: Record<string, string>; ports?: string[] }> }).services;
+    expect(services.web.environment?.SPECTRAVO_PORT).toBe("${SPECTRAVO_PORT:-3000}");
+    expect(services.web.ports).toEqual(['127.0.0.1:${SPECTRAVO_PORT:-3000}:3000']);
   });
 });
 
@@ -145,5 +154,49 @@ describe.skipIf(runner === null)("62h2 `docker compose config` with a test .env 
     const r = config(["COMPOSE_PROJECT_NAME=m5s2lint", "POSTGRES_PASSWORD=abc"], "bad.yml");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/yaml|mapping|parse/i);
+  });
+
+  // S-185 F1, in the real parser. The Skeptic's repro: SPECTRAVO_PORT=3001 given ONLY in the shell reached the port mapping but not the container.
+  // Here the value must reach web's environment and its published port as ONE number, from the shell, from .env, and when both disagree (shell wins in both places).
+  describe("S-185 F1: SPECTRAVO_PORT reaches the web container", () => {
+    const pw = randomPassword();
+    type Cfg = { services: { web: { environment?: Record<string, string>; ports?: { published?: string | number; target: number }[] } } };
+    /** `docker compose config` in a folder of its own with a `.env` of `dotenv` lines and `shell` variables in the environment of the command. */
+    function inFolder(dotenv: string[], shell: Record<string, string>): { published: string; seen: string | undefined } {
+      const d = mkdtempSync(path.join(tmpdir(), "compose-port-"));
+      try {
+        copyFileSync(path.join(repoRoot, "docker-compose.yml"), path.join(d, "docker-compose.yml"));
+        writeFileSync(path.join(d, ".env"), `${["COMPOSE_PROJECT_NAME=m5s2lint", `POSTGRES_PASSWORD=${pw}`, ...dotenv].join("\n")}\n`);
+        const pairs = Object.entries(shell).map(([k, v]) => `${k}=${v}`);
+        const args = ["compose", "-f", runner!.conv(path.join(d, "docker-compose.yml")), "--project-directory", runner!.conv(d), "config", "--format", "json"];
+        const r =
+          runner!.cmd === "wsl"
+            ? spawnSync("wsl", ["-e", "env", ...pairs, "docker", ...args], { cwd: d, encoding: "utf8" })
+            : spawnSync(runner!.cmd, [...runner!.pre, ...args], { cwd: d, encoding: "utf8", env: { ...process.env, ...shell } });
+        expect(r.status, (r.stderr ?? "").slice(0, 300)).toBe(0);
+        const web = (JSON.parse(r.stdout) as Cfg).services.web;
+        return { published: String(web.ports?.[0]?.published), seen: web.environment?.SPECTRAVO_PORT };
+      } finally {
+        try {
+          rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        } catch {
+          /* see above */
+        }
+      }
+    }
+
+    it("given only in the shell: the container sees it and the host port is the same number", () => {
+      expect(inFolder([], { SPECTRAVO_PORT: "3001" })).toEqual({ published: "3001", seen: "3001" });
+    });
+    it("given only in .env: the same", () => {
+      expect(inFolder(["SPECTRAVO_PORT=3002"], {})).toEqual({ published: "3002", seen: "3002" });
+    });
+    it("given in both: the shell wins, in the mapping AND in the container (never two different numbers)", () => {
+      expect(inFolder(["SPECTRAVO_PORT=3002"], { SPECTRAVO_PORT: "3001" })).toEqual({ published: "3001", seen: "3001" });
+    });
+    it("not given, or an empty line in .env (what .env.example has): 3000 in both", () => {
+      expect(inFolder([], {})).toEqual({ published: "3000", seen: "3000" });
+      expect(inFolder(["SPECTRAVO_PORT="], {})).toEqual({ published: "3000", seen: "3000" });
+    });
   });
 });

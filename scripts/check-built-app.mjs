@@ -15,6 +15,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import http from "node:http";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -194,19 +195,118 @@ try {
       check(`CSRF: ${label}`, false, e.message);
     }
   };
-  await send("POST /api/hello from another site's Origin is refused (403)", "/api/hello", { origin: "https://evil.example" }, true, "origin_mismatch");
+  await send("POST /api/health from another site's Origin is refused (403)", "/api/health", { origin: "https://evil.example" }, true, "origin_mismatch");
   await send("a Server Action call (Next-Action header) from another site's Origin is refused (403)", "/", { origin: "https://evil.example", "next-action": "0".repeat(40), "content-type": "text/plain;charset=UTF-8" }, true, "origin_mismatch");
-  await send("the app's own host with the OTHER scheme (an https Origin on this http app) is refused", "/api/hello", { origin: own.replace(/^http:/, "https:") }, true, "origin_scheme");
-  await send("Origin: null is refused", "/api/hello", { origin: "null" }, true, "origin_null");
-  await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/hello", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
-  await send("a cookie and no Origin at all is refused", "/api/hello", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");
-  await send("the app's own Origin is NOT refused", "/api/hello", { origin: own }, false);
-  await send("curl style (no Origin, no cookie) is NOT refused", "/api/hello", {}, false);
+  await send("the app's own host with the OTHER scheme (an https Origin on this http app) is refused", "/api/health", { origin: own.replace(/^http:/, "https:") }, true, "origin_scheme");
+  await send("Origin: null is refused", "/api/health", { origin: "null" }, true, "origin_null");
+  await send("Sec-Fetch-Site: cross-site is refused even with our own Origin", "/api/health", { origin: own, "sec-fetch-site": "cross-site" }, true, "cross_site_fetch");
+  await send("a cookie and no Origin at all is refused", "/api/health", { cookie: "spectravo_session=fake-value-for-this-check" }, true, "no_origin_with_cookie");
+  await send("the app's own Origin is NOT refused", "/api/health", { origin: own }, false);
+  await send("curl style (no Origin, no cookie) is NOT refused", "/api/health", {}, false);
   try {
     const res = await fetch(`${own}/`, { redirect: "manual", headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" } });
     check("CSRF: a GET is never refused by the CSRF rule (it changes nothing)", res.status !== 403, `HTTP ${res.status}`);
   } catch (e) {
     check("CSRF: a GET is never refused by the CSRF rule", false, e.message);
+  }
+
+  // ---- S-184 item 2 (live): the Host allow-list on the real built server --------------------------------------------------
+  // Same idea as the CSRF rows above, with a hand-made Host header (fetch() would not let a script set it; node:http does, like a rebinding
+  // page's DNS answer does for a browser). The server was started without APP_BASE_URL: its own port (Next.js writes it to PORT) is the only
+  // port 127.0.0.1 / localhost are accepted on.
+  const hostReq = (host, extra = {}, method = "GET", p = "/api/health") =>
+    new Promise((resolve, reject) => {
+      const r = http.request({ host: "127.0.0.1", port, path: p, method, headers: { host, ...extra } }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => resolve({ status: res.statusCode, refused: res.headers["x-spectravo-refused"], type: res.headers["content-type"] ?? "", body }));
+      });
+      r.on("error", reject);
+      r.end();
+    });
+  const hostRow = async (label, host, extra, expectRefused, method = "GET", p = "/api/health") => {
+    try {
+      const a = await hostReq(host, extra, method, p);
+      const isRefused = a.status === 400 && a.refused === "host_not_allowed";
+      const echoed = a.body.includes("evil.example");
+      check(`Host: ${label}`, isRefused === expectRefused && (!expectRefused || (/^text\/plain/.test(a.type) && !echoed)), `HTTP ${a.status}${a.refused ? `, refused: ${a.refused}` : ""}`);
+    } catch (e) {
+      check(`Host: ${label}`, false, e.message);
+    }
+  };
+  await hostRow("127.0.0.1 on the server's own port is answered", `127.0.0.1:${port}`, {}, false);
+  await hostRow("localhost on the server's own port is answered (an SSH tunnel, docker on your machine)", `localhost:${port}`, {}, false);
+  await hostRow("a page is answered on 127.0.0.1", `127.0.0.1:${port}`, {}, false, "GET", "/");
+  await hostRow("another name (DNS rebinding) gets the plain 400 page", `evil.example:${port}`, {}, true);
+  await hostRow("the same for a page", `evil.example:${port}`, {}, true, "GET", "/");
+  await hostRow("the same for a POST with a matching Origin (the Host rule is first)", `evil.example:${port}`, { origin: `http://evil.example:${port}` }, true, "POST");
+  await hostRow("a spoofed X-Forwarded-Host is not believed without TRUSTED_PROXY_HOPS", `evil.example:${port}`, { "x-forwarded-host": `localhost:${port}` }, true);
+  await hostRow("localhost on another port is refused", `localhost:${port + 1}`, {}, true);
+  await hostRow("a trailing dot is refused", `localhost.:${port}`, {}, true);
+  await hostRow("user info in front is refused", `evil.example@localhost:${port}`, {}, true);
+
+  // ---- S-185 F1 (live): the host port is not the container's port ---------------------------------------------------------
+  // `SPECTRAVO_PORT=3001 docker compose up` maps host 127.0.0.1:3001 to the container's 3000. Here: a second real server on its own port
+  // ("inside the container", where Next.js writes PORT), the environment the compose file now gives it (SPECTRAVO_PORT = the host port, and an
+  // APP_BASE_URL that still names 3000, as older installs have), and a plain TCP forward from the "host port" to it (that is all `-p` is).
+  {
+    const inner = await freePort();
+    let outer = await freePort();
+    while (outer === inner) outer = await freePort();
+    let log2 = "";
+    const second = spawn(npm, ["start", "--", "-p", String(inner)], {
+      cwd: root,
+      env: { ...process.env, ...canary, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", APP_BASE_URL: "http://127.0.0.1:3000", SPECTRAVO_PORT: String(outer) },
+      shell: process.platform === "win32",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    second.stdout.on("data", (d) => (log2 += d));
+    second.stderr.on("data", (d) => (log2 += d));
+    const forward = net.createServer((c) => {
+      const u = net.connect(inner, "127.0.0.1");
+      c.pipe(u);
+      u.pipe(c);
+      c.on("error", () => u.destroy());
+      u.on("error", () => c.destroy());
+    });
+    await new Promise((resolve) => forward.listen(outer, "127.0.0.1", resolve));
+    const viaForward = (host) =>
+      new Promise((resolve, reject) => {
+        const r = http.request({ host: "127.0.0.1", port: outer, path: "/api/health", method: "GET", headers: { host } }, (res) => {
+          let body = "";
+          res.on("data", (d) => (body += d));
+          res.on("end", () => resolve({ status: res.statusCode, refused: res.headers["x-spectravo-refused"], body }));
+        });
+        r.on("error", reject);
+        r.end();
+      });
+    try {
+      let up2 = false;
+      for (let i = 0; i < 60 && !up2; i++) {
+        await sleep(500);
+        up2 = (await tryConnect("127.0.0.1", inner, 500)) === "open";
+      }
+      check("F1: the second server (host port != container port) is up", up2, `container port ${inner}, host port ${outer}`);
+      if (!up2) console.log(log2.split("\n").slice(-15).join("\n"));
+      for (const host of [`127.0.0.1:${outer}`, `localhost:${outer}`]) {
+        try {
+          const a = await viaForward(host);
+          check(`F1: Host ${host} (the published port, through the forward) is answered, not refused with the 400 page`, a.status !== 400 && a.refused !== "host_not_allowed", `HTTP ${a.status}`);
+        } catch (e) {
+          check(`F1: Host ${host} is answered`, false, e.message);
+        }
+      }
+      try {
+        const a = await viaForward(`evil.example:${outer}`);
+        check("F1: the refusal page (another name) names the published port, not 3000", a.status === 400 && a.body.includes(`http://localhost:${outer}`) && !/:3000\b/.test(a.body), `HTTP ${a.status}`);
+      } catch (e) {
+        check("F1: the refusal page names the published port", false, e.message);
+      }
+    } finally {
+      forward.close();
+      if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(second.pid), "/T", "/F"]);
+      else second.kill("SIGTERM");
+    }
   }
 
   // ---- S-136 step 4 (live): the real built app's Content-Security-Policy and HSTS, read off the wire ---------------------
@@ -265,7 +365,7 @@ try {
     const res = await fetch(`${own}/api/health`, { headers: { "x-forwarded-proto": "https" } });
     check("HSTS: sent when the request came in over https (max-age=15552000, no includeSubDomains, no preload)", res.headers.get("strict-transport-security") === "max-age=15552000", `${res.headers.get("strict-transport-security")}`);
     check("CSP: upgrade-insecure-requests only over https", "upgrade-insecure-requests" in dirsOf(res.headers.get("content-security-policy") ?? ""));
-    const refused = await fetch(`${own}/api/hello`, { method: "POST", headers: { origin: "https://evil.example", "x-forwarded-proto": "https" } });
+    const refused = await fetch(`${own}/api/health`, { method: "POST", headers: { origin: "https://evil.example", "x-forwarded-proto": "https" } });
     check("CSP + HSTS also on a refused (403) answer", refused.status === 403 && !!refused.headers.get("content-security-policy") && !!refused.headers.get("strict-transport-security"), `HTTP ${refused.status}`);
   }
 

@@ -1,12 +1,23 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { checkRequestOrigin } from "./csrf";
 import { proxy } from "../proxy";
 
 // S-136 step 2: what is refused and what is let through. Every row is one request a real browser or tool could send.
 const APP = "app.example.test:3000";
+
+// S-184: the proxy now refuses a Host it does not know (src/lib/host-allow.ts, tests in host-allow.test.ts). These tests talk to the proxy as
+// app.example.test:3000, so that is declared to be the configured address for this file.
+const savedBase = process.env.APP_BASE_URL;
+beforeAll(() => {
+  process.env.APP_BASE_URL = `http://${APP}`;
+});
+afterAll(() => {
+  if (savedBase === undefined) delete process.env.APP_BASE_URL;
+  else process.env.APP_BASE_URL = savedBase;
+});
 const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
 const post = (headers: Record<string, string>, appBaseUrl?: string) => checkRequestOrigin({ method: "POST", headers: h({ host: APP, ...headers }), appBaseUrl });
 
@@ -86,11 +97,11 @@ describe("S-136 CSRF: the proxy that runs it (real NextRequest objects)", () => 
     const { config } = await import("../proxy");
     expect(config.matcher).toHaveLength(1);
     const re = new RegExp(`^${config.matcher[0]}$`);
-    for (const p of ["/", "/api/hello", "/api/health", "/compose/abc", "/posts/1", "/connect/x", "/api/oauth/x/callback", "/any/new/route"]) expect(re.test(p), p).toBe(true);
+    for (const p of ["/", "/api/health", "/api/export", "/compose/abc", "/posts/1", "/connect/x", "/api/oauth/x/callback", "/any/new/route"]) expect(re.test(p), p).toBe(true);
     for (const p of ["/_next/static/chunks/a.js", "/_next/image"]) expect(re.test(p), p).toBe(false);
   });
 
-  const req = (method: string, headers: Record<string, string>, url = "http://app.example.test:3000/api/hello") => new NextRequest(url, { method, headers: { host: APP, ...headers } });
+  const req = (method: string, headers: Record<string, string>, url = "http://app.example.test:3000/api/health") => new NextRequest(url, { method, headers: { host: APP, ...headers } });
 
   it("answers 403 and says which rule, with a fixed word and no header value", async () => {
     const res = proxy(req("POST", { origin: "https://evil.example", cookie: "spectravo_session=secret-session-value" }));
@@ -150,19 +161,74 @@ describe("S-137 F2: the Origin's scheme must be the app's scheme", () => {
   });
 
   it("through the proxy: a NextRequest with the other scheme gets 403 and the fixed word origin_scheme; the right scheme passes", () => {
-    const res = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
+    const res = proxy(new NextRequest("http://app.example.test:3000/api/health", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
     expect(res.status).toBe(403);
     expect(res.headers.get("x-spectravo-refused")).toBe("origin_scheme");
-    const ok = proxy(new NextRequest("http://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
+    const ok = proxy(new NextRequest("http://app.example.test:3000/api/health", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
     expect(ok.status).not.toBe(403);
   });
 
   it("through the proxy: the scheme the request ITSELF arrived with counts (an https request with an http Origin is refused, with an https Origin it passes)", () => {
-    const wrong = proxy(new NextRequest("https://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
+    const wrong = proxy(new NextRequest("https://app.example.test:3000/api/health", { method: "POST", headers: { host: APP, origin: `http://${APP}` } }));
     expect(wrong.status).toBe(403);
     expect(wrong.headers.get("x-spectravo-refused")).toBe("origin_scheme");
-    const right = proxy(new NextRequest("https://app.example.test:3000/api/hello", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
+    const right = proxy(new NextRequest("https://app.example.test:3000/api/health", { method: "POST", headers: { host: APP, origin: `https://${APP}` } }));
     expect(right.status).not.toBe(403);
+  });
+});
+
+// S-185 F4: a wrong https APP_BASE_URL must not lock the owner out. The page at http://localhost:3000 loads (Host rule), so its sign-in POST
+// (Origin http://localhost:3000) must pass the scheme rule too; the 403 that remains says what to fix.
+describe("S-185 F4: an https APP_BASE_URL and the owner at http://localhost", () => {
+  const HTTPS = "https://spectravo.example.test";
+  const v = (host: string, origin: string, extra: Record<string, string> = {}, o: { appBaseUrl?: string; requestProtocol?: string } = { appBaseUrl: HTTPS }) =>
+    checkRequestOrigin({ method: "POST", headers: h({ host, origin, cookie: "spectravo_session=x", ...extra }), ...o });
+
+  it("the owner's own loopback address (the Origin is exactly the Host the request came to) is accepted on an https-configured app", () => {
+    for (const a of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "localhost:3456"]) expect(v(a, `http://${a}`).ok, a).toBe(true);
+    expect(v("LOCALHOST:3000", "http://localhost:3000").ok).toBe(true);
+    expect(v("localhost:3000", "http://localhost:3000", { "sec-fetch-site": "same-origin" }).ok).toBe(true);
+    expect(v("localhost:3000", "http://localhost:3000", {}, { appBaseUrl: "https://" }).ok).toBe(true); // a broken value is not asked either
+    expect(v("localhost:3000", "http://localhost:3000", {}, {}).ok).toBe(true); // nothing configured: unchanged (http app)
+  });
+
+  it("everything else on the scheme rule stays refused: another name, another port, https flavours, a proxy that says https, and an Origin that is not the Host", () => {
+    const no = (r: ReturnType<typeof v>) => expect(r).toMatchObject({ ok: false });
+    no(v("spectravo.example.test", "http://spectravo.example.test")); // the public name over http: the man-in-the-middle case
+    no(v("evil.example:3000", "http://evil.example:3000"));
+    no(v("localhost.evil.example:3000", "http://localhost.evil.example:3000"));
+    no(v("localhost:3000", "http://localhost:3001")); // another port: not our Host (origin_mismatch)
+    no(v("web:3000", "http://localhost:3000", { "x-forwarded-host": "localhost:3000" })); // the Host is the proxy's upstream; the loopback name came from a header
+    no(v("localhost:3000", "http://127.0.0.1:3000")); // another loopback name than the Host: not the same origin
+    no(v("localhost:3000", "http://localhost:3000", { "x-forwarded-proto": "https" })); // a proxy says the browser used https
+    no(v("localhost:3000", "http://localhost:3000", {}, { appBaseUrl: HTTPS, requestProtocol: "https:" }));
+    no(v("localhost:3000", "https://localhost:3000", {}, { appBaseUrl: "http://localhost:3000" })); // the other way round is still refused
+    no(v("localhost:3000", "http://localhost:3000", { "sec-fetch-site": "cross-site" }));
+    expect(v("spectravo.example.test", "http://spectravo.example.test")).toEqual({ ok: false, reason: "origin_scheme" });
+    expect(v("localhost:3000", "http://localhost:3001")).toEqual({ ok: false, reason: "origin_mismatch" });
+  });
+
+  it("through the proxy: sign-in-shaped POST at http://localhost:3000 passes with an https APP_BASE_URL; the public name over http gets the 403 that says what to fix", async () => {
+    const saved = process.env.APP_BASE_URL;
+    process.env.APP_BASE_URL = HTTPS;
+    try {
+      const local = proxy(new NextRequest("http://localhost:3000/", { method: "POST", headers: { host: "localhost:3000", origin: "http://localhost:3000", cookie: "spectravo_session=x" } }));
+      expect(local.status).not.toBe(403);
+      expect(local.status).not.toBe(400);
+      expect(local.headers.get("x-middleware-next")).toBe("1");
+      const wrong = proxy(new NextRequest("http://spectravo.example.test/", { method: "POST", headers: { host: "spectravo.example.test", origin: "http://spectravo.example.test" } }));
+      expect(wrong.status).toBe(403);
+      expect(wrong.headers.get("x-spectravo-refused")).toBe("origin_scheme");
+      const body = await wrong.text();
+      expect(body).toContain("APP_BASE_URL");
+      expect(body).toContain("http and https");
+      expect(body).not.toContain("spectravo.example.test"); // nothing the request sent is echoed
+      const other = await proxy(new NextRequest("http://localhost:3000/", { method: "POST", headers: { host: "localhost:3000", origin: "https://evil.example" } })).text();
+      expect(other).toBe("Request refused: it did not come from this site."); // the other refusals keep the old fixed sentence
+    } finally {
+      if (saved === undefined) delete process.env.APP_BASE_URL;
+      else process.env.APP_BASE_URL = saved;
+    }
   });
 });
 
@@ -179,7 +245,7 @@ describe("S-137 K3: the proxy matcher covers every page and route of the app", (
     .map((f) => "/" + f.replace(/(^|\/)(page\.tsx|route\.ts|not-found\.tsx)$/, "").split("/").filter((s) => s && !/^\(.*\)$/.test(s)).map((s) => s.replace(/^\[\.\.\.?\w+\]$/, "x").replace(/^\[\w+\]$/, "x")).join("/"));
 
   it("the scan finds the pages (it is not silently empty): /, /security, /compose and the API routes are among them", () => {
-    expect(routes).toEqual(expect.arrayContaining(["/", "/security", "/compose", "/api/health", "/api/hello"]));
+    expect(routes).toEqual(expect.arrayContaining(["/", "/security", "/compose", "/api/health", "/api/export"]));
     expect(routes.length).toBeGreaterThanOrEqual(6);
   });
 

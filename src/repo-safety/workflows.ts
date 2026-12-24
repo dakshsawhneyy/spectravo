@@ -10,6 +10,11 @@ function asObject(value: unknown): Json {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 }
 
+/** S-275 L4: which files in `.github/workflows/` the repository lints. Case-insensitive, so a `x.YML` is never skipped (failing closed costs nothing). */
+export function isWorkflowFileName(file: string): boolean {
+  return /\.ya?ml$/i.test(file);
+}
+
 /** Triggers as an object whatever shape the YAML used (`on: push`, `on: [push, pull_request]`, `on: {push: ...}`). */
 export function triggersOf(workflow: Json): Json {
   const on = workflow.on ?? workflow.true; // YAML 1.1 parsers turn `on` into the boolean true
@@ -43,7 +48,44 @@ function isPinned(uses: string): boolean {
 const UNTRUSTED_CONTEXT =
   /\$\{\{\s*(?:github\.head_ref|github\.event\.(?:issue|pull_request|comment|review|review_comment|head_commit|commits|pages|workflow_run\.head_branch))[^}]*\}\}/;
 
-/** Rules that hold for EVERY workflow in the repository. */
+/**
+ * S-274 D-A (Daksh 23 Dec 2026, option a): the single place in the repository where a write permission is allowed.
+ * File `.github/workflows/pages.yml` (matched by the full repo-relative path the caller passes, never by a bare or partial name),
+ * job `deploy` (exact name), permissions exactly `pages: write` + `id-token: write` (what actions/deploy-pages needs to publish).
+ * Nothing else is excused: not another job, not another file, not the workflow level, not `write-all`, not one more permission.
+ */
+export const PAGES_WORKFLOW_PATH = ".github/workflows/pages.yml";
+export const PAGES_DEPLOY_JOB = "deploy";
+const DEPLOY_JOB_KEYS = ["needs", "runs-on", "permissions", "environment", "steps"];
+const DEPLOY_RUNS_ON = "ubuntu-latest";
+
+function lintPagesDeployJob(job: Json): string[] {
+  const problems: string[] = [];
+  const perms = job.permissions;
+  const keys = perms !== null && typeof perms === "object" && !Array.isArray(perms) ? Object.keys(perms).sort() : [];
+  const p = asObject(perms);
+  const exact = keys.length === 2 && keys[0] === "id-token" && keys[1] === "pages" && p["id-token"] === "write" && p.pages === "write";
+  if (!exact) {
+    problems.push(`job "${PAGES_DEPLOY_JOB}" must ask for exactly \`pages: write\` and \`id-token: write\` (the one write permission the repository allows, S-274 D-A), nothing more and nothing else`);
+  }
+  // S-275 F1: an allowlist of keys. `container`, `services`, `env` (NODE_OPTIONS), `defaults`, `uses` (a reusable workflow) and any other key
+  // could run foreign code beside the write token without a single `run:` step. `runs-on` is pinned too (not self-hosted).
+  const keysAllowed = Object.keys(job).every((k) => DEPLOY_JOB_KEYS.includes(k)) && job["runs-on"] === DEPLOY_RUNS_ON;
+  if (!keysAllowed) {
+    problems.push(`job "${PAGES_DEPLOY_JOB}" may only have the keys ${DEPLOY_JOB_KEYS.join(", ")} and must run on \`runs-on: ${DEPLOY_RUNS_ON}\` (anything else could run foreign code beside the write rights)`);
+  }
+  // Because this job holds write rights, it may run nothing but the official deploy action (no checkout, no npm, no script).
+  const steps = Array.isArray(job.steps) ? (job.steps as unknown[]) : [];
+  const only = steps.length === 1 ? asObject(steps[0]) : {};
+  const keysOk = Object.keys(only).every((k) => k === "id" || k === "uses");
+  const actionOk = typeof only.uses === "string" && only.uses.startsWith("actions/deploy-pages@");
+  if (!keysOk || !actionOk) {
+    problems.push(`job "${PAGES_DEPLOY_JOB}" may only run the official actions/deploy-pages action as its one step (no checkout, no npm, no run script, no \`with\`/\`env\`, no reusable workflow): it holds write rights`);
+  }
+  return problems;
+}
+
+/** Rules that hold for EVERY workflow in the repository. `name` is the repo-relative path (`.github/workflows/ci.yml`) for the real files. */
 export function lintWorkflow(name: string, text: string): string[] {
   const problems: string[] = [];
   const add = (msg: string) => problems.push(`${name}: ${msg}`);
@@ -67,11 +109,23 @@ export function lintWorkflow(name: string, text: string): string[] {
     if (!isPinned(uses)) add(`"uses: ${uses}" is not pinned to a 40-character commit SHA (a tag can be moved by someone else)`);
   }
 
+  // S-275 F1: a workflow-level `env` (NODE_OPTIONS, LD_PRELOAD) or `defaults` reaches the write job too. pages.yml has neither (the build job keeps its own `env`).
+  if (name === PAGES_WORKFLOW_PATH) {
+    for (const key of ["env", "defaults"]) {
+      if (key in wf) add(`has a workflow-level "${key}" (it would reach the deploy job that holds write rights; put it on the build job)`);
+    }
+  }
+
   const perms = wf.permissions;
   if (perms === undefined) add("has no top-level `permissions:` (the default token may be able to write)");
   else if (/\bwrite\b/.test(JSON.stringify(perms))) add("asks for a write permission");
   for (const [jobName, job] of Object.entries(asObject(wf.jobs))) {
     const jp = asObject(job).permissions;
+    if (name === PAGES_WORKFLOW_PATH && jobName === PAGES_DEPLOY_JOB) {
+      // S-274 D-A: the ONE exception. This job, in this file, may ask for exactly these two writes and run exactly one official action.
+      for (const problem of lintPagesDeployJob(asObject(job))) add(problem);
+      continue;
+    }
     if (jp !== undefined && /\bwrite\b/.test(JSON.stringify(jp))) add(`job "${jobName}" asks for a write permission`);
   }
 

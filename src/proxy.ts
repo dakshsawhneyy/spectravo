@@ -1,4 +1,5 @@
-// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Two jobs:
+// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Three jobs:
+//   0. Refuse a request whose Host header is not one the app is meant to be reached at (DNS rebinding; src/lib/host-allow.ts), plain 400.
 //   1. Refuse a request that could be cross-site request forgery (rules and reasons: src/lib/csrf.ts).
 //      Pages and assets are only READ (GET), so they pass untouched; the check bites on POST/PUT/PATCH/DELETE, which is every Server
 //      Action call and every route handler that changes something.
@@ -6,6 +7,7 @@
 //      Strict-Transport-Security when the request came in over https (src/lib/security-headers.ts).
 import { NextResponse, type NextRequest } from "next/server";
 import { checkRequestOrigin } from "@/lib/csrf";
+import { hostRefusedText, isAllowedHost } from "@/lib/host-allow";
 import { HSTS, buildCsp, isHttpsRequest, newNonce } from "@/lib/security-headers";
 
 export function proxy(request: NextRequest) {
@@ -18,10 +20,20 @@ export function proxy(request: NextRequest) {
     return res;
   };
 
+  // Before everything else, for every method (a rebinding page READS the app with plain GETs): is this a Host we answer to? (src/lib/host-allow.ts)
+  if (!isAllowedHost(request.headers, process.env)) {
+    return setHeaders(new NextResponse(hostRefusedText(process.env), { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Spectravo-Refused": "host_not_allowed" } }));
+  }
+
   const verdict = checkRequestOrigin({ method: request.method, headers: request.headers, appBaseUrl: process.env.APP_BASE_URL, requestProtocol: request.nextUrl.protocol });
   if (!verdict.ok) {
-    // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person.
-    return setHeaders(new NextResponse("Request refused: it did not come from this site.", { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
+    // The reason is a fixed word, never a header value. A plain sentence: this answer is for a browser that was tricked, not a person...
+    // ...except the one refusal a real person can cause with a wrong setting: http/https disagreeing (S-185 F4). That one says what to fix.
+    const text =
+      verdict.reason === "origin_scheme"
+        ? "Request refused: this page and the app disagree about http and https. Open Spectravo at the address in APP_BASE_URL (in your .env file), or fix APP_BASE_URL there (https:// only when the address really is https) and restart."
+        : "Request refused: it did not come from this site.";
+    return setHeaders(new NextResponse(text, { status: 403, headers: { "Cache-Control": "no-store", "X-Spectravo-Refused": verdict.reason } }));
   }
 
   // Next.js reads the policy from the REQUEST headers to find the nonce and stamps it on the scripts it writes.

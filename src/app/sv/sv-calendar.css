@@ -1,0 +1,178 @@
+/* The calendar of /week (S-188): the Week grid, the Month grid, the chips, the Week / Month / List switch.
+   A NEW file on purpose (the shared sv-*.css files belong to other work). Everything is scoped under .sv and built from the tokens of sv.css:
+   the same state colours as the list (--st-*), the same shadows (--sh-*), radii and fonts. Motion is small (a chip rises in, lifts a little on hover)
+   and all of it is switched off for people who asked for less motion. */
+
+/* ---------- the chip colours: one place, used by chips and by the dots on a phone ---------- */
+.sv .cal-chip, .sv .cal-dots i {
+  --c: var(--st-scheduled); --soft: var(--st-scheduled-soft); --ink: var(--st-scheduled-ink);
+}
+.sv .cal-chip[data-state="live"], .sv .cal-dots i[data-state="live"] { --c: var(--st-live); --soft: var(--st-live-soft); --ink: var(--st-live-ink); }
+.sv .cal-chip[data-state="publishing"], .sv .cal-chip[data-state="retrying"], .sv .cal-chip[data-state="unknown"],
+.sv .cal-dots i[data-state="publishing"], .sv .cal-dots i[data-state="retrying"], .sv .cal-dots i[data-state="unknown"] { --c: var(--st-sending); --soft: var(--st-sending-soft); --ink: var(--st-sending-ink); }
+.sv .cal-chip[data-state="failed"], .sv .cal-chip[data-state="missed"], .sv .cal-chip[data-late="true"],
+.sv .cal-dots i[data-state="failed"], .sv .cal-dots i[data-state="missed"], .sv .cal-dots i[data-late="true"] { --c: var(--st-missed); --soft: var(--st-missed-soft); --ink: var(--st-missed-ink); }
+.sv .cal-chip[data-state="paused"], .sv .cal-chip[data-check="true"],
+.sv .cal-dots i[data-state="paused"], .sv .cal-dots i[data-check="true"] { --c: var(--st-unsure); --soft: var(--st-unsure-soft); --ink: var(--st-unsure-ink); }
+.sv .cal-chip[data-state="other"], .sv .cal-chip[data-state="cancelled"], .sv .cal-dots i[data-state="other"] { --c: var(--st-draft); --soft: var(--st-draft-soft); --ink: var(--st-draft-ink); }
+
+/* ---------- the switch, the title, earlier / today / later ---------- */
+.sv .cal-switch-row { margin-bottom: 14px; }
+.sv .cal-switch { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: color-mix(in oklab, var(--surface) 70%, transparent); box-shadow: var(--sh-1); }
+.sv .cal-switch a { display: grid; place-items: center; min-height: 40px; padding: 0 20px; border-radius: 999px; font-size: 14.5px; font-weight: 560; color: var(--muted); text-decoration: none;
+  transition-property: background-color, color; transition-duration: .15s; }
+.sv .cal-switch a:hover { color: var(--fg); }
+.sv .cal-switch a[aria-current="page"] { background: var(--fg); color: var(--bg); }
+.sv .cal-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px 18px; margin-bottom: 4px; }
+.sv .cal-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.sv .cal-h { font-family: var(--font-head); font-size: clamp(26px, 3.2vw, 36px); font-weight: 650; letter-spacing: -.035em; line-height: 1.05; }
+.sv .cal-steps { display: flex; align-items: center; gap: 8px; }
+.sv .cal-steps .icon-btn { text-decoration: none; }
+.sv .cal-zone { grid-column: 1 / -1; font-size: 13.5px; color: var(--muted); text-wrap: pretty; }
+.sv .cal-zone strong { color: var(--fg); font-weight: 600; }
+.sv .cal-zone .link-btn { display: inline; min-height: 0; padding: 0; }
+.sv .cal-empty { margin-top: 18px; }
+
+/* ---------- a chip: one post on one platform ---------- */
+.sv .cal-chip { position: relative; display: grid; gap: 3px; min-width: 0; padding: 6px 8px 7px 12px; border-radius: 12px; background: var(--soft); color: var(--fg); text-decoration: none;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 24%, transparent), 0 1px 2px #1113110d;
+  scroll-margin-block: 72px;
+  transition-property: transform, box-shadow; transition-duration: .16s; transition-timing-function: var(--ease-out);
+  animation: cal-rise .42s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.sv .cal-chip::before { content: ""; position: absolute; left: 4px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--c); }
+.sv .cal-chip:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 44%, transparent), 0 8px 16px -8px color-mix(in oklab, var(--c) 60%, transparent), 0 2px 4px #11131114; }
+.sv .cal-chip:active { transform: scale(.985); }
+.sv .cal-chip[data-late="true"] { background-image: repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in oklab, var(--c) 10%, transparent) 7px 14px); }
+.sv .cal-chip[data-state="missed"] { background: color-mix(in oklab, var(--soft) 45%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--c) 45%, transparent); }
+.sv .cc-top { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; font-size: 12px; line-height: 1.25; }
+.sv .cc-plat { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.sv .cc-plat .i { width: 12px; height: 12px; }
+.sv .cc-unknown { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.sv .cc-time { font-weight: 650; font-size: 12.5px; letter-spacing: -.005em; }
+.sv .cc-state { margin-left: auto; font-size: 11.5px; font-weight: 650; color: var(--ink); text-align: right; text-wrap: balance; }
+.sv .cal-chip[data-state="publishing"] .cc-state::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--c); vertical-align: 1px; animation: cal-pulse 1.6s ease-in-out infinite; }
+.sv .cc-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; text-wrap: pretty; }
+@keyframes cal-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes cal-pulse { 50% { opacity: .3; } }
+
+/* ---------- the login-ends flag ---------- */
+.sv .cal-flag { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 5px 8px; border-radius: 10px; font-size: 12px; line-height: 1.25; color: var(--fg);
+  background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in oklab, var(--link) 9%, transparent) 6px 12px);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--link) 38%, transparent); }
+.sv .cal-flag .i { width: 14px; height: 14px; }
+.sv .cal-flag[data-ended="true"] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-missed) 40%, transparent); background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in oklab, var(--st-missed) 8%, transparent) 6px 12px); }
+.sv .cal-dot-li { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.sv .cal-dot-li .i { width: 12px; height: 12px; }
+
+/* ---------- the week: seven days, an hour axis ---------- */
+.sv .cal-week { --axis: 56px; display: grid; grid-template-columns: var(--axis) repeat(7, minmax(0, 1fr)); grid-template-rows: auto repeat(var(--cal-hours), minmax(46px, auto));
+  margin-top: 16px; border-radius: 26px; background: var(--surface); box-shadow: var(--sh-2); overflow: clip; }
+.sv .cal-axis, .sv .cal-day { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; min-width: 0; }
+.sv .cal-day { border-left: 1px solid var(--line); }
+.sv .cal-day[data-weekend="true"] { background: color-mix(in oklab, var(--subtle) 55%, var(--surface)); }
+.sv .cal-day[data-today="true"] { background: color-mix(in oklab, var(--accent) 5%, var(--surface)); }
+.sv .cal-corner { min-height: 70px; }
+.sv .cal-hr { padding: 7px 10px 0 0; border-top: 1px solid var(--line); text-align: right; font-size: 11.5px; color: var(--faint); }
+.sv .cal-dh { position: sticky; top: 0; z-index: 3; display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 12px 10px 10px; background: color-mix(in oklab, var(--surface) 90%, transparent); backdrop-filter: blur(8px); }
+.sv .cal-day[data-weekend="true"] .cal-dh { background: color-mix(in oklab, color-mix(in oklab, var(--subtle) 55%, var(--surface)) 90%, transparent); }
+.sv .cal-day[data-today="true"] .cal-dh { background: color-mix(in oklab, color-mix(in oklab, var(--accent) 5%, var(--surface)) 90%, transparent); }
+.sv .cal-dh-t { display: grid; gap: 0; justify-items: start; font-weight: inherit; }
+.sv .cal-wd { font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sv .cal-dn { display: inline-grid; place-items: center; min-width: 34px; height: 34px; margin: 2px 0 0 -6px; padding: 0 6px; border-radius: 999px; font-family: var(--font-head); font-size: 24px; font-weight: 650; letter-spacing: -.03em; line-height: 1; }
+.sv .cal-mo { font-size: 11.5px; color: var(--faint); }
+.sv [data-today="true"] .cal-dn { background: var(--accent); color: var(--accent-fg); box-shadow: 0 4px 10px -3px color-mix(in oklab, var(--accent) 60%, transparent); }
+.sv .cal-cell { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 5px; border-top: 1px solid var(--line); }
+.sv .cal-now { position: absolute; left: 0; right: 0; z-index: 0; height: 0; border-top: 2px solid var(--accent); pointer-events: none; }
+.sv .cal-now::before { content: ""; position: absolute; left: -1px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent); }
+.sv .cal-none { display: none; margin: 0; }
+
+/* ---------- the month ---------- */
+.sv .cal-month { margin-top: 16px; border-radius: 26px; background: var(--surface); box-shadow: var(--sh-2); overflow: clip; }
+.sv .cal-mhead, .sv .cal-mweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.sv .cal-mhead span { padding: 14px 12px 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sv .cal-mcell { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 150px; padding: 6px 6px 8px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.sv .cal-mcell:first-child { border-left: 0; }
+.sv .cal-mcell[data-out="true"] { background: color-mix(in oklab, var(--subtle) 60%, var(--surface)); }
+.sv .cal-mcell[data-out="true"] .cal-dn { color: var(--faint); }
+.sv .cal-mcell[data-today="true"] { background: color-mix(in oklab, var(--accent) 5%, var(--surface)); }
+.sv .cal-mcell[data-selected="true"] { z-index: 1; box-shadow: inset 0 0 0 2px var(--accent); }
+.sv .cal-mday { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 4px; border-radius: 10px; text-decoration: none; transition: background-color .15s; }
+.sv .cal-mday:hover { background: var(--subtle); }
+.sv .cal-mday .cal-dn { margin: 0; min-width: 30px; height: 30px; font-size: 18px; }
+.sv .cal-dots { display: none; }
+.sv .cal-mchips { display: grid; gap: 4px; min-width: 0; }
+.sv .cal-mchips .cal-chip { padding: 4px 6px 5px 11px; }
+.sv .cal-mchips .cc-text { -webkit-line-clamp: 1; font-size: 12.5px; }
+.sv .cal-more { display: inline-flex; align-items: center; min-height: 28px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; font-weight: 640; color: var(--accent-text); text-decoration: none; }
+.sv .cal-more:hover { background: var(--accent-soft); }
+.sv .cal-mcell .cal-flag { margin: 0 2px; }
+.sv .cal-mcell .cal-dot-li { display: none; }
+
+/* ---------- one day under the month, and the posts that belong to no day on screen ---------- */
+.sv .cal-panel { margin-top: 18px; padding: 20px 22px 22px; border-radius: 26px; background: var(--surface); box-shadow: var(--sh-2); scroll-margin-top: 12px; display: grid; gap: 14px; }
+.sv .cal-panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.sv .cal-panel-head .sp { flex: 1; }
+.sv .cal-panel .cal-h { font-size: 24px; }
+.sv .cal-plist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.sv .cal-plist .cal-chip { padding: 9px 12px 10px 15px; }
+.sv .cal-plist .cal-chip::before { top: 9px; bottom: 9px; }
+.sv .cal-plist .cc-text { font-size: 14.5px; -webkit-line-clamp: 3; }
+.sv .cal-outside { margin-top: 24px; }
+.sv .cal-outside .stack-gap { margin-bottom: 12px; }
+.sv .cal-tap-tip, .sv .cal-keys-tip { margin-top: 14px; }
+.sv .cal-tap-tip { display: none; }
+.sv .cal-jump { display: none; margin-top: 6px; }
+@media (hover: none), (max-width: 999px) { .sv .cal-keys-tip { display: none; } }
+
+/* ---------- below 1000 px: the week is a day-by-day agenda (the same markup), the month is a grid of numbers and dots ---------- */
+@media (max-width: 999px) {
+  .sv .cal-week { display: block; margin-top: 14px; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  .sv .cal-axis { display: none; }
+  .sv .cal-day, .sv .cal-day[data-weekend="true"], .sv .cal-day[data-today="true"] { display: block; margin-bottom: 12px; padding-bottom: 8px; border-left: 0; border-radius: 22px; background: var(--surface); box-shadow: var(--sh-1); overflow: clip; }
+  .sv .cal-day[data-today="true"] { box-shadow: var(--sh-1), inset 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent); }
+  .sv .cal-dh, .sv .cal-day[data-weekend="true"] .cal-dh, .sv .cal-day[data-today="true"] .cal-dh { position: static; align-items: center; padding: 12px 16px 6px; background: none; backdrop-filter: none; }
+  .sv .cal-dh-t { display: flex; align-items: center; gap: 8px; }
+  .sv .cal-dn { margin: 0; min-width: 32px; height: 32px; font-size: 21px; }
+  .sv .cal-wd { font-size: 12.5px; }
+  .sv .cal-day[data-today="true"] .cal-dh-t::after { content: "Today" / ""; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-weight: 640; }
+  .sv .cal-cell { padding: 0 10px 6px; border-top: 0; }
+  .sv .cal-cell:not([data-has]) { display: none; }
+  .sv .cal-day[data-empty="true"] .cal-none { display: block; padding: 0 16px 10px; font-size: 14px; color: var(--muted); }
+  .sv .cal-dot-li { display: none; }
+  .sv .cal-now { display: none; }
+
+  .sv .cal-month { border-radius: 22px; }
+  .sv .cal-mhead span { padding: 12px 0 6px; text-align: center; font-size: 11px; letter-spacing: .04em; }
+  .sv .cal-mcell { min-height: 74px; padding: 4px 2px 6px; gap: 0; align-items: stretch; }
+  .sv .cal-mchips, .sv .cal-mcell .cal-flag { display: none; }
+  .sv .cal-mday { flex-direction: column; justify-content: flex-start; gap: 3px; min-height: 60px; padding: 2px 0; }
+  .sv .cal-mday .cal-mo { display: none; }
+  .sv .cal-dots { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px; min-height: 8px; max-width: 44px; }
+  .sv .cal-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+  .sv .cal-dots b { font-size: 10px; line-height: 7px; color: var(--muted); }
+  .sv .cal-mcell .cal-dot-li { display: block; width: 6px; height: 6px; border-radius: 2px; background: var(--link); box-shadow: none; }
+  .sv .cal-mcell .cal-dot-li .i { display: none; }
+  .sv .cal-tap-tip { display: block; }
+  .sv .cal-jump { display: block; }
+  .sv .cal-bar { grid-template-columns: minmax(0, 1fr) auto; }
+  .sv .cal-bar .cal-switch { grid-column: 1 / -1; grid-row: 2; }
+  .sv .cal-bar .cal-switch a { flex: 1; }
+}
+@media (max-width: 640px) {
+  .sv .cal-bar { grid-template-columns: 1fr; }
+  .sv .cal-bar .cal-switch { grid-row: auto; }
+  .sv .cal-steps { width: 100%; }
+  .sv .cal-steps .btn { flex: 1; }
+  .sv .cal-panel { padding: 16px 14px 18px; border-radius: 22px; }
+  .sv .cal-cell .cal-chip { padding: 8px 10px 9px 14px; }
+  .sv .cal-cell .cc-text { font-size: 14px; }
+  .sv .cal-cell .cc-top { font-size: 12.5px; }
+}
+
+/* ---------- less motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sv .cal-chip { animation: none; transition: none; }
+  .sv .cal-chip:hover, .sv .cal-chip:active { transform: none; }
+  .sv .cal-chip[data-state="publishing"] .cc-state::before { animation: none; }
+  .sv .cal-switch a, .sv .cal-mday { transition: none; }
+}

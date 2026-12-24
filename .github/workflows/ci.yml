@@ -97,7 +97,8 @@ jobs:
   # constraint, review finding A1.)
   fresh-db-migration:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 10 -> 20 (S-268, Skeptic S-256 R1): main took 6 min 13 s, the A6 whole-stack test files add about 5 min, and the break-it step needs a build.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -139,6 +140,11 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://spectravo:ci-only@localhost:5432/spectravo
 
+      # The break-it suite below also starts the BUILT app (built-app.breakit.test.ts: rows 14, 15, 21). Building here, as its own step, means a slow
+      # build shows up as a red step with its own time and log, not as a timeout inside a test's beforeAll (S-268, Skeptic S-256 R1).
+      - name: Build the app (the break-it step runs the built server)
+        run: npm run build
+
       # Break-it: take the database server away for ~8 seconds while a real worker process is running and a
       # post comes due (and again while Bluesky is answering). It restarts the whole server, so it cannot share
       # a run with the other tests: it has its own command and its own step.
@@ -149,7 +155,7 @@ jobs:
           PG_RESTART_CMD: docker stop ${{ job.services.postgres.id }} && sleep 8 && docker start ${{ job.services.postgres.id }}
 
   # The "one command" promise, tested on a clean machine every time:
-  # build the image, start web + worker + Postgres, check /api/health and the hello job.
+  # build the image, start web + worker + Postgres, check /api/health and the worker.
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -167,7 +173,7 @@ jobs:
       - name: Start the stack (build image, wait until every healthcheck passes)
         run: docker compose up -d --build --wait --wait-timeout 180
 
-      - name: Smoke test (health + hello job)
+      - name: Smoke test (health + worker)
         run: bash scripts/smoke.sh
 
       # Light is a feature with a budget (target: under 512 MB total). Record it every run.
