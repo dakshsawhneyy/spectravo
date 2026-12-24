@@ -19,8 +19,21 @@ export type WorkerProcess = {
   stop(): Promise<void>;
 };
 
+// S-299: the worker now also READS Bluesky for the Analytics page, for every Bluesky connection in the database, and this process lives in a database that the
+// other tests leave connections in. So a worker started by a test is walled in twice: (1) its Bluesky read host is a closed loopback port unless the test names
+// a fake, and (2) every socket to a host that is not loopback (or the test Postgres) is refused before any lookup (loopback-only-sockets.cjs).
+const GUARD = join(process.cwd(), "src", "test-support", "loopback-only-sockets.cjs").split(String.fromCharCode(92)).join("/"); // forward slashes: NODE_OPTIONS reads backslashes as escapes
+const dbHost = (url: string | undefined): string => {
+  try {
+    return url ? new URL(url).hostname : "";
+  } catch {
+    return "";
+  }
+};
+
 export function startWorker(env: Record<string, string | undefined>): WorkerProcess {
   const dir = mkdtempSync(join(tmpdir(), "spectravo-worker-"));
+  const databaseUrl = env.DATABASE_URL ?? process.env.DATABASE_URL ?? process.env.TEST_DATABASE_URL;
   const child = spawn(process.execPath, ["--import", "tsx", "src/worker/index.ts"], {
     cwd: process.cwd(),
     env: {
@@ -29,6 +42,10 @@ export function startWorker(env: Record<string, string | undefined>): WorkerProc
       // alerts only when a test asks for them
       DISCORD_WEBHOOK_URL: "",
       NTFY_TOPIC: "",
+      NODE_ENV: "test",
+      BLUESKY_APPVIEW_URL: "http://127.0.0.1:9",
+      A6_ALLOW_HOSTS: [process.env.A6_ALLOW_HOSTS, dbHost(databaseUrl)].filter(Boolean).join(","),
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${GUARD}`].filter(Boolean).join(" "),
       ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],

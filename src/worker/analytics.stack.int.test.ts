@@ -81,6 +81,34 @@ describe.skipIf(!url)("the worker reads Bluesky for the Analytics page (real pro
     posts: fake.requests.filter((r) => r.path.startsWith("/xrpc/app.bsky.feed.getPosts") && r.path.includes(encodeURIComponent(`at://${did}/`))).length,
   });
 
+  it("a worker started by a TEST can never reach a real host: with no fake given its analytics reads go to a closed loopback port, and with the override emptied the guard refuses the real host before any lookup", async () => {
+    await w?.kill9();
+    const ws = await db.workspace();
+    const conn = await db.connection(ws, { label: "walled.bsky.social", createdAt: new Date(Date.now() - 10 * DAY) });
+    const before = fake.requests.length;
+    const noFake = startWorker({ DATABASE_URL: url, ENCRYPTION_KEY_VERSION: "1" }); // a test that forgot to name a fake host
+    try {
+      await noFake.waitFor(/worker: started/);
+      await until("the read is logged", async () => (await db.pool.query("select 1 from analytics_reads where connection_id = $1 and kind = 'followers' and outcome <> 'reserved'", [conn.id])).rowCount === 1);
+    } finally {
+      await noFake.kill9();
+    }
+    expect((await db.pool.query("select outcome from analytics_reads where connection_id = $1 and kind = 'followers'", [conn.id])).rows).toEqual([{ outcome: "unreachable" }]);
+    // the override emptied (as a test that broke the wiring would): the real address is built, and the socket guard refuses it
+    const ws2 = await db.workspace();
+    const conn2 = await db.connection(ws2, { label: "walled2.bsky.social", createdAt: new Date(Date.now() - 10 * DAY) });
+    const unwired = startWorker({ DATABASE_URL: url, ENCRYPTION_KEY_VERSION: "1", BLUESKY_APPVIEW_URL: "" });
+    try {
+      await unwired.waitFor(/worker: started/);
+      await until("the guard refused it", () => /LOOPBACK-GUARD: refused a connection to public\.api\.bsky\.app/.test(unwired.output()), 30_000);
+      await until("the read is logged", async () => (await db.pool.query("select 1 from analytics_reads where connection_id = $1 and kind = 'followers' and outcome <> 'reserved'", [conn2.id])).rowCount === 1);
+    } finally {
+      await unwired.kill9();
+    }
+    expect((await db.pool.query("select outcome from analytics_reads where connection_id = $1 and kind = 'followers'", [conn2.id])).rows).toEqual([{ outcome: "unreachable" }]);
+    expect(fake.requests.length).toBe(before); // and the fake saw nothing either
+  }, 120_000);
+
   it("TWO real workers started together: the host is asked once for each thing (the lock in the database, not luck)", async () => {
     await w?.kill9();
     const ws = await db.workspace();

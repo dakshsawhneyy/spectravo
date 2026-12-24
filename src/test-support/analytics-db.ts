@@ -22,6 +22,7 @@ export async function setupAnalyticsDb() {
   const { getPool } = await import("@/lib/db");
   const pool: Pool = getPool();
   const workspaces: string[] = [];
+  const connections: string[] = [];
 
   async function workspace(name = "analytics test") {
     const w = await pool.query("insert into workspaces (name) values ($1) returning id", [name]);
@@ -39,6 +40,7 @@ export async function setupAnalyticsDb() {
        values ($1, $2, $3, $4, $5, 'FIXTURE-NOT-A-TOKEN', 1, $6, coalesce($7, now())) returning id`,
       [ws.workspaceId, ws.userId, platform, did, o.label ?? `${platform}-label`, o.status ?? "active", o.createdAt ?? null],
     );
+    connections.push(r.rows[0].id as string);
     return { id: r.rows[0].id as string, did, workspaceId: ws.workspaceId };
   }
 
@@ -56,6 +58,9 @@ export async function setupAnalyticsDb() {
 
   async function cleanup() {
     for (const w of workspaces.splice(0)) await pool.query("delete from workspaces where id = $1", [w]);
+    connections.length = 0;
   }
-  return { pool, workspace, connection, published, cleanup };
+  /** the connections this helper made and has not cleaned up yet (a tick can be told to read only these) */
+  const connectionIds = () => [...connections];
+  return { pool, workspace, connection, published, cleanup, connectionIds };
 }

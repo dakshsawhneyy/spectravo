@@ -45,7 +45,8 @@ describe.skipIf(!url)("one analytics tick (Postgres + FakeBluesky)", () => {
     await db.cleanup(); // every test starts with no connection of an earlier test in the database: a tick reads EVERY Bluesky connection
   });
 
-  const tick = (over: Partial<Parameters<typeof runAnalyticsTick>[0]> = {}) => runAnalyticsTick({ pool: db.pool, readers: READERS, now: () => clock, ...over });
+  // a tick reads EVERY connection of its platforms, and the full suite shares one database that other test files leave connections in: these tests read only their own
+  const tick = (over: Partial<Parameters<typeof runAnalyticsTick>[0]> = {}) => runAnalyticsTick({ pool: db.pool, readers: READERS, now: () => clock, onlyConnections: db.connectionIds(), ...over });
   const routes = () => fake.publicRequests().map((r) => r.path.split("?")[0].replace("/xrpc/app.bsky.", ""));
   const stateOf = async (connectionId: string) => (await db.pool.query("select * from analytics_state where connection_id = $1", [connectionId])).rows[0];
   const ledger = async (connectionId: string) => (await db.pool.query("select * from analytics_reads where connection_id = $1 order by requested_at, kind, asked desc nulls last, id", [connectionId])).rows;
@@ -65,6 +66,17 @@ describe.skipIf(!url)("one analytics tick (Postgres + FakeBluesky)", () => {
     }
     return { ws, conn, variants };
   }
+
+  it("`onlyConnections`: a tick that is told which connections to read touches no other (the full suite shares one database: other test files leave Bluesky connections behind)", async () => {
+    const a = await world(2);
+    const b = await world(2);
+    const s = await tick({ onlyConnections: [a.conn.id] });
+    expect(s).toMatchObject({ connections: 1, followersCalls: 1, postsCalls: 1, postsStored: 2 });
+    expect(await stateOf(b.conn.id)).toBeUndefined();
+    expect((await ledger(b.conn.id)).length).toBe(0);
+    expect(routes()).toEqual(["actor.getProfile", "feed.getPosts"]);
+    expect(await tick({ onlyConnections: [] })).toMatchObject({ connections: 0 }); // an empty list is "none", not "all"
+  });
 
   it("a tick reads the follower count, then the due posts in batches of 25, writes the rows, and a second tick makes no call at all", async () => {
     const w = await world(30);
@@ -188,7 +200,7 @@ describe.skipIf(!url)("one analytics tick (Postgres + FakeBluesky)", () => {
 
     it("no readers at all: the tick does not even look at the database", async () => {
       const spy = vi.spyOn(db.pool, "query");
-      const s = await runAnalyticsTick({ pool: db.pool, readers: {}, now: () => clock });
+      const s = await runAnalyticsTick({ pool: db.pool, readers: {}, now: () => clock, onlyConnections: db.connectionIds() });
       expect(s).toMatchObject({ connections: 0, followersCalls: 0, postsCalls: 0 });
       expect(spy).not.toHaveBeenCalled();
     });

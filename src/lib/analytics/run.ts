@@ -54,6 +54,8 @@ export type TickDeps = {
   shouldStop?: () => boolean;
   /** at most this many platform calls in the whole tick, over every connection; what is not reached waits for the next tick (design 5.4) */
   callBudget?: number;
+  /** TESTS: read only these connections (the worker passes nothing and reads them all). An empty list reads none. */
+  onlyConnections?: string[];
 };
 
 export type TickSummary = {
@@ -100,8 +102,8 @@ export async function runAnalyticsTick(deps: TickDeps): Promise<TickSummary> {
 
   const found = await deps.pool.query(
     `select id, workspace_id, platform, external_account_id, status, updated_at from connections
-      where platform = any($1::text[]) order by created_at, id`,
-    [platforms],
+      where platform = any($1::text[]) and ($2::uuid[] is null or id = any($2::uuid[])) order by created_at, id`,
+    [platforms, deps.onlyConnections ?? null],
   );
   const conns: Conn[] = found.rows.map((r) => ({ id: r.id, workspaceId: r.workspace_id, platform: r.platform, accountId: r.external_account_id, status: r.status, updatedAt: r.updated_at }));
   const failures: string[] = [];
