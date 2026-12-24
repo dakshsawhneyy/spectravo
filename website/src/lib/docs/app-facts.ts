@@ -64,6 +64,8 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "sh.safeTwice", file: "install.sh", text: "Every step is safe to run twice." },
   { id: "sh.signInOnce", file: "install.sh", text: "Open Spectravo at the new address and sign in once more." },
   { id: "sh.baseKept", file: "install.sh", text: "APP_BASE_URL is already set in .env: keeping it." },
+  { id: "sh.oldDefaults", file: "install.sh", text: "http://localhost:3000 | http://localhost:3000/ | http://127.0.0.1:3000/ | \"http://localhost:$eab_port\"" },
+  { id: "sh.prevPort", file: "install.sh", text: "\"http://localhost:$eab_prev\" | \"http://127.0.0.1:$eab_prev\"" },
   { id: "sh.keyNever", file: "install.sh", text: "The key is never printed and an existing key is never replaced." },
 
   // ---- docker-compose.yml ----
@@ -156,6 +158,7 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "connect.replaceKeys", file: "src/app/connect/[platform]/page.tsx", text: "{app ? \"Replace keys\" : \"Save keys\"}" },
   { id: "connect.secretBox", file: "src/app/connect/[platform]/page.tsx", text: "Client Secret (saved; paste a new one to replace it)" },
   { id: "connect.openAt", file: "src/app/connect/[platform]/page.tsx", text: "Open this page at {new URL(block.appOrigin).host}" },
+  { id: "connect.updatedButton", file: "src/app/connect/[platform]/page.tsx", text: "I updated it in {name}" },
   { id: "connect.preview", file: "src/app/connect/[platform]/page.tsx", text: "Show the steps anyway (preview)" },
   { id: "connect.lede", file: "src/app/connect/[platform]/page.tsx", text: "Spectravo posts with your own {name} developer app. Your keys are saved encrypted in your own database." },
   { id: "connect.checkButton", file: "src/components/wizard/check-pasted.tsx", text: "Check what I pasted" },

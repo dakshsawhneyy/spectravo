@@ -108,3 +108,34 @@ describe("S-288 N3: the 15 minutes count from the time the post is waiting for, 
     }
   });
 });
+
+describe("S-288 I1: what the installer moves in APP_BASE_URL is exactly its own old defaults, and 'blocked until you do' names both steps", () => {
+  const item = () => lines("where-to-run").find((l) => l.startsWith("An older install"));
+
+  it("premise, read from install.sh: the old defaults it rewrites are localhost on 3000 (with or without a slash), 127.0.0.1:3000/, localhost on the port, and both forms on the previous port", () => {
+    const sh = must("install.sh");
+    expect(factFound(sh, fact("sh.oldDefaults"))).toBe(true);
+    expect(factFound(sh, fact("sh.prevPort"))).toBe(true);
+    expect(factFound(sh, fact("sh.baseKept"))).toBe(true);
+  });
+
+  it("the page says the installer moves `http://localhost:3000` and the address of the port the install used before, not only 'localhost on your port'", () => {
+    expect(item(), "the older-install item").toBeDefined();
+    expect(item()).toContain("http://localhost:3000");
+    expect(item()).toMatch(/port the install used before/);
+    expect(item()).not.toContain("other than localhost or 127.0.0.1 on your port");
+  });
+
+  it("an address the person wrote is still said to be kept as it is (S-277 L3)", () => {
+    expect(item()).toContain("An address you wrote yourself is kept as it is");
+  });
+
+  it("'Connect stays blocked until you do' says what 'do' is: add the address in LinkedIn AND tell Spectravo, with the app's own button (read from the Connect page)", () => {
+    const connectPage = must("src/app/connect/[platform]/page.tsx");
+    expect(factFound(connectPage, fact("connect.updatedButton"))).toBe(true);
+    expect(item(), "the older-install item").toBeDefined();
+    expect(item()).toMatch(/tell Spectravo/);
+    expect(item()).toContain("I updated it in");
+    expect(item()).toMatch(/Connect stays blocked until you do both/);
+  });
+});
