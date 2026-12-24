@@ -142,6 +142,8 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "grace.default", file: "src/lib/schedule-policy.ts", text: "Env MISSED_GRACE_MINUTES, default 15." },
   { id: "status.pausedGrace", file: "src/lib/status-words.ts", text: "If it is more than ${grace} minutes past its time by then, it becomes Missed instead" },
   { id: "alerts.off", file: "src/lib/settings-view.ts", text: "Alerts are off. Nothing will tell you when a scheduled post goes out or fails." },
+  { id: "due.retry", file: "src/lib/schedule-policy.ts", text: "A scheduled variant's \"due time\" is retry_at when a retry is waiting, otherwise scheduled_at." },
+  { id: "due.sql", file: "src/lib/schedule-policy.ts", text: "coalesce(${p}retry_at, ${p}scheduled_at)" },
   { id: "alerts.home", file: "src/app/page.tsx", text: "Nothing will tell you when a scheduled post goes out or fails." },
   { id: "alerts.turnOn", file: "src/lib/settings-view.ts", text: "To turn them on, set NTFY_TOPIC (ntfy) or DISCORD_WEBHOOK_URL (Discord) in the .env file next to Spectravo, then restart it. The README has the steps." },
   { id: "missed.next", file: "src/lib/status-words.ts", text: "Post it now, or pick a new time." },

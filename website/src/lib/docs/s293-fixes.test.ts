@@ -11,6 +11,7 @@ import { ROOT, readFromCommit, readRepoFile } from "./repo-source";
 import { pageStrings } from "./text";
 
 const lines = (slug: keyof typeof DOCS) => pageStrings(DOCS[slug]).map(plainText);
+const everyLine = () => (Object.keys(DOCS) as (keyof typeof DOCS)[]).flatMap(lines);
 const text = (slug: keyof typeof DOCS) => lines(slug).join("\n").replace(/\s+/g, " ");
 const must = (file: string) => {
   const body = readRepoFile(file);
@@ -80,5 +81,30 @@ describe("S-288 N2: the where-to-run page does not say the home page has a sente
     const s = DOCS["where-to-run"].blocks.flatMap((b) => (b.t === "app" ? [] : pageStrings({ lead: "x", blocks: [b] }))).map(plainText).filter((l) => l.includes(home()!.text));
     expect(s.length, "a paragraph quotes the home page's sentence").toBe(1);
     expect(s[0]).toMatch(/home page/i);
+  });
+});
+
+describe("S-288 N3: the 15 minutes count from the time the post is waiting for, which is the retry time after a failed try", () => {
+  const grace = Number(/DEFAULT_MISSED_GRACE_MINUTES = (\d+);/.exec(must("src/lib/schedule-policy.ts"))?.[1]);
+  const clause = "a post that failed once and is waiting to try again counts from that new try's time";
+
+  it("premise, read from the app: the due time is retry_at when a retry waits, else scheduled_at, and the sweeper judges the grace from it", () => {
+    const sp = must("src/lib/schedule-policy.ts");
+    expect(factFound(sp, fact("due.retry"))).toBe(true);
+    expect(factFound(sp, fact("due.sql"))).toBe(true);
+    expect(factFound(sp, "missedSql")).toBe(true);
+    expect(grace).toBeGreaterThan(0);
+  });
+
+  it("the page that states the rule for every post also says the retry case, in the same paragraph", () => {
+    const p = lines("where-to-run").find((l) => l.includes(`more than ${grace} minutes past its time is marked Missed and is not sent late`));
+    expect(p, "the paragraph with the rule").toBeDefined();
+    expect(p, "the retry case").toContain(clause);
+  });
+
+  it("every line on any page that says a post past its time is marked Missed and not sent late also says the retry case", () => {
+    for (const l of everyLine()) {
+      if (/is marked Missed and is not sent late/.test(l)) expect(l, l.slice(0, 60)).toContain(clause);
+    }
   });
 });
