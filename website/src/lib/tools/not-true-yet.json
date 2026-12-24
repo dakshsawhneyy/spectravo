@@ -1,0 +1,7 @@
+{
+  "_about": "Words the free tool pages must NOT say until the app can really do it (S-193 F3). Read by spectravo.ts (unit tests) and by scripts/check-export.mjs (the built pages' visible text). When one becomes true, delete its row and rewrite the page line on purpose.",
+  "claims": [
+    { "phrase": "does this for you", "why": "on the thread splitter 'this' means splitting AND posting a thread; the composer says 'Spectravo cannot post a thread yet'" },
+    { "phrase": "one calendar", "why": "the calendar grid is not in a release; today there is only a list of scheduled posts (the front page lists scheduling for Bluesky only)" }
+  ]
+}

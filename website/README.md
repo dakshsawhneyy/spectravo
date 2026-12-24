@@ -39,6 +39,42 @@ Rules for this site (see `C:\spectravo\shared\website-design-direction.md` in th
   update that wording when the tag exists. Competitor claims in `src/components/compare.tsx` carry a public link for each cell in a
   comment; where we cannot back a word up, the cell says "Varies".
 
+## Free tool pages (`/tools/character-counter/`, `/tools/thread-splitter/`)
+
+Two small tools that run in the visitor's browser and send nothing anywhere. Logic is plain TypeScript in `src/lib/tools/`
+(`counter.ts`, `thread.ts`, with tests next to them); the components in `src/components/tools/` only draw it, so a restyle touches
+components, not logic. The counts come from the app's own pure rule modules (`../src/platforms/rules`), never a copy.
+Each page ends with its own honest Spectravo line (`src/lib/tools/spectravo.ts`: only what the composer in the code does today; the status sentence under it is built from `PLATFORMS`). Words the app cannot back up yet are listed in `src/lib/tools/not-true-yet.json`, and jargon a visitor should not meet unexplained in `src/lib/tools/plain-words.json`; `npm test` and `check:export` fail if a tool page says one.
+`ToolPage` puts a Content-Security-Policy on every tool page: `connect-src 'self'`, no forms, no other-site images.
+
+```bash
+npm test                          # unit tests (counter, thread splitter, Spectravo line, the export checker itself)
+SITE_BASE_PATH=/spectravo npm run build
+SITE_BASE_PATH=/spectravo npm run check:export    # crawls out/: every link and asset exists (also under the sub-path), one H1, title,
+                                                  # description, canonical; tool code has no fetch/beacon/cookie/storage of text
+SITE_BASE_PATH=/spectravo npm run check:browser   # real headless Chrome: types a canary sentence, uses every button, then proves no
+                                                  # request left the site or carried the sentence, no cookie, and a deliberate leak is blocked
+```
+
+`check:browser` needs Chrome, Edge or Chromium installed (`CHROME_PATH` overrides the search). Both checks use only Node's own modules.
+
+### Source links (re-check by hand)
+
+Each limit on the tool pages links to the platform's own page. Those addresses are one short list,
+`src/lib/tools/verified-sources.json`: the address, the day a person opened it (`checkedOn`), the sentence it is trusted for, and phrases
+that must still be on it. `npm test` fails if a tool page's words or components name any other outside address, if a platform's link is
+missing from the list, or if "rules last read on" (`RULES_READ_ON` in `src/lib/tools/copy.ts`) is not the OLDEST `checkedOn`; `check:export`
+fails if a built tool page links to an address that is not on the list. None of that uses the network, so it cannot tell that an address
+has died or that a platform changed a number. That is the manual step, to do whenever the rules are re-read and before a release:
+
+```bash
+npm run check:sources    # OPT-IN, needs the internet: opens every address in the list, expects 200 and the listed phrases
+```
+
+If it fails: open the page, read the sentence, fix the copy, the list and (if a number changed) the app's rules; then set `checkedOn` to
+the day you really read it and `RULES_READ_ON` to the oldest date on the list. The Bluesky post rule lives in `bluesky-social/bsky`
+(the `atproto` repository removed it on 15 Oct 2026).
+
 ## Hosted-version waitlist ("Want a hosted version?")
 
 A plain HTML `<form method="post">` to Buttondown's embed-subscribe URL (no `fetch`, no script). Config lives in ONE place,

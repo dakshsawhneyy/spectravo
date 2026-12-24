@@ -1,0 +1,52 @@
+{
+ "T1_two_urls": {
+  "x_weighted": 99,
+  "x_valid_280": true,
+  "bluesky_graphemes": 163,
+  "bluesky_utf8_bytes": 163,
+  "threads_emoji_as_bytes": 163,
+  "naive_js_length": 163,
+  "codepoints": 163,
+  "linkedin_chars": 163
+ },
+ "T2_family_emoji": {
+  "x_weighted": 9,
+  "x_valid_280": true,
+  "bluesky_graphemes": 8,
+  "bluesky_utf8_bytes": 25,
+  "threads_emoji_as_bytes": 25,
+  "naive_js_length": 15,
+  "codepoints": 12,
+  "linkedin_chars": 12
+ },
+ "T3_cafe_nfd": {
+  "x_weighted": 4,
+  "x_valid_280": true,
+  "bluesky_graphemes": 4,
+  "bluesky_utf8_bytes": 6,
+  "threads_emoji_as_bytes": 5,
+  "naive_js_length": 5,
+  "codepoints": 5,
+  "linkedin_chars": 5
+ },
+ "T4_bsky_301_graphemes": {
+  "x_weighted": 302,
+  "x_valid_280": false,
+  "bluesky_graphemes": 301,
+  "bluesky_utf8_bytes": 318,
+  "threads_emoji_as_bytes": 318,
+  "naive_js_length": 308,
+  "codepoints": 305,
+  "linkedin_chars": 305
+ },
+ "T5_threads_520_bytes": {
+  "x_weighted": 260,
+  "x_valid_280": true,
+  "bluesky_graphemes": 130,
+  "bluesky_utf8_bytes": 520,
+  "threads_emoji_as_bytes": 520,
+  "naive_js_length": 260,
+  "codepoints": 130,
+  "linkedin_chars": 130
+ }
+}

@@ -1,0 +1,30 @@
+{
+  "_about": "The ONLY outside addresses the free tool pages may link to as a source for a rule. Each was opened by a person (or by `npm run check:sources`) on checkedOn and said what `says` says. To add or change one: open it, read the sentence, put the real date in checkedOn, and run `npm run check:sources` (needs the internet; unit tests never do). Why it exists: a source link that went dead (S-193 F2) was shown next to 'rules last read' and nothing noticed.",
+  "sources": [
+    {
+      "url": "https://docs.x.com/fundamentals/counting-characters",
+      "checkedOn": "2026-12-22",
+      "says": "280-character limit, weighted code points, links count 23, emoji and CJK count 2",
+      "mustContain": ["280-character limit", "weighted code points"]
+    },
+    {
+      "url": "https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/post.json",
+      "fetchUrl": "https://raw.githubusercontent.com/bluesky-social/bsky/main/lexicons/app/bsky/feed/post.json",
+      "checkedOn": "2026-12-22",
+      "says": "post text: maxLength 3000 (bytes), maxGraphemes 300. The atproto repo no longer holds this file (removed 15 Oct 2026); bluesky-social/bsky is the canonical one",
+      "mustContain": ["\"maxLength\": 3000", "\"maxGraphemes\": 300"]
+    },
+    {
+      "url": "https://developers.facebook.com/documentation/threads/posts",
+      "checkedOn": "2026-12-22",
+      "says": "text posts are limited to 500 characters; emoji count as their number of UTF-8 bytes",
+      "mustContain": ["limited to 500 characters", "number of UTF-8 bytes"]
+    },
+    {
+      "url": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/ugc-post-api",
+      "checkedOn": "2026-12-22",
+      "says": "the maximum length of the text of a UGC post is 3,000 characters",
+      "mustContain": ["maximum length of the text of a UGC Post is 3000 characters"]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "_about": "Words a visitor should not meet on a free tool page without an explanation (S-193 L7). Read by plain-words.test.ts (the pages' words and the counter's own sentences) and by scripts/check-export.mjs (the built pages' visible text). Say the plain thing instead; if a word is really needed, explain it in the same sentence and take it off this list on purpose.",
+  "avoid": ["CJK", "escaping", "grapheme", "UTF-8", "Unicode", "code point", "facet", "NFC", "surrogate"]
+}
