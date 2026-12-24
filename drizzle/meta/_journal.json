@@ -64,6 +64,13 @@
       "when": 1797572668656,
       "tag": "0008_m5b_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798087026317,
+      "tag": "0009_s283_analytics",
+      "breakpoints": true
     }
   ]
 }

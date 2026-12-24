@@ -28,10 +28,12 @@
 //   * Secrets: only ever stored encrypted (see src/lib/crypto.ts).
 import { sql, type SQL } from "drizzle-orm";
 import { PLATFORM_IDS } from "../platforms/rules/common";
+import { ANALYTICS_SLOTS, READ_KINDS, READ_MODES, READ_OUTCOMES, SNAPSHOT_SOURCES, SNAPSHOT_STATUSES, STOP_REASONS } from "../lib/analytics/types";
 import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -761,3 +763,180 @@ export const helloLog = pgTable("hello_log", {
   message: text("message").notNull(),
   createdAt: createdAt(),
 });
+
+// ---- analytics (S-283, work/builder/analytics-design.md section 4.1; docs/analytics-design.md) -----------------------------------------
+// Four tables, all with workspace_id, added at the END of this file on purpose (other branches add tables further up). Snapshots are never
+// overwritten. A number a platform did not give is NULL, never 0 (honesty rule R1). The closed lists come from src/lib/analytics/types.ts, so the type
+// and the CHECK cannot disagree. The cut-down build has no Refresh button, so there is no `refresh_requested_at` here (an additive column later).
+
+// One row per read of one post at one slot.
+export const postMetricSnapshots = pgTable(
+  "post_metric_snapshots",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    postVariantId: uuid("post_variant_id").notNull(),
+    // the slot that was due (d1, d7, d28); read_at says the real age
+    slot: text("slot").notNull(),
+    // `unreadable` = this one post could not be read (deterministic: not put on the 6-hourly ladder, 4.2)
+    status: text("status").notNull(),
+    readAt: timestamptz("read_at").notNull().defaultNow(),
+    likes: bigint("likes", { mode: "number" }),
+    replies: bigint("replies", { mode: "number" }),
+    reposts: bigint("reposts", { mode: "number" }),
+    quotes: bigint("quotes", { mode: "number" }),
+    bookmarks: bigint("bookmarks", { mode: "number" }),
+    views: bigint("views", { mode: "number" }),
+    source: text("source").notNull(),
+  },
+  (t) => [
+    // one good read per slot
+    uniqueIndex("post_metric_snapshots_one_read_per_slot")
+      .on(t.postVariantId, t.slot)
+      .where(sql`${t.status} = 'read'`),
+    index("post_metric_snapshots_variant_idx").on(t.workspaceId, t.postVariantId, t.readAt.desc()),
+    foreignKey({
+      name: "post_metric_snapshots_variant_fk",
+      columns: [t.workspaceId, t.postVariantId],
+      foreignColumns: [postVariants.workspaceId, postVariants.id],
+    }).onDelete("cascade"),
+    check("post_metric_snapshots_slot_known", oneOf(t.slot, ANALYTICS_SLOTS)),
+    check("post_metric_snapshots_status_known", oneOf(t.status, SNAPSHOT_STATUSES)),
+    check("post_metric_snapshots_source_known", oneOf(t.source, SNAPSHOT_SOURCES)),
+    // each count is >= 0 when it is set
+    check(
+      "post_metric_snapshots_counts_not_negative",
+      sql`(${t.likes} is null or ${t.likes} >= 0) and (${t.replies} is null or ${t.replies} >= 0) and (${t.reposts} is null or ${t.reposts} >= 0) and (${t.quotes} is null or ${t.quotes} >= 0) and (${t.bookmarks} is null or ${t.bookmarks} >= 0) and (${t.views} is null or ${t.views} >= 0)`,
+    ),
+    // `read` has the four counts; `not_returned` and `unreadable` hold NO number at all (a number a platform did not give is never a 0)
+    check(
+      "post_metric_snapshots_counts_match_status",
+      sql`(${t.status} = 'read' and ${t.likes} is not null and ${t.replies} is not null and ${t.reposts} is not null and ${t.quotes} is not null) or (${t.status} <> 'read' and ${t.likes} is null and ${t.replies} is null and ${t.reposts} is null and ${t.quotes} is null and ${t.bookmarks} is null and ${t.views} is null)`,
+    ),
+  ],
+);
+
+// One row per account per UTC day: the follower count. History exists only from the day Spectravo started counting (nothing is back-filled).
+export const accountSnapshots = pgTable(
+  "account_snapshots",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    // the UTC date of the read
+    day: date("day", { mode: "string" }).notNull(),
+    followers: bigint("followers", { mode: "number" }).notNull(),
+    readAt: timestamptz("read_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // the first read of the day wins; a later one is ignored
+    unique("account_snapshots_connection_day_unique").on(t.connectionId, t.day),
+    index("account_snapshots_connection_idx").on(t.workspaceId, t.connectionId, t.day),
+    foreignKey({
+      name: "account_snapshots_connection_fk",
+      columns: [t.workspaceId, t.connectionId],
+      foreignColumns: [connections.workspaceId, connections.id],
+    }).onDelete("cascade"),
+    check("account_snapshots_followers_not_negative", sql`${t.followers} >= 0`),
+  ],
+);
+
+// The cost ledger and the call log: one row per platform call. No error-text column: only the closed words and the status number (R11).
+export const analyticsReads = pgTable(
+  "analytics_reads",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id").notNull(),
+    kind: text("kind").notNull(),
+    mode: text("mode").notNull(),
+    requestedAt: timestamptz("requested_at").notNull().defaultNow(),
+    finishedAt: timestamptz("finished_at"),
+    // the closed list of READ_OUTCOMES; `reserved` is the in-flight row
+    outcome: text("outcome").notNull(),
+    httpStatus: integer("http_status"),
+    asked: integer("asked"),
+    returned: integer("returned"),
+    // an estimate in whole micro-dollars ($0.005 = 5000), never X's bill; Bluesky reads are 0
+    estMicroUsd: bigint("est_micro_usd", { mode: "number" }).notNull().default(0),
+    priceBasis: text("price_basis"),
+  },
+  (t) => [
+    index("analytics_reads_connection_idx").on(t.workspaceId, t.connectionId, t.requestedAt.desc()),
+    index("analytics_reads_kind_idx").on(t.workspaceId, t.kind, t.requestedAt),
+    foreignKey({
+      name: "analytics_reads_connection_fk",
+      columns: [t.workspaceId, t.connectionId],
+      foreignColumns: [connections.workspaceId, connections.id],
+    }).onDelete("cascade"),
+    check("analytics_reads_kind_known", oneOf(t.kind, READ_KINDS)),
+    check("analytics_reads_mode_known", oneOf(t.mode, READ_MODES)),
+    check("analytics_reads_outcome_known", oneOf(t.outcome, READ_OUTCOMES)),
+    check("analytics_reads_estimate_not_negative", sql`${t.estMicroUsd} >= 0`),
+    // an estimate above 0 says where its price came from
+    check("analytics_reads_estimate_has_basis", sql`${t.estMicroUsd} = 0 or ${t.priceBasis} is not null`),
+  ],
+);
+
+// What the reader remembers per connection (one row, made by the worker with insert ... on conflict do nothing before any lock). The per-connection
+// columns are shared by both kinds (the token and the credit); the 12 per-kind columns carry the prefix `posts_` and `followers_` (S-254 G1): only an
+// answer of the same kind resets that kind's failures or streak or clears its stop. What each outcome writes into them is src/lib/analytics/read-state.ts.
+export const analyticsState = pgTable(
+  "analytics_state",
+  {
+    connectionId: uuid("connection_id").primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // any kind read something
+    lastOkAt: timestamptz("last_ok_at"),
+    // why the whole connection is not read (`unreadable` is per kind, below, and is NOT a value here)
+    stopReason: text("stop_reason"),
+    // credits_empty: the next 6-hourly try; cleared with stop_reason by any HTTP answer that is not 402
+    stopRetryAt: timestamptz("stop_retry_at"),
+    // the connection row's updated_at when login_rejected was set (it clears only when that row changes)
+    stopConnectionUpdatedAt: timestamptz("stop_connection_updated_at"),
+    // the 401 chain cap per UTC day (X, Part 2)
+    chainsDay: date("chains_day", { mode: "string" }),
+    chainsToday: integer("chains_today").notNull().default(0),
+    // per kind: posts
+    postsFailures: integer("posts_failures").notNull().default(0),
+    postsNextTryAt: timestamptz("posts_next_try_at"),
+    postsLastOutcome: text("posts_last_outcome"),
+    postsUnreadableStreak: integer("posts_unreadable_streak").notNull().default(0),
+    // not null = the posts `unreadable` stop is armed; the value is READER_VERSION when it was armed
+    postsUnreadableVersion: integer("posts_unreadable_version"),
+    // the one retry, earliest time; null with a version set = no retry left
+    postsUnreadableRetryAt: timestamptz("posts_unreadable_retry_at"),
+    // per kind: followers (its failures count within one UTC day, S-279 J1)
+    followersFailures: integer("followers_failures").notNull().default(0),
+    followersNextTryAt: timestamptz("followers_next_try_at"),
+    followersLastOutcome: text("followers_last_outcome"),
+    followersUnreadableStreak: integer("followers_unreadable_streak").notNull().default(0),
+    followersUnreadableVersion: integer("followers_unreadable_version"),
+    followersUnreadableRetryAt: timestamptz("followers_unreadable_retry_at"),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "analytics_state_connection_fk",
+      columns: [t.workspaceId, t.connectionId],
+      foreignColumns: [connections.workspaceId, connections.id],
+    }).onDelete("cascade"),
+    check("analytics_state_stop_reason_known", sql`${t.stopReason} is null or ${oneOf(t.stopReason, STOP_REASONS)}`),
+    check("analytics_state_chains_not_negative", sql`${t.chainsToday} >= 0`),
+    check("analytics_state_posts_failures_not_negative", sql`${t.postsFailures} >= 0 and ${t.postsUnreadableStreak} >= 0`),
+    check("analytics_state_followers_failures_not_negative", sql`${t.followersFailures} >= 0 and ${t.followersUnreadableStreak} >= 0`),
+    check("analytics_state_posts_outcome_known", sql`${t.postsLastOutcome} is null or ${oneOf(t.postsLastOutcome, READ_OUTCOMES)}`),
+    check("analytics_state_followers_outcome_known", sql`${t.followersLastOutcome} is null or ${oneOf(t.followersLastOutcome, READ_OUTCOMES)}`),
+    // a retry date only exists while the stop is armed (a version is set)
+    check("analytics_state_posts_retry_needs_stop", sql`${t.postsUnreadableRetryAt} is null or ${t.postsUnreadableVersion} is not null`),
+    check("analytics_state_followers_retry_needs_stop", sql`${t.followersUnreadableRetryAt} is null or ${t.followersUnreadableVersion} is not null`),
+  ],
+);

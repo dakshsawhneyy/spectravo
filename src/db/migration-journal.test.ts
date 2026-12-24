@@ -41,6 +41,7 @@ describe("S-142 N1: the committed migrations are in an order every already-migra
       "0006_s136_totp",
       "0007_s139_known_browsers",
       "0008_m5b_cost",
+      "0009_s283_analytics",
     ]);
     const at4 = j.entries[4].when;
     for (const e of j.entries.slice(5)) expect(e.when, e.tag).toBeGreaterThan(at4);

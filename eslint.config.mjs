@@ -13,7 +13,8 @@ const eslintConfig = defineConfig([
   // src/lib/provider-http.ts is deliberately OUTSIDE these folders: it is the one
   // file allowed to call the real fetch. Tests may use fetch to talk to their fakes.
   {
-    files: ["src/providers/**/*.{ts,tsx,mts}", "src/worker/**/*.{ts,tsx,mts}", "src/lib/oauth/**/*.{ts,tsx,mts}"],
+    // S-283 (design S-234 N5): the analytics logic (src/lib/analytics) never calls a platform itself; the readers it is handed do, through providerFetch.
+    files: ["src/providers/**/*.{ts,tsx,mts}", "src/worker/**/*.{ts,tsx,mts}", "src/lib/oauth/**/*.{ts,tsx,mts}", "src/lib/analytics/**/*.{ts,tsx,mts}"],
     ignores: ["**/*.test.ts"],
     rules: {
       "no-restricted-globals": ["error", { name: "fetch", message: FETCH_BANNED }],
