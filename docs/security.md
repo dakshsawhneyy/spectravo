@@ -142,7 +142,7 @@ and the cookie". It is not a change a stranger can cause: it needs the cookie, a
 * *Session check:* an action marked "yes" and every non-GET route handler must contain `const x = await getCurrentUser();` followed by a refusal on
   `x` (`if (!x) ...`, or the `context(x)` form), in code: `void getCurrentUser()`, a bare `await getCurrentUser()` and a comment do not count.
   And every non-GET route handler is **called with no cookie** and must answer 401 or 403 **without having touched the database through `@/lib/db`** (a route that
-  writes through `getPool()`/`getDb()` first and checks the session after fails, S-199 R1; other ways to write are listed under *Not seen*); the code before the session check may not mention the database, a job queue or a network call.
+  writes through `getPool()`/`getDb()` first and checks the session after fails, S-199 R1; other ways to write are listed under *Not seen*); the code before the session check may not mention the database, a job queue or a network call (a test runs both halves over every non-GET route; the one named MCP route has no session, and its pinned form allows nothing at all before the token check).
 * *Not seen:* whether the refusal in a Server Action does the right thing (no handler is run for actions: their own tests do that); an action
   or route whose protection is not the session at all (the OAuth callback's one-time `state`: named in the test and checked once); data written by
   a page while it is drawn (a separate, coarser text check for `insert`/`update`/`delete` words); anything outside `src/app`; and, for the
