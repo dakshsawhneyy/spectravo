@@ -372,6 +372,15 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
     expect(lintWorkflow(".github/workflows/ci.yml", withEnv)).toEqual([]);
   });
 
+  it("wall 8 (S-275 L1): look-alike action owners and names are rejected (evil/deploy-pages, actions/deploy-pages-x, a bare name, no @)", () => {
+    const step = "      - id: deployment\n        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1\n";
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    for (const uses of [`evil/deploy-pages@${sha}`, `actions/deploy-pages-x@${sha}`, `xactions/deploy-pages@${sha}`, `deploy-pages@${sha}`, "actions/deploy-pages", `actions/deploy-pages/sub@${sha}`]) {
+      const bad = swap(pages, step, `      - id: deployment\n        uses: ${uses}\n`);
+      expect(joined(PAGES_PATH, bad), uses).toMatch(/job "deploy" may only run/);
+    }
+  });
+
   it("the deploy action stays pinned: a movable tag on it is rejected by the pin rule even inside the exception", () => {
     const bad = swap(pages, "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346", "actions/deploy-pages@v5");
     expect(joined(PAGES_PATH, bad)).toMatch(/not pinned/);
