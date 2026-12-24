@@ -79,7 +79,7 @@ export type SaveDraftResult =
 
 type Queryable = Pick<PoolClient, "query">;
 
-async function readSnapshot(db: Queryable, workspaceId: string, by: { postId: string } | { clientRequestId: string }): Promise<DraftSnapshot | null> {
+export async function readSnapshot(db: Queryable, workspaceId: string, by: { postId: string } | { clientRequestId: string }): Promise<DraftSnapshot | null> {
   const post = await db.query(
     "postId" in by
       ? "select id, client_request_id, revision, updated_at, body from posts where workspace_id = $1 and id = $2"
@@ -141,7 +141,7 @@ export async function listDrafts(workspaceId: string, limit = 50): Promise<Draft
 
 // ---- validation ----------------------------------------------------------------------------------
 
-type Normalised = { main: string; tabs: Array<{ platform: PlatformId; linked: boolean; included: boolean; body: string }> };
+export type Normalised = { main: string; tabs: Array<{ platform: PlatformId; linked: boolean; included: boolean; body: string }> };
 
 function validate(input: SaveDraftInput): { ok: true; value: Normalised } | { ok: false; code: "invalid" | "too_long"; message: string } {
   const invalid = (message: string) => ({ ok: false as const, code: "invalid" as const, message });
@@ -182,12 +182,14 @@ function validate(input: SaveDraftInput): { ok: true; value: Normalised } | { ok
   return { ok: true, value: { main, tabs } };
 }
 
+export { validate as normaliseDraftInput };
+
 function hasText(n: Normalised): boolean {
   return n.main.trim() !== "" || n.tabs.some((t) => !t.linked && t.body.trim() !== "");
 }
 
 /** Is what the server holds already exactly what this request would write? (Draft tabs the request mentions only.) */
-function sameContent(server: DraftSnapshot, n: Normalised): boolean {
+export function sameContent(server: DraftSnapshot, n: Normalised): boolean {
   if (server.main !== n.main) return false;
   for (const t of n.tabs) {
     const row = server.tabs.find((r) => r.platform === t.platform && r.threadPosition === 0);
@@ -299,7 +301,7 @@ async function saveInTransaction(client: PoolClient, input: SaveDraftInput, n: N
 }
 
 /** One row per platform, created once. A platform with no connected account gets pending_platform instead. */
-async function createTabRows(client: PoolClient, ws: string, postId: string, n: Normalised, platforms: readonly PlatformId[] = PLATFORM_IDS) {
+export async function createTabRows(client: PoolClient, ws: string, postId: string, n: Normalised, platforms: readonly PlatformId[] = PLATFORM_IDS) {
   // Prefer an active account; otherwise the oldest. (Several accounts per platform are not in the UI yet.)
   const conns = await client.query(
     `select distinct on (platform) id, platform from connections
@@ -321,7 +323,7 @@ async function createTabRows(client: PoolClient, ws: string, postId: string, n: 
 }
 
 /** Update the existing draft tabs IN PLACE (ids never change). Tabs that are not drafts are never written. */
-async function writeTabRows(client: PoolClient, ws: string, postId: string, n: Normalised) {
+export async function writeTabRows(client: PoolClient, ws: string, postId: string, n: Normalised) {
   const rows = await client.query(
     `select v.id, coalesce(c.platform, v.pending_platform) as platform
        from post_variants v
