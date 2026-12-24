@@ -3,6 +3,8 @@ import type { DocPage } from "../types";
 import { docPageInfo } from "../pages";
 
 const cmd = fact("readme.oneLine");
+// The one-line install with a name and a port in front of `sh`: the only form that works from a new, empty folder (S-277 F1).
+const secondCmd = cmd.replace(/\| sh$/, "| COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh");
 
 export const INSTALL: DocPage = {
   ...docPageInfo("install"),
@@ -116,7 +118,10 @@ export const INSTALL: DocPage = {
     { t: "h2", id: "port", text: "Port 3000 busy? A second copy?" },
     { t: "p", text: "If port 3000 is taken, the installer stops before it starts anything and prints the exact line to run again with the next port:" },
     { t: "code", lines: [fact("readme.port")] },
-    { t: "p", text: "The port is saved in `.env`, and the installer writes `APP_BASE_URL` with the same port. A second copy needs its own folder, its own name and its own port: `COMPOSE_PROJECT_NAME=spectravo2 SPECTRAVO_PORT=3001 sh install.sh`. Running the installer twice in the same folder is safe." },
+    { t: "p", text: "The port is saved in `.env`, and the installer writes `APP_BASE_URL` with the same port. Running the installer twice in the same folder is safe." },
+    { t: "p", text: "**A second copy** needs its own folder, its own name and its own port. Make a new, empty folder in your home folder and run the one-line install there, with the name and the port in front of `sh`:" },
+    { t: "code", caption: "Example names; use your own", lines: ["cd ~ && mkdir spectravo2 && cd spectravo2", secondCmd] },
+    { t: "p", text: `Do not run it in the first copy's folder: there the installer stops and says "${fact("sh.secondFolder")}" and changes nothing. The second copy is downloaded into \`spectravo2/spectravo\`; run its \`docker compose\` commands in that folder.` },
 
     { t: "h2", id: "remove", text: "Stopping and removing it" },
     {

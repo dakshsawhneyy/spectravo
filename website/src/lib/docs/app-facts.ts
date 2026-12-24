@@ -60,6 +60,7 @@ export const APP_FACTS: readonly AppFact[] = [
   { id: "sh.portName", file: "install.sh", text: "SPECTRAVO_PORT          host port for the web app (default 3000). Saved in .env, so it sticks." },
   { id: "sh.noKey", file: "install.sh", text: "A new key would not open the saved tokens in that database." },
   { id: "sh.putBack", file: "install.sh", text: "Put your old .env back (the one you backed up), then run this again." },
+  { id: "sh.secondFolder", file: "install.sh", text: "To make a second copy, run it in a different folder." },
   { id: "sh.safeTwice", file: "install.sh", text: "Every step is safe to run twice." },
   { id: "sh.keyNever", file: "install.sh", text: "The key is never printed and an existing key is never replaced." },
 
