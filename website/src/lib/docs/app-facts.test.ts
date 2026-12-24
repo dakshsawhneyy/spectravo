@@ -19,7 +19,7 @@ describe("the app's words quoted by the docs pages are really in the app", () =>
       } else if (f.absent.test(body)) problems.push(`${f.id}: ${f.file} now has what must be absent (${f.why})`);
     }
     expect(problems).toEqual([]);
-  });
+  }, 30_000); // about 30 files are read with `git show`, one process each: 3.5 s alone on Windows, over the 5 s default when the whole suite runs at once (S-287)
 
   it("says where it looked, and the list is not tiny (not vacuous)", () => {
     expect(APP_FACTS.length).toBeGreaterThan(90);
