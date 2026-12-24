@@ -88,6 +88,15 @@ export const EXPORT_COLUMNS: Record<string, Record<string, ColumnClass>> = {
   }),
   // A generic key/value store can hold anything, so both columns are secret until a key is promised to be harmless.
   settings: table({ left_out: "id, workspace_id, created_at, updated_at", secret: "key, value" }),
+  // S-283 (analytics design 4.3, Q12 default): the snapshot counts are NOT in the export for now. Moving a column to `exported` is a decision with a test.
+  // Four lines at the END of this block, away from the MCP tables (a different place, so the two branches do not touch adjacent lines).
+  post_metric_snapshots: table({ left_out: "id, workspace_id, post_variant_id, slot, status, read_at, likes, replies, reposts, quotes, bookmarks, views, source" }),
+  account_snapshots: table({ left_out: "id, workspace_id, connection_id, day, followers, read_at" }),
+  analytics_reads: table({ left_out: "id, workspace_id, connection_id, kind, mode, requested_at, finished_at, outcome, http_status, asked, returned, est_micro_usd, price_basis" }),
+  analytics_state: table({
+    left_out:
+      "connection_id, workspace_id, last_ok_at, stop_reason, stop_retry_at, stop_connection_updated_at, chains_day, chains_today, posts_failures, posts_next_try_at, posts_last_outcome, posts_unreadable_streak, posts_unreadable_version, posts_unreadable_retry_at, followers_failures, followers_next_try_at, followers_last_outcome, followers_unreadable_streak, followers_unreadable_version, followers_unreadable_retry_at, updated_at",
+  }),
 };
 
 /**

@@ -25,6 +25,7 @@ const TABLE_OF: Record<string, string> = {
   "0005_s136_login_attempts": "login_attempts",
   "0006_s136_totp": "recovery_codes",
   "0007_s139_known_browsers": "known_browsers",
+  "0009_s283_analytics": "post_metric_snapshots",
 };
 
 describe.skipIf(!url)("S-142 N1: migrating a database that already ran part of the history (real Postgres)", () => {
