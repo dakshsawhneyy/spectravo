@@ -1,11 +1,13 @@
 // S-293: the fixes for what the Skeptic found when he merged this branch into main (S-288 N1-N3 and the Infos). One describe per finding.
 // Each test names the finding it guards; the one-line mutant that proves it can fail is in work/builder/s293-report.md.
 import { describe, expect, it } from "vitest";
-import { APP_FACTS, fact } from "./app-facts";
+import fs from "node:fs";
+import path from "node:path";
+import { APP_FACTS, DOCS_WRITTEN_AGAINST, fact } from "./app-facts";
 import { DOCS } from "./content";
 import { factFound } from "./facts-check";
 import { plainText } from "./inline";
-import { readRepoFile } from "./repo-source";
+import { ROOT, readFromCommit, readRepoFile } from "./repo-source";
 import { pageStrings } from "./text";
 
 const lines = (slug: keyof typeof DOCS) => pageStrings(DOCS[slug]).map(plainText);
@@ -36,5 +38,17 @@ describe("S-288 N1: after main is merged, the words and files the pages name are
 
   it("the page writes the override meaning from the fact list (not typed a second time)", () => {
     expect(text("where-to-run")).toContain(fact("doc.override"));
+  });
+});
+
+describe("S-288 N1 (why it stayed hidden): the facts are read from the working tree, never from an older copy of the app", () => {
+  it("the commit the footer names is in this checkout's history (or not in the clone at all), so no fact is read with `git show` at an older commit", () => {
+    expect(readFromCommit, `the commit ${DOCS_WRITTEN_AGAINST.commit} is in the clone but is not below HEAD: merge main into this branch, or the facts check a tree that will never ship`).toBe(false);
+  });
+
+  it("readRepoFile gives exactly the bytes of the file on disk (not vacuous: a real file with real text)", () => {
+    const onDisk = fs.readFileSync(path.join(ROOT, "src/lib/status-words.ts"), "utf8");
+    expect(onDisk.length).toBeGreaterThan(1000);
+    expect(readRepoFile("src/lib/status-words.ts")).toBe(onDisk);
   });
 });
