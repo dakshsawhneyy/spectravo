@@ -65,7 +65,9 @@ export function appKeysReaderViolations(files: SourceFile[]): string[] {
 
 // ---- test 66 ------------------------------------------------------------------------------------------------------------------------
 
-const SSRF_SCOPE = (p: string) => !isTest(p) && (/^src\/providers\/(?:x|linkedin)[^/]*\.ts$/.test(p) || p.startsWith("src/lib/oauth/"));
+// S-283 (design 2.1a): the analytics reader for Bluesky's public host is in scope too, and may build its address from readUrl() / READ_HOSTS.
+const SSRF_SCOPE = (p: string) =>
+  !isTest(p) && (/^src\/providers\/(?:x|linkedin)[^/]*\.ts$/.test(p) || p === "src/providers/atproto-metrics.ts" || p.startsWith("src/lib/oauth/"));
 
 /** The text of the first argument of a call whose opening parenthesis is at `open`, or null when the call is not closed. */
 function firstArgument(text: string, open: number): string | null {
@@ -104,8 +106,8 @@ export function ssrfViolations(files: SourceFile[]): string[] {
     const code = stripComments(f.text);
     for (const m of code.matchAll(/\bproviderFetch\s*\(/g)) {
       const arg = firstArgument(code, m.index! + m[0].length - 1);
-      if (arg === null || !/\bplatformUrl\s*\(|\bPLATFORM_HOSTS\b/.test(arg)) {
-        out.push(`${f.path}: providerFetch(${(arg ?? "?").trim().slice(0, 60)}...) is not built from platformUrl() / PLATFORM_HOSTS`);
+      if (arg === null || !/\bplatformUrl\s*\(|\bPLATFORM_HOSTS\b|\breadUrl\s*\(|\bREAD_HOSTS\b/.test(arg)) {
+        out.push(`${f.path}: providerFetch(${(arg ?? "?").trim().slice(0, 60)}...) is not built from platformUrl() / PLATFORM_HOSTS (or readUrl() / READ_HOSTS)`);
       }
     }
   }

@@ -138,3 +138,33 @@ describe("test 60: the paid-mode folder cannot reach a self-host build", () => {
     expect(hostedImportViolations([f("src/lib/feature.ts", `import { x } from "@/lib/self-hosted-notes";\n// import y from "@/hosted/z";`)])).toEqual([]);
   });
 });
+
+// S-283 (analytics design 2.1a, test 25): rule 66 also covers the analytics reader for Bluesky's public host, which must use readUrl() / READ_HOSTS.
+describe("test 66 canary: the SSRF rule covers the analytics reader (atproto-metrics.ts)", () => {
+  const src = (path: string, call: string) =>
+    ssrfViolations([f(path, `import { providerFetch } from "@/lib/provider-http";\nexport async function a(id: string, url: string) { return ${call}; }`)]);
+  const P = "src/providers/atproto-metrics.ts";
+
+  it.each([
+    ["a literal address", "providerFetch('https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts')"],
+    ["a variable", "providerFetch(url, { method: 'GET' })"],
+    ["a template of stored values", "providerFetch(`https://public.api.bsky.app/xrpc/x?actor=${id}`)"],
+    ["the PDS address", "providerFetch(process.env.BLUESKY_SERVICE_URL + '/xrpc/x')"],
+  ])("catches %s", (_n, call) => {
+    expect(src(P, call).length).toBe(1);
+  });
+
+  it.each([
+    ["readUrl", "providerFetch(readUrl('bluesky', '/xrpc/app.bsky.actor.getProfile', new URLSearchParams({ actor: id })), { method: 'GET' })"],
+    ["a multi-line readUrl", "providerFetch(\n  readUrl('bluesky', '/xrpc/app.bsky.feed.getPosts', params),\n  { method: 'GET' },\n)"],
+    ["the read host table", "providerFetch(READ_HOSTS.bluesky.appview)"],
+  ])("accepts %s", (_n, call) => {
+    expect(src(P, call)).toEqual([]);
+  });
+
+  it("is limited to that one file: the Bluesky PUBLISHING provider keeps its own host rules, other new files are not scanned", () => {
+    expect(src("src/providers/bluesky.ts", "providerFetch(url)")).toEqual([]);
+    expect(src("src/providers/atproto-metrics.test.ts", "providerFetch(url)")).toEqual([]);
+    expect(src("src/providers/atproto-metrics-extra.ts", "providerFetch(url)")).toEqual([]);
+  });
+});
