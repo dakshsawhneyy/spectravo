@@ -121,6 +121,28 @@ describe.skipIf(!url)("S-270 A2 token library (real Postgres)", () => {
     expect(await t.listTokens(other.workspaceId, other.userId)).toHaveLength(1);
   });
 
+  // S-289 L8 (Skeptic S-271 mutant X5): the list tests used two WORKSPACES, so `where workspace_id = $1 and $2::uuid is not null` (every person's tokens of the
+  // workspace) survived the whole suite. Two PEOPLE in ONE workspace: each sees only his own names, prefixes, scopes and last use.
+  it("two people in ONE workspace: listTokens shows only the signed-in person's tokens (name, prefix, scope, use), and revoke / revoke-all stay inside the person", async () => {
+    const me = await person();
+    const userB = (await pool.query("insert into users (workspace_id, email, password_hash) values ($1, $2, 'scrypt$x') returning id", [me.workspaceId, `b-${randomUUID()}@example.test`])).rows[0].id as string;
+    const other = { workspaceId: me.workspaceId, userId: userB };
+    const mineA = await mk(me, { name: "A's laptop", scope: "read" });
+    const theirs = await mk(other, { name: "B's secret project", scope: "read_draft" });
+    const theirs2 = await mk(other, { name: "B's second", scope: "read" });
+    const mine = await t.listTokens(me.workspaceId, me.userId);
+    expect(mine.map((x) => x.id)).toEqual([mineA.id]);
+    expect(JSON.stringify(mine)).not.toContain("secret project");
+    expect(JSON.stringify(mine)).not.toContain(theirs.prefix);
+    const his = await t.listTokens(other.workspaceId, other.userId);
+    expect(his.map((x) => x.id).sort()).toEqual([theirs.id, theirs2.id].sort());
+    expect(JSON.stringify(his)).not.toContain("A's laptop");
+    expect(await t.revokeToken(me.workspaceId, me.userId, theirs.id)).toBe(false);
+    expect(await t.revokeAllTokens(me.workspaceId, me.userId)).toBe(1);
+    expect(await t.verifyToken(theirs.token)).not.toBeNull();
+    expect((await t.listTokens(other.workspaceId, other.userId)).every((x) => x.state === "live")).toBe(true);
+  });
+
   it("a person that does not exist gets no token and no row", async () => {
     const p = await person();
     expect(await t.createToken({ workspaceId: p.workspaceId, userId: randomUUID(), name: "ghost", scope: "read", expiryDays: 90 })).toEqual({ ok: false, reason: "no_user" });
