@@ -2,7 +2,8 @@ import { GitHubIcon } from "./icons";
 import { Logo } from "./logo";
 import { MobileMenu } from "./mobile-menu";
 import { ThemeToggle } from "./theme-toggle";
-import { REPO_URL } from "~/lib/site";
+import { REPO_URL, withBase } from "~/lib/site";
+import { DOCS_HOME } from "~/lib/docs/pages";
 
 const NAV = [
   { href: "#how", label: "How it works" },
@@ -13,7 +14,7 @@ const NAV = [
 
 /** `home` is the front page's URL (with the base path). Leave it out on the front page itself, where "#how" is enough. */
 export function Header({ home = "" }: { home?: string }) {
-  const nav = NAV.map((n) => ({ ...n, href: `${home}${n.href}` }));
+  const nav = [...NAV.map((n) => ({ ...n, href: `${home}${n.href}` })), { href: withBase(DOCS_HOME.path), label: "Docs" }];
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/80 backdrop-blur-xl">
       <div className="wrap flex h-16 items-center justify-between gap-4">

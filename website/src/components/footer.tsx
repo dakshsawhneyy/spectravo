@@ -2,6 +2,7 @@ import { buddies } from "~/lib/assets";
 import { Logo } from "./logo";
 import { REPO_URL, repoFile, FIRST_POST_URL, withBase } from "~/lib/site";
 import { TOOL_PAGES } from "~/lib/tools/pages";
+import { DOCS_HOME, DOC_PAGES } from "~/lib/docs/pages";
 
 /** `home` is the front page's URL (with the base path); leave it out on the front page, where "#how" is enough. */
 export function Footer({ home = "" }: { home?: string }) {
@@ -18,6 +19,16 @@ export function Footer({ home = "" }: { home?: string }) {
             {TOOL_PAGES.map((t) => (
               <a key={t.slug} className="py-1 text-muted hover:text-fg" href={withBase(t.path)}>
                 {t.linkText}
+              </a>
+            ))}
+          </nav>
+          <nav aria-label="Docs" className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+            <a className="font-mono text-[12px] uppercase tracking-wider text-faint hover:text-fg" href={withBase(DOCS_HOME.path)}>
+              Docs
+            </a>
+            {DOC_PAGES.map((p) => (
+              <a key={p.slug} className="py-1 text-muted hover:text-fg" href={withBase(p.path)}>
+                {p.linkText}
               </a>
             ))}
           </nav>

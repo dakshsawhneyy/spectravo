@@ -1,6 +1,7 @@
 import { Art } from "./art";
 import { PlusIcon } from "./icons";
 import { MAX_ATTEMPTS } from "~/lib/demo-states";
+import { FAQ_HOSTED } from "~/lib/docs/faq-hosted";
 
 type Verdict = "yes" | "no" | "partly" | "notyet" | "undecided" | "today" | "local" | "agpl";
 
@@ -34,6 +35,11 @@ const FAQS: { q: string; v: Verdict; a: string }[] = [
     q: "Where are my logins stored?",
     v: "local",
     a: "In your own database, encrypted (AES-256-GCM) with a key that lives in your own .env file. They only leave your machine to talk to the platform itself.",
+  },
+  {
+    q: FAQ_HOSTED.q,
+    v: "no",
+    a: FAQ_HOSTED.a,
   },
   {
     q: "Will there be a paid version?",

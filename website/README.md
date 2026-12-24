@@ -86,3 +86,18 @@ contact address and the retention rule, then the three values are filled in. Go-
 on, the metadata fields are stored (send one real test sign-up from a throw-away address), and the cookie line in the privacy text still
 matches what Buttondown's own page does. Nothing secret is involved (the username is public).
 Never commit a subscriber export.
+
+## Docs pages (`/docs/`, S-276)
+
+Seven static pages for people who run Spectravo themselves: a front page, Install, Where to run it, Connect Bluesky, Connect LinkedIn, Connect X (says plainly it is **not available yet**) and Troubleshooting. Like the tool pages, the words are data, not JSX: `src/lib/docs/content/*.ts` (the sentences), `pages.ts` (title, description, path of each page: the one list), `src/components/docs/*` (only draws it).
+
+How a page cannot say something false:
+
+- **Quotes come from the app.** Every sentence the pages quote from Spectravo (error messages, wizard steps, README, `install.sh`) is one entry in `src/lib/docs/app-facts.ts` with the file it comes from, and pages read it with `fact("id")`. `app-facts.test.ts` checks each one is still in that file: in the working tree, and `s293-fixes.test.ts` fails when this checkout does not contain the commit the docs were written against (`DOCS_WRITTEN_AGAINST`, main 44310de): merge main into the branch first, because a branch cut earlier would otherwise be checked against an older copy of the app (S-288 N1). A shallow clone that does not have the commit reads the working tree. So when the app's words change, this test fails and names the sentence; update the page on purpose (and the commit in `DOCS_WRITTEN_AGAINST`).
+- **Quoted words are checked.** `docs-content.test.ts` fails on any sentence in "straight quotes" (12+ characters) that is not inside an app fact.
+- **Links.** `[text](/docs/x/)` (a docs page of the list), `[text](repo:path)` (a file of the repository on main, must exist) or `[text](https://...)` (must be in `src/lib/docs/verified-links.json`, re-read by `npm run check:sources`). Anything else fails.
+- **Not true today.** `src/lib/docs/not-true-yet.json` (for example "10 minutes", "X works", any hosted promise) and the tool pages' list; **jargon** in `src/lib/docs/plain-words.json`. Both are tested on the data and again by `check:export` on the built HTML.
+- **Status is one list.** The front page's table is built from `PLATFORMS` in `src/lib/site.ts`.
+- `check:export` also requires every page in `pages.ts` to exist in `out/`, one H1, title, description, canonical, no form, no outside script or image, and every outside link on the list (or a repository file) with `rel="noopener"`.
+
+Screenshots: none yet. If any is added, it must come from a throw-away instance with fake data, be listed in `docs/image-manifest.json` as PENDING, and the page must still read well without it.
