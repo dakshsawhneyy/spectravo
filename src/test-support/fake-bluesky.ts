@@ -201,9 +201,9 @@ export class FakeBluesky {
         // that FOLLOWED the redirect would see a "proven failure" (the M-1 trap).
         return this.send(res, 400, { error: "InvalidRequest", message: "you should not be here" });
       case "/xrpc/app.bsky.feed.getPosts":
-        return this.publicGetPosts(res, url);
+        return this.afterPublicDelay(() => this.publicGetPosts(res, url));
       case "/xrpc/app.bsky.actor.getProfile":
-        return this.publicGetProfile(res, url);
+        return this.afterPublicDelay(() => this.publicGetProfile(res, url));
       default:
         return this.send(res, 404, { error: "MethodNotImplemented", message: "no such method" });
     }
@@ -230,6 +230,13 @@ export class FakeBluesky {
   publicRequests(route?: "getPosts" | "getProfile"): FakeRequest[] {
     const names = route === "getPosts" ? ["/xrpc/app.bsky.feed.getPosts"] : route === "getProfile" ? ["/xrpc/app.bsky.actor.getProfile"] : ["/xrpc/app.bsky.feed.getPosts", "/xrpc/app.bsky.actor.getProfile"];
     return this.requests.filter((r) => names.some((n) => r.path.startsWith(n)));
+  }
+
+  /** a slow public host (S-299: a second worker starts while the first one's call is in flight) */
+  publicDelayMs = 0;
+  private afterPublicDelay(answer: () => void): void {
+    if (this.publicDelayMs > 0) setTimeout(answer, this.publicDelayMs);
+    else answer();
   }
 
   private scripted(route: "getPosts" | "getProfile", url: URL): PublicAnswer | undefined {

@@ -20,3 +20,13 @@ export function utcDay(d: Date): string {
 export function sameUtcDay(a: Date, b: Date): boolean {
   return startOfUtcDay(a).getTime() === startOfUtcDay(b).getTime();
 }
+
+/** 00:00 UTC on the 1st of the month `d` falls in (the monthly cap is our own accounting window: the UTC calendar month, design 3.3). */
+export function startOfUtcMonth(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
+/** 00:00 UTC on the 1st of the NEXT month (when a reached monthly cap lets reading start again, R12). */
+export function nextUtcMonth(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+}
