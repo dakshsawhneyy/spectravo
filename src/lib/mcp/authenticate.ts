@@ -1,14 +1,30 @@
 // Who is calling /api/mcp, and what an answer that is not the protocol's own looks like (S-270 A3, B3, B6; work/builder/mcp-design.md 2.3, 3.2).
 //
-// The ORDER is the design: (1) header rules, no database; (2) the token lookup, one indexed query; (3) only then the body is read, through a counter that
-// stops at MCP_BODY_MAX_BYTES. An unauthenticated caller never makes the server read a body, and costs at most one header parse and one query.
+// The ORDER of the checks is the design: (0) the Host allow-list; (1) header rules, no database; (2) the token lookup, one indexed query; (3) only then does
+// OUR code read the body, through a counter that stops at MCP_BODY_MAX_BYTES. An unauthenticated caller makes OUR code read no body at all, and costs at
+// most a few header checks and one query.
+//
+// What is true about the BODY AS THE SERVER SEES IT (S-289 F1, found by the Skeptic in S-271): Next.js (16.4.6) does not hand a request to a route handler
+// until the whole body has arrived, IF the request went through src/proxy.ts: it clones the body for the proxy (up to 10 MB buffered) and waits for its end.
+// That is why `/api/mcp` is OUTSIDE the proxy's matcher (src/proxy.ts, an exact exception pinned by src/lib/csrf.test.ts): the route is then called as soon as
+// the HEADERS are in, and a refusal (401, 400, 403, the 413 for a Content-Length over the limit) is sent without waiting for the body. scripts/check-built-app.mjs
+// proves this on the real built server with a slow body. The proxy's two jobs for this route are done here instead: the Host allow-list (step 0) and the
+// browser-header rule (step 1, stricter than the proxy's CSRF check: ANY Origin, Cookie or Sec-Fetch-Site header is refused). What this does NOT do: Node
+// still receives the bytes a client chooses to send on the connection; the route just never asks for them before the token is known.
 //
 // This file never calls getCurrentUser(), never reads or sets a cookie (the token is the ONLY credential on this route; a cookie is refused), never
 // logs, and no answer repeats a header or body value of the request.
+import { hostRefusedText, isAllowedHost } from "@/lib/host-allow";
 import { MCP_BODY_MAX_BYTES } from "@/lib/mcp/limits";
 import { parseBearer, verifyToken, type VerifiedToken } from "@/lib/mcp/tokens";
 
-export type McpRefusal = { ok: false; status: 401 | 403 | 413 | 429 | 503; reason: "unauthorized" | "browser_headers" | "too_large" | "capped" | "unavailable"; message?: string; retryAfterSeconds?: number };
+export type McpRefusal = {
+  ok: false;
+  status: 400 | 401 | 403 | 413 | 429 | 503;
+  reason: "host_not_allowed" | "unauthorized" | "browser_headers" | "too_large" | "capped" | "unavailable";
+  message?: string;
+  retryAfterSeconds?: number;
+};
 export type McpAuth = { ok: true; token: VerifiedToken } | McpRefusal;
 
 /**
@@ -19,6 +35,8 @@ export type McpAuth = { ok: true; token: VerifiedToken } | McpRefusal;
 const BROWSER_HEADERS = ["origin", "cookie", "sec-fetch-site"] as const;
 
 export async function authenticateMcp(request: Request): Promise<McpAuth> {
+  // Step 0: the Host allow-list (DNS rebinding), the one job of src/proxy.ts that this route needs and no longer gets from it (see the header).
+  if (!isAllowedHost(request.headers, process.env)) return { ok: false, status: 400, reason: "host_not_allowed" };
   for (const h of BROWSER_HEADERS) if (request.headers.has(h)) return { ok: false, status: 403, reason: "browser_headers" };
   const raw = parseBearer(request.headers.get("authorization"));
   if (raw === null) return { ok: false, status: 401, reason: "unauthorized" };
@@ -47,6 +65,12 @@ export function jsonResponse(status: number, body: string, extra: Record<string,
 /** The answer to a refusal. Unknown, revoked, expired, ended-by-password and malformed tokens all get the SAME status, headers and body. */
 export function refuse(r: McpRefusal, id: unknown = null): Response {
   switch (r.reason) {
+    case "host_not_allowed":
+      // The same plain page and the same marker header as the proxy's refusal for every other route (src/proxy.ts): a fixed text, no request value.
+      return new Response(hostRefusedText(process.env), {
+        status: 400,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Spectravo-Refused": "host_not_allowed" },
+      });
     case "unauthorized":
       return jsonResponse(401, rpcErrorBody(-32001, "Unauthorized.", id), { "WWW-Authenticate": "Bearer" });
     case "browser_headers":
@@ -62,7 +86,8 @@ export function refuse(r: McpRefusal, id: unknown = null): Response {
 
 /**
  * The request body, read through a counter that stops at `max` bytes (a streamed body has no Content-Length to trust). `null` = over the limit.
- * Only called after the token is known: an unauthenticated caller never gets this far.
+ * Only called after the token is known: an unauthenticated caller never gets this far, so this code never pulls a byte of its body. (The route is outside
+ * the proxy's matcher, so Next.js has not already buffered the body either: see the header of this file.)
  */
 export async function readBodyLimited(request: Request, max: number = MCP_BODY_MAX_BYTES): Promise<Uint8Array | null> {
   if (!request.body) return new Uint8Array(0);

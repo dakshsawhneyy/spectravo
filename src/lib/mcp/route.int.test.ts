@@ -21,7 +21,7 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
   const toolCall = (name: string) => ({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: {} } });
 
   function post(token: string | null, body: unknown, headers: Record<string, string> = {}, raw?: BodyInit | null): Request {
-    const h: Record<string, string> = { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers };
+    const h: Record<string, string> = { host: "localhost:3000", "content-type": "application/json", accept: "application/json, text/event-stream", ...headers };
     if (token !== null) h.authorization = `Bearer ${token}`;
     return new Request("http://localhost:3000/api/mcp", { method: "POST", headers: h, body: raw !== undefined ? raw : JSON.stringify(body) });
   }
@@ -118,7 +118,7 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
       post(null, INIT, { authorization: `Basic ${c.token}` }),
       post(null, INIT, { authorization: `Bearer ${c.token}x` }),
       post(null, INIT, { authorization: "Bearer " }),
-      new Request(`http://localhost:3000/api/mcp?token=${c.token}&access_token=${c.token}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(INIT) }),
+      new Request(`http://localhost:3000/api/mcp?token=${c.token}&access_token=${c.token}`, { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify(INIT) }),
     ];
     for (const req of cases) {
       const res = await route.POST(req);
@@ -161,6 +161,47 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(await countRows(c.id)).toBe(0);
   });
 
+  // S-289 F1: step 0. /api/mcp is outside the proxy's matcher (a request that goes through the proxy is not handed to a route until its whole body has arrived),
+  // so the route does the proxy's Host check itself, FIRST: before the header rules and before any query.
+  it("step 0: a Host that is not one of ours (another name, a wrong port, a trailing dot, user info, a list, an empty or no Host at all) is the plain 400 `host_not_allowed`, even with a valid token and even with an Origin, with no database query and nothing of the request in the answer; our own forms pass", async () => {
+    const saved = { PORT: process.env.PORT, SPECTRAVO_PORT: process.env.SPECTRAVO_PORT, APP_BASE_URL: process.env.APP_BASE_URL };
+    delete process.env.PORT;
+    delete process.env.SPECTRAVO_PORT;
+    delete process.env.APP_BASE_URL;
+    const c = await newToken();
+    const spy = vi.spyOn(pool, "query");
+    const connect = vi.spyOn(pool, "connect");
+    try {
+      const q0 = spy.mock.calls.length;
+      const c0 = connect.mock.calls.length;
+      const bad = ["evil.example", "evil.example:3000", "localhost:3001", "localhost.:3000", "evil.example@localhost:3000", "localhost:3000, evil.example", "127.0.0.1", "localhost", ""];
+      const asked: Request[] = bad.map((host) => post(c.token, PING, { host }));
+      asked.push(post(c.token, PING, { host: "evil.example:3000", origin: "http://evil.example:3000" })); // the Host rule comes before the Origin rule
+      // no Host header at all (HTTP/1.0 without one): `post()` always adds one, so build this request by hand
+      asked.push(new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${c.token}` }, body: JSON.stringify(PING) }));
+      for (const req of asked) {
+        const res = await route.POST(req);
+        const text = await res.text();
+        expect(res.status, req.headers.get("host") ?? "(no Host)").toBe(400);
+        expect(res.headers.get("x-spectravo-refused")).toBe("host_not_allowed");
+        expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(text).toContain("does not answer to this address");
+        expect(text).not.toContain("evil.example");
+        expect(text).not.toContain(c.token);
+      }
+      expect(spy.mock.calls.length).toBe(q0);
+      expect(connect.mock.calls.length).toBe(c0);
+      for (const host of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "LOCALHOST:3000"]) expect((await route.POST(post(c.token, PING, { host }))).status, host).toBe(200);
+    } finally {
+      spy.mockRestore();
+      connect.mockRestore();
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    expect(await countRows(c.id)).toBe(4); // the four calls with an accepted Host, and none of the refused ones
+  });
+
   it("Sec-Fetch-Mode, Sec-Fetch-Dest and Sec-Fetch-User alone are NOT refused (Node's own fetch sends Sec-Fetch-Mode: cors); a valid token gets 200", async () => {
     const c = await newToken();
     const hsOk: Record<string, string>[] = [{ "sec-fetch-mode": "cors" }, { "sec-fetch-dest": "empty" }, { "sec-fetch-user": "?1" }, { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "accept-language": "*", "user-agent": "node" }];
@@ -189,7 +230,7 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(connect.mock.calls.length).toBe(c0);
     // no Content-Length (a stream): the counter cuts it
     const stream = new ReadableStream<Uint8Array>({ start(ctl) { ctl.enqueue(new TextEncoder().encode(big.slice(0, 200_000))); ctl.enqueue(new TextEncoder().encode(big.slice(200_000))); ctl.close(); } });
-    const streamed = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${c.token}` }, body: stream, duplex: "half" } as RequestInit);
+    const streamed = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${c.token}` }, body: stream, duplex: "half" } as RequestInit);
     expect((await route.POST(streamed)).status).toBe(413);
     spy.mockRestore();
     connect.mockRestore();
@@ -201,11 +242,11 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
 
   it("an unauthenticated caller never makes the server read the body (the stream is not pulled)", async () => {
     const stream = new ReadableStream<Uint8Array>({ pull(ctl) { ctl.enqueue(new TextEncoder().encode("{}")); ctl.close(); } });
-    const req = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${t.newToken().token}` }, body: stream, duplex: "half" } as RequestInit);
+    const req = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json", authorization: `Bearer ${t.newToken().token}` }, body: stream, duplex: "half" } as RequestInit);
     expect((await route.POST(req)).status).toBe(401);
     expect(req.bodyUsed).toBe(false); // nobody took a reader on the body
     const known = await newToken();
-    const ok = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${known.token}` }, body: JSON.stringify(PING) });
+    const ok = new Request("http://localhost:3000/api/mcp", { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${known.token}` }, body: JSON.stringify(PING) });
     expect((await route.POST(ok)).status).toBe(200);
     expect(ok.bodyUsed).toBe(true); // the control: with a good token the body IS read, so the check above can fail
   });

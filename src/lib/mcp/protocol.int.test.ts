@@ -20,6 +20,7 @@ describe.skipIf(!url)("S-270 A3 the real MCP client against the real route (real
   let ws: string;
   let userId: string;
   const seen: { method: string; headers: Record<string, string>; rpc: string | null }[] = [];
+  let savedPort: string | undefined;
 
   async function newToken() {
     const r = await t.createToken({ workspaceId: ws, userId, name: "protocol test", scope: "read_draft", expiryDays: 30 });
@@ -55,9 +56,15 @@ describe.skipIf(!url)("S-270 A3 the real MCP client against the real route (real
       res.end(Buffer.from(await out.arrayBuffer()));
     });
     await new Promise<void>((r) => http.listen(0, "127.0.0.1", r));
-    base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const port = (http.address() as AddressInfo).port;
+    base = `http://127.0.0.1:${port}`;
+    // S-289 F1: the route runs the Host allow-list itself, and the real server tells it its own port the way Next.js does (it writes PORT when it starts).
+    savedPort = process.env.PORT;
+    process.env.PORT = String(port);
   }, 60_000);
   afterAll(async () => {
+    if (savedPort === undefined) delete process.env.PORT;
+    else process.env.PORT = savedPort;
     await new Promise<void>((r) => http.close(() => r()));
     await pool.query("delete from workspaces where id = $1", [ws]);
   });

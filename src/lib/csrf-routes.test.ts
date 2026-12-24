@@ -178,7 +178,10 @@ describe("S-136 CSRF route inventory", () => {
         expect(/^not needed: one-time `state`/.test(r.csrf), r.key).toBe(true);
         continue;
       }
-      expect(isGet ? /^not needed: read-only/.test(r.csrf) : /^covered: proxy/.test(r.csrf), r.key).toBe(true);
+      // S-289 F1: the MCP route is outside the proxy (its body would otherwise be buffered before the route runs); its row says the ROUTE covers it, and
+      // csrf.test.ts pins the matcher exception and the route's own first step (the Host check).
+      const want = r.key === MCP ? /^covered: the route itself/ : /^covered: proxy/;
+      expect(isGet ? /^not needed: read-only/.test(r.csrf) : want.test(r.csrf), r.key).toBe(true);
     }
     // ...and the exception is used by that GET only, and that GET really does consume a state before it does anything (so the row is not a lie)
     expect(rows.filter((r) => r.csrf.startsWith("not needed: one-time")).map((r) => r.key)).toEqual([CALLBACK]);
@@ -285,7 +288,7 @@ describe("S-136 CSRF route inventory", () => {
         let status: number | string;
         dbTouches.length = 0;
         try {
-          const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m }), { params: Promise.resolve({ platform: "x" }) })) as Response;
+          const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m, headers: { host: "localhost:3000" } }), { params: Promise.resolve({ platform: "x" }) })) as Response;
           status = res.status;
         } catch (e) {
           status = `threw: ${(e as Error).message.slice(0, 80)}`;

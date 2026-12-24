@@ -343,21 +343,100 @@ try {
     await mcpRow("another Host (DNS rebinding) gets the plain 400 before anything else, even with a token", `evil.example:${port}`, { authorization: `Bearer ${fakeToken}` }, { status: 400, refused: "host_not_allowed" });
     await mcpRow("no Authorization header answers 401 with `WWW-Authenticate: Bearer` (the route is reached and refuses)", own1, {}, { status: 401, www: "Bearer" });
     await mcpRow("a malformed token answers the same 401", own1, { authorization: "Bearer not-a-token" }, { status: 401, www: "Bearer" });
-    await mcpRow("another site's Origin is refused by the proxy (403 origin_mismatch)", own1, { origin: "https://evil.example", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "origin_mismatch" });
-    await mcpRow("Sec-Fetch-Site: cross-site is refused by the proxy (403)", own1, { "sec-fetch-site": "cross-site", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "cross_site_fetch" });
-    await mcpRow("a cookie and no Origin is refused by the proxy (403)", own1, { cookie: "spectravo_session=fake-value-for-this-check", authorization: `Bearer ${fakeToken}` }, { status: 403, refused: "no_origin_with_cookie" });
-    // the proxy lets the app's OWN Origin through; the ROUTE still refuses it (a browser must never use this door), and says nothing about the token
-    await mcpRow("the app's own Origin passes the proxy and the route itself answers 403 (no X-Spectravo-Refused: it is the route)", own1, { origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${fakeToken}` }, { status: 403 });
+    // S-289 F1: /api/mcp is OUTSIDE the proxy's matcher (a request that goes through the proxy is buffered whole before the route runs). Every 403 below is the
+    // ROUTE's own (its body says "AI clients", and there is no X-Spectravo-Refused header, which only the proxy sets); the route refuses ANY Origin, Cookie or
+    // Sec-Fetch-Site header, which is stricter than the proxy's CSRF check was.
+    for (const [label, extra] of [
+      ["another site's Origin", { origin: "https://evil.example" }],
+      ["Sec-Fetch-Site: cross-site", { "sec-fetch-site": "cross-site" }],
+      ["a cookie and no Origin", { cookie: "spectravo_session=fake-value-for-this-check" }],
+      ["the app's own Origin", { origin: `http://127.0.0.1:${port}` }],
+    ]) {
+      try {
+        const a = await mcp(own1, { ...extra, authorization: `Bearer ${fakeToken}` });
+        check(`MCP: ${label} is refused by the route itself (403, no X-Spectravo-Refused: the proxy is not in front of this route)`, a.status === 403 && !a.refused && /AI clients/.test(a.text) && !a.text.includes("evil.example") && !a.text.includes(fakeToken), `HTTP ${a.status}, refused header: ${a.refused ?? "none"}`);
+      } catch (e) {
+        check(`MCP: ${label} is refused by the route itself`, false, e.message);
+      }
+    }
+    // the exception in src/proxy.ts is EXACT: a longer path is still run through the proxy (its CSRF check answers, with its marker header)
+    for (const p2 of ["/api/mcpx", "/api/mcp/x"]) {
+      try {
+        const res = await fetch(`${own}${p2}`, { method: "POST", headers: { origin: "https://evil.example" }, body: "x" });
+        check(`MCP: POST ${p2} (not the route) still goes through the proxy: another site's Origin gets its 403 origin_mismatch`, res.status === 403 && res.headers.get("x-spectravo-refused") === "origin_mismatch", `HTTP ${res.status}, refused: ${res.headers.get("x-spectravo-refused") ?? "none"}`);
+      } catch (e) {
+        check(`MCP: POST ${p2} still goes through the proxy`, false, e.message);
+      }
+    }
+    // a Next-Action header on a POST to /api/mcp cannot reach a Server Action: the route answers it like any other request without a token (401, its own body)
     try {
-      const a = await mcp(own1, { origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${fakeToken}` });
-      check("MCP: that 403 comes from the route, not the proxy", a.status === 403 && !a.refused && /AI clients/.test(a.text), `refused header: ${a.refused ?? "none"}`);
+      const manifest = JSON.parse(readFileSync(path.join(root, ".next", "server", "server-reference-manifest.json"), "utf8"));
+      const actionId = Object.keys(manifest.node ?? {})[0];
+      if (!actionId) throw new Error("no Server Action id in the manifest to try");
+      const res = await fetch(`${own}/api/mcp`, { method: "POST", headers: { "next-action": actionId, "content-type": "text/plain;charset=UTF-8" }, body: "[]" });
+      const text = await res.text();
+      check("MCP: a POST to /api/mcp with a real Server Action id in Next-Action is answered by the route (401 Bearer), not by the action", res.status === 401 && res.headers.get("www-authenticate") === "Bearer" && /"jsonrpc":"2.0"/.test(text), `HTTP ${res.status}`);
     } catch (e) {
-      check("MCP: that 403 comes from the route, not the proxy", false, e.message);
+      check("MCP: a POST to /api/mcp with a real Server Action id in Next-Action is answered by the route", false, e.message);
     }
     await mcpRow("a Content-Length over 256 KB is 413 without a database (the token is only shaped right, and the database is not there)", own1, { authorization: `Bearer ${fakeToken}`, "content-length": String(300_000) }, { status: 413 }, "x".repeat(300_000));
     await mcpRow("a well-shaped token with no database behind it gets a fixed refusal, never a stack or the token", own1, { authorization: `Bearer ${fakeToken}` }, { status: 503 });
     await mcpRow("GET /api/mcp is 405 (no stream, no session)", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "GET");
     await mcpRow("DELETE /api/mcp is 405", own1, { authorization: `Bearer ${fakeToken}` }, { status: 405 }, null, "DELETE");
+    // S-289 F1 (Skeptic S-271): the answer must come BEFORE the body has arrived. A slow body (24 x 64 KB, one piece every 100 ms, about 2.4 s in all)
+    // is sent on a real socket; the check is how much of it the client had sent when the first byte of the answer came back. When a request that has a
+    // body goes through src/proxy.ts, Next.js buffers the whole body for the proxy and waits for its end before any route runs, so the answer then comes
+    // at the END of the body (all 24 pieces sent). /api/mcp is outside the proxy's matcher, so the route decides from the headers alone.
+    const slow = (host, headers, { pieces = 24, pieceBytes = 65_536, everyMs = 100, contentLength = null } = {}) =>
+      new Promise((resolve, reject) => {
+        const t0 = Date.now();
+        let sent = 0;
+        let answered = null;
+        const h = { host, "content-type": "application/json", accept: "application/json, text/event-stream", ...headers };
+        if (contentLength !== null) h["content-length"] = String(contentLength);
+        else h["transfer-encoding"] = "chunked";
+        const r = http.request({ host: "127.0.0.1", port, path: "/api/mcp", method: "POST", headers: h }, (res) => {
+          answered = { status: res.statusCode, ms: Date.now() - t0, sent };
+          res.resume();
+          res.on("end", () => {
+            clearInterval(timer);
+            r.destroy();
+            resolve(answered);
+          });
+        });
+        r.on("error", (e) => {
+          clearInterval(timer);
+          answered ? resolve(answered) : reject(e);
+        });
+        const piece = Buffer.alloc(pieceBytes, 120);
+        const timer = setInterval(() => {
+          if (sent >= pieces) {
+            clearInterval(timer);
+            r.end();
+            return;
+          }
+          sent++;
+          r.write(piece);
+        }, everyMs);
+      });
+    const slowRow = async (label, host, headers, wantStatus, opts) => {
+      try {
+        const a = await slow(host, headers, opts);
+        const pieces = opts?.pieces ?? 24;
+        const problems = [];
+        if (a.status !== wantStatus) problems.push(`HTTP ${a.status}, wanted ${wantStatus}`);
+        // answered with at most a quarter of the body sent: the answer did not wait for the body
+        if (a.sent > pieces / 4) problems.push(`the answer came after ${a.sent} of ${pieces} pieces had been sent (${a.ms} ms): the server waited for the body`);
+        check(`MCP slow body: ${label}`, problems.length === 0, problems.join("; ") || `HTTP ${a.status} after ${a.sent} of ${pieces} pieces, ${a.ms} ms`);
+      } catch (e) {
+        check(`MCP slow body: ${label}`, false, e.message);
+      }
+    };
+    await slowRow("no Authorization: 401 before the body arrives", own1, {}, 401);
+    await slowRow("a malformed token: 401 before the body arrives", own1, { authorization: "Bearer not-a-token" }, 401);
+    await slowRow("another Host (DNS rebinding): the plain 400 before the body arrives", `evil.example:${port}`, { authorization: `Bearer ${fakeToken}` }, 400);
+    await slowRow("the app's own Origin: the route's 403 before the body arrives", own1, { origin: `http://127.0.0.1:${port}`, authorization: `Bearer ${fakeToken}` }, 403);
+    await slowRow("a Content-Length over 256 KB: 413 before the body arrives (300 KB announced, trickled over one second)", own1, { authorization: `Bearer ${fakeToken}` }, 413, { contentLength: 300_000, pieces: 10, pieceBytes: 30_000 });
     try {
       const a = await mcp(own1, { authorization: `Bearer ${fakeToken}` });
       check("MCP: the answers are not cacheable", /no-store/.test(a.cache ?? ""), `cache-control: ${a.cache ?? "none"}`);
