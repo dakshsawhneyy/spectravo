@@ -166,7 +166,8 @@ export async function readBlueskyFollowers(input: { did: string; now?: Date }): 
   const a = await get("/xrpc/app.bsky.actor.getProfile", new URLSearchParams({ actor: input.did }), (s) => s === 200 || s === 400, input.now ?? new Date());
   if (a.kind === "unreachable") return { call: call("followers", "unreachable", null, 1, 0, 0, null), followers: null };
   if (a.status === 200) {
-    const n = isObject(a.json) ? count(a.json.followersCount) : null;
+    // the answer must be about the account asked for: a profile of another DID is not this account's count (R1: never a number that is not ours)
+    const n = isObject(a.json) && a.json.did === input.did ? count(a.json.followersCount) : null;
     if (n === null) return { call: call("followers", "unreadable", 200, 1, 0, 0, null), followers: null };
     return { call: call("followers", "ok", 200, 1, 1, 1, null), followers: n };
   }

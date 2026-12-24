@@ -438,6 +438,15 @@ describe("the reader against FakeBluesky over real HTTP", () => {
       }
     });
 
+    it("an answer about ANOTHER account (a different or missing `did`) is unreadable: a follower count that is not ours is never stored", async () => {
+      for (const extra of [{ did: OTHER_DID }, { did: undefined }, { did: 7 }]) {
+        fake.publicProfiles.set(DID, { followersCount: 55, extra });
+        const r = await read();
+        expect(r.followers, JSON.stringify(extra)).toBeNull();
+        expect(r.call.outcome).toBe("unreadable");
+      }
+    });
+
     it("the 400s are told apart by the answer's error NAME", async () => {
       fake.publicAccountStates.set(DID, "deactivated");
       expect((await read()).call).toMatchObject({ outcome: "account_deactivated", httpStatus: 400, countsForState: true });
