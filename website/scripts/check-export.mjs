@@ -5,6 +5,11 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import { checkExport } from "./lib/export-check.mjs";
 import { docsExpectedPaths } from "./lib/docs-paths.mjs";
+import { checkRecordPage } from "./lib/record-export-check.mjs";
+import { checkRecordDir } from "./lib/record-check.mjs";
+import { floorStatus } from "../src/lib/record/gate.mjs";
+import { BOXES, summarize } from "../src/lib/record/summary.mjs";
+import { PLATFORMS as RECORD_PLATFORMS } from "../src/lib/record/ledger-schema.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = process.argv[2] ?? path.join(here, "..", "out");
@@ -23,6 +28,27 @@ const docs = {
   repoBlobPrefix: "https://github.com/dakshsawhneyy/spectravo/blob/main/",
 };
 const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""), allowedExternal, forbiddenClaims, avoidWords, docs });
+// the report card (S-301): its data files against their own rules, then the built page against the ledger
+const websiteDir = path.join(here, "..");
+const data = checkRecordDir(websiteDir);
+const ledger = readJson("src", "data", "record-ledger.json");
+const recordPage = checkRecordPage(outDir, {
+  path: "/report-card/",
+  basePath: basePath ? `/${basePath}` : "",
+  origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""),
+  bannedPatterns: readJson("src", "lib", "record", "banned.json").banned,
+  forbiddenClaims: [...forbiddenClaims, ...docs.forbiddenClaims],
+  avoidWords: [...new Set([...avoidWords, ...docs.avoidWords])],
+  expected: summarize(ledger),
+  floorMet: floorStatus(ledger).met,
+  sentLinks: ledger.lines.filter((l) => l.link).map((l) => l.link),
+  repoPrefix: "https://github.com/dakshsawhneyy/spectravo/",
+  boxIds: BOXES.map((b) => b.id),
+  platformIds: RECORD_PLATFORMS,
+});
+errors.push(...data.errors.map((e) => `report card data: ${e}`), ...recordPage.errors);
+notes.push(...data.notes, ...recordPage.notes);
+for (const w of data.warnings) notes.push(`warning: ${w}`);
 for (const n of notes) console.log(n);
 console.log(`tool-page code checked in ${stats.toolChunks.length} file(s): ${stats.toolChunks.join(", ")}; ${stats.docsPages} docs page(s) checked`);
 if (errors.length) {

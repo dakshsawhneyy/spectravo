@@ -9,6 +9,7 @@ import { checkExport } from "./lib/export-check.mjs";
 // @ts-expect-error plain .mjs without types
 import { docsExpectedPaths } from "./lib/docs-paths.mjs";
 import { DOCS_HOME, DOC_PAGES } from "../src/lib/docs/pages";
+import { recordPageHtml } from "./record-page-fixture";
 
 const ORIGIN = "https://example.github.io";
 const GOOD_SOURCE = "https://docs.example.org/limits";
@@ -50,6 +51,7 @@ function site(over: { tool?: Record<string, string>; toolJs?: string; extraFiles
   put("tools/one/index.html", toolPage("one", over.tool));
   // every docs page the real list names; `over.docs` changes the install page only, `over.skipDocs` leaves one out
   for (const p of DOCS_PATHS) if (p !== over.skipDocs) put(`${p.replace(/^\//, "")}index.html`, docPage(p, p === "/docs/install/" ? over.docs : undefined));
+  put("report-card/index.html", recordPageHtml()); // the report card page, rendered from the committed (empty) ledger
   put("art/x.webp", "x");
   put("_next/static/chunks/a.css", `body{background:url(../media/f.woff2)}`);
   put("_next/static/media/f.woff2", "f");
@@ -113,7 +115,7 @@ describe("each planted fault is reported", () => {
     dirs.push(dir);
     fs.writeFileSync(path.join(dir, "index.html"), `<html><body><h1 id="top">Home</h1><a href="/tools/one/">one</a></body></html>`);
     fs.writeFileSync(path.join(dir, "tools/one/index.html"), fs.readFileSync(path.join(dir, "tools/one/index.html"), "utf8").replace(/\/spectravo\//g, "/"));
-    for (const p of DOCS_PATHS) {
+    for (const p of [...DOCS_PATHS, "/report-card/"]) {
       const f = path.join(dir, `${p.replace(/^\//, "")}index.html`);
       fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/\/spectravo\//g, "/"));
     }
