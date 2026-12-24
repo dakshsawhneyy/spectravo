@@ -13,7 +13,8 @@
 // still receives the bytes a client chooses to send on the connection; the route just never asks for them before the token is known.
 //
 // This file never calls getCurrentUser(), never reads or sets a cookie (the token is the ONLY credential on this route; a cookie is refused), never
-// logs, and no answer repeats a header or body value of the request.
+// logs, and no answer repeats a header or body value of the request EXCEPT the JSON-RPC `id` the client sent (a string or a number: the protocol requires it
+// to come back; a 2,000-character id comes back whole, JSON-escaped, in a `nosniff` answer, and only to a caller who has passed the header rules).
 import { hostRefusedText, isAllowedHost } from "@/lib/host-allow";
 import { MCP_BODY_MAX_BYTES } from "@/lib/mcp/limits";
 import { parseBearer, verifyToken, type VerifiedToken } from "@/lib/mcp/tokens";
@@ -53,7 +54,7 @@ export async function authenticateMcp(request: Request): Promise<McpAuth> {
 
 const SECURE_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Type": "application/json" } as const;
 
-/** A JSON-RPC style error body with a fixed message. `id` is only ever a number or a string the client sent, else null. */
+/** A JSON-RPC style error body with a fixed message. `id` is the ONE request value that comes back (the protocol requires it): only ever a number or a string the client sent, else null. */
 export function rpcErrorBody(code: number, message: string, id: unknown = null): string {
   return JSON.stringify({ jsonrpc: "2.0", id: typeof id === "string" || typeof id === "number" ? id : null, error: { code, message } });
 }

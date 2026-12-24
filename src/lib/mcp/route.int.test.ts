@@ -267,6 +267,26 @@ describe.skipIf(!url)("S-270 A3 POST /api/mcp (real Postgres)", () => {
     expect(await countRows(c.id)).toBe(0);
   });
 
+  // S-289 L2 (Skeptic S-271): "answers never repeat a header or body value" was not literally true. The JSON-RPC `id` IS sent back, as the protocol requires.
+  it("the ONE request value an answer repeats is the JSON-RPC `id` (a string or a number, whole; any other kind of id becomes null); the method, the params and every header are not repeated", async () => {
+    const c = await newToken();
+    const longId = `id-${"x".repeat(2000)}`;
+    const marker = "MARKER-PARAM-VALUE";
+    const ask = async (id: unknown) => {
+      const res = await route.POST(post(c.token, { jsonrpc: "2.0", id, method: "subscriptions/listen", params: { note: marker } }, { "x-marker-header": "MARKER-HEADER-VALUE" }));
+      expect(res.status).toBe(400);
+      return await res.text();
+    };
+    const long = await ask(longId);
+    expect(JSON.parse(long).id).toBe(longId); // the whole 2,007 characters come back, JSON-escaped
+    expect(JSON.parse(await ask(7)).id).toBe(7);
+    for (const odd of [{ a: marker }, [marker], true, null]) expect(JSON.parse(await ask(odd)).id, JSON.stringify(odd)).toBeNull();
+    for (const text of [long, await ask("short")]) {
+      for (const never of [marker, "MARKER-HEADER-VALUE", "subscriptions/listen", c.token, "localhost"]) expect(text, never).not.toContain(never);
+    }
+    expect(await countRows(c.id)).toBe(0);
+  });
+
   it("the Authorization header and cookies are not handed to the protocol layer (the request the SDK sees has neither)", async () => {
     const { forwardedHeaders } = await import("@/lib/mcp/handler");
     const h = forwardedHeaders(new Headers({ authorization: "Bearer x", cookie: "a=b", origin: "o", "sec-fetch-site": "none", "content-type": "application/json", accept: "application/json", "mcp-protocol-version": "2025-06-18" }));
