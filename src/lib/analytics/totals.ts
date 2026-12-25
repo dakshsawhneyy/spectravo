@@ -23,6 +23,11 @@ export type PostRec = {
   latest: { readAt: Date; likes: number; replies: number; reposts: number; quotes: number; views: number | null } | null;
   /** when there is no good read: the kind of the newest bad row (`unreadable` or `not_returned`), or null when the post was never tried */
   bad: "unreadable" | "not_returned" | null;
+  /**
+   * [S-305 M1] when there IS a good read: the kind of a bad answer that came AFTER it (the newest answer of the post is `not_returned` or `unreadable`), else null.
+   * The numbers are the last good ones and still counted (a post that disappears keeps its last numbers, design 4.2); the page says they are kept.
+   */
+  laterBad: "unreadable" | "not_returned" | null;
 };
 
 export type AccountRec = {
@@ -51,6 +56,44 @@ export type Coverage = {
   /** posts on a platform this version does not read at all (X until its reader exists) */
   notReadPlatform: number;
 };
+
+/**
+ * [S-305 M1] The dates a total of post numbers stands on (design R5, 4.2, K7): the oldest and newest read among the posts counted in it, and the counted posts
+ * whose numbers are KEPT from an earlier read because the newest answer was bad. A post number is never shown without these.
+ */
+export type AsOf = {
+  /** how many counted posts the dates are of */
+  posts: number;
+  oldest: Date;
+  newest: Date;
+  /** counted posts that the network no longer shows (deleted, or not shown yet): their last good numbers are in the total; `oldestRead` is the oldest of those reads */
+  keptNotReturned: { posts: number; oldestRead: Date } | null;
+  /** counted posts whose newest read could not be understood: their last good numbers are in the total */
+  keptUnreadable: { posts: number; oldestRead: Date } | null;
+};
+
+/** The dates of the posts that carry a good read (null when none does). Pure; the posts are the ones the total is made of. */
+export function asOfOf(posts: readonly PostRec[]): AsOf | null {
+  let oldest: Date | null = null;
+  let newest: Date | null = null;
+  let n = 0;
+  const kept = { not_returned: { posts: 0, oldestRead: null as Date | null }, unreadable: { posts: 0, oldestRead: null as Date | null } };
+  for (const p of posts) {
+    if (!p.latest) continue;
+    const at = p.latest.readAt;
+    n += 1;
+    if (oldest === null || at.getTime() < oldest.getTime()) oldest = at;
+    if (newest === null || at.getTime() > newest.getTime()) newest = at;
+    if (p.laterBad) {
+      const k = kept[p.laterBad];
+      k.posts += 1;
+      if (k.oldestRead === null || at.getTime() < k.oldestRead.getTime()) k.oldestRead = at;
+    }
+  }
+  if (n === 0 || oldest === null || newest === null) return null;
+  const keep = (k: { posts: number; oldestRead: Date | null }) => (k.posts > 0 && k.oldestRead ? { posts: k.posts, oldestRead: k.oldestRead } : null);
+  return { posts: n, oldest, newest, keptNotReturned: keep(kept.not_returned), keptUnreadable: keep(kept.unreadable) };
+}
 
 export const emptyCoverage = (): Coverage => ({ total: 0, counted: 0, tooNew: 0, notReadYet: 0, notReturned: 0, unreadable: 0, noLink: 0, notReadPlatform: 0 });
 
@@ -94,13 +137,13 @@ export type PostsTile = {
 };
 
 export type ViewsTile =
-  | { kind: "number"; value: number; coverage: Coverage; viewsMissing: number }
+  | { kind: "number"; value: number; coverage: Coverage; viewsMissing: number; /** the dates of the posts that gave a view number (M1) */ asOf: AsOf | null }
   /** the selected networks give no view numbers at all (Bluesky): the words "Not given by ...", never a 0 (R1, R3) */
   | { kind: "not_given"; networks: string[] }
   /** the networks that give views are not read in this version (X): no number */
   | { kind: "not_read_yet"; networks: string[]; coverage: Coverage };
 
-export type InteractionsTile = { kind: "number"; value: number; coverage: Coverage } | { kind: "none"; coverage: Coverage };
+export type InteractionsTile = { kind: "number"; value: number; coverage: Coverage; /** the dates of the counted posts (M1) */ asOf: AsOf } | { kind: "none"; coverage: Coverage };
 
 export type FollowerGain = { connectionId: string; label: string; platform: string; gain: number; since: string };
 
@@ -146,6 +189,13 @@ export type TotalsInput = {
 
 const sumInteractions = (l: NonNullable<PostRec["latest"]>) => l.likes + l.replies + l.reposts + l.quotes;
 
+/** The Interactions figure of a set of counted posts, with the dates it stands on: no counted post, no number and no date (never a 0). */
+function interactionsOf(settled: readonly PostRec[], coverage: Coverage): InteractionsTile {
+  const asOf = asOfOf(settled);
+  if (coverage.counted === 0 || asOf === null) return { kind: "none", coverage };
+  return { kind: "number", value: settled.reduce((n, p) => n + sumInteractions(p.latest!), 0), coverage, asOf };
+}
+
 export function viewsOf(posts: readonly PostRec[], now: Date, network: Network, readPlatforms: readonly string[], viewPlatforms: readonly string[], allPostsInRange: readonly PostRec[], connected: readonly string[] = ["bluesky", "x"]): ViewsTile {
   // "All" means the networks this person has connected: a Bluesky-only person is told about Bluesky, not about an X they never connected
   const selected: string[] = network === "all" ? ["bluesky", "x"].filter((n) => connected.includes(n)) : [network];
@@ -156,12 +206,16 @@ export function viewsOf(posts: readonly PostRec[], now: Date, network: Network, 
   if (readable.length === 0) return { kind: "not_read_yet", networks: giving, coverage };
   let value = 0;
   let viewsMissing = 0;
+  const gave: PostRec[] = [];
   for (const p of posts) {
     if (!giving.includes(p.platform) || !readable.includes(p.platform) || !p.latest) continue;
     if (p.latest.views === null) viewsMissing += 1;
-    else value += p.latest.views;
+    else {
+      value += p.latest.views;
+      gave.push(p);
+    }
   }
-  return { kind: "number", value, coverage, viewsMissing };
+  return { kind: "number", value, coverage, viewsMissing, asOf: asOfOf(gave) };
 }
 
 export function computeTotals(a: TotalsInput): Totals {
@@ -179,8 +233,7 @@ export function computeTotals(a: TotalsInput): Totals {
   // the sum is made of exactly the posts the coverage line calls counted: a number on a post of a platform this version does not read is not added
   const settled = inRange.filter((p) => classify(p, a.now, a.readPlatforms) === "counted");
   const interCoverage = coverageOf(inRange, a.now, a.readPlatforms);
-  const interactions: InteractionsTile =
-    interCoverage.counted === 0 ? { kind: "none", coverage: interCoverage } : { kind: "number", value: settled.reduce((n, p) => n + sumInteractions(p.latest!), 0), coverage: interCoverage };
+  const interactions = interactionsOf(settled, interCoverage);
 
   return {
     window: w,
@@ -274,6 +327,8 @@ export type CardTotals = {
     snapshotsInRange: number;
   };
   coverage: Coverage;
+  /** the dates of the posts counted on this card (M1); null when none is */
+  asOf: AsOf | null;
 };
 
 export function computeCards(a: TotalsInput): CardTotals[] {
@@ -288,7 +343,7 @@ export function computeCards(a: TotalsInput): CardTotals[] {
       const settled = inRange.filter((p) => classify(p, a.now, a.readPlatforms) === "counted");
       const coverage = coverageOf(inRange, a.now, a.readPlatforms);
       const views = viewsOf(settled, a.now, x.platform as Network, a.readPlatforms, a.viewPlatforms, inRange);
-      const interactions: InteractionsTile = coverage.counted === 0 ? { kind: "none", coverage } : { kind: "number", value: settled.reduce((n, p) => n + sumInteractions(p.latest!), 0), coverage };
+      const interactions = interactionsOf(settled, coverage);
       const series = x.snapshots.filter((s) => s.day >= startDay && s.day <= today);
       const last = x.snapshots[x.snapshots.length - 1];
       const gain = series.length >= 2 ? { value: series[series.length - 1].followers - series[0].followers, since: series[0].day, fromWindowStart: series[0].day === startDay } : null;
@@ -307,6 +362,7 @@ export function computeCards(a: TotalsInput): CardTotals[] {
           snapshotsInRange: series.length,
         },
         coverage,
+        asOf: asOfOf(settled),
       };
     });
 }

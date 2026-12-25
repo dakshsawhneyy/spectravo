@@ -1,7 +1,7 @@
 // ALL the words of the Analytics page (S-299 R6, design 6): one pure file, pinned by tests (lines.test.ts). No platform text ever reaches it (R11): only our own
 // sentences, the platform's NAME, numbers and times. Times are written in the person's own zone (R12); a sentence that names a UTC limit gives the local time.
 import type { CardState, StateWord } from "./card-state";
-import type { Coverage, FollowersTile, FollowerGain, InteractionsTile, PostsTile, RangeDays, ViewsTile } from "./totals";
+import type { AsOf, Coverage, FollowersTile, FollowerGain, InteractionsTile, PostsTile, RangeDays, ViewsTile } from "./totals";
 
 export const PLATFORM_NAME: Record<string, string> = { bluesky: "Bluesky", x: "X", linkedin: "LinkedIn" };
 export const nameOf = (platform: string) => PLATFORM_NAME[platform] ?? platform;
@@ -19,6 +19,15 @@ export function whenText(d: Date, timeZone: string): string {
 export function dayText(ymd: string): string {
   const [, m, d] = ymd.split("-").map(Number);
   return `${d} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "24 Dec": the DAY of a moment in the person's zone (never a time, never "Sept"), for the dates under a post number [S-305 M1]. */
+export function dayInZone(d: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "numeric" }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? "0");
+  return `${get("day")} ${MONTHS[get("month") - 1]}`;
 }
 
 /** "just now", "12 minutes ago", "2 h ago", "3 days ago". */
@@ -140,6 +149,37 @@ export function coverageText(c: Coverage): { from: string; reasons: string[] } {
 export function notGivenText(networks: string[]): string {
   const names = networks.map(nameOf);
   return `Not given by ${names.length <= 1 ? (names[0] ?? "the network") : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`}`;
+}
+
+/**
+ * [S-305 M1] The dates under a total of post numbers (design R5 "the screen says as of", 4.2 "kept ... labelled as of", K7): the day of the oldest and the newest
+ * read among the counted posts, and a sentence for the counted posts whose last good numbers are kept because the newest answer was bad (gone, or unreadable).
+ * `from` is who no longer shows them: a network's name, or "the network" when the total mixes networks. Days are in the person's zone.
+ */
+export function asOfLines(a: AsOf | null, from: string, timeZone: string): { asOf: string | null; kept: string[] } {
+  if (a === null) return { asOf: null, kept: [] };
+  const first = dayInZone(a.oldest, timeZone);
+  const last = dayInZone(a.newest, timeZone);
+  const asOf = first === last ? `Post numbers as of ${first}.` : `Post numbers as of ${first} to ${last}: each post as of its own last read.`;
+  const kept: string[] = [];
+  const g = a.keptNotReturned;
+  if (g) {
+    kept.push(
+      `${num(g.posts)} of these ${g.posts === 1 ? "posts is" : "posts are"} no longer shown by ${from} (deleted, or not shown yet). ${g.posts === 1 ? `Its numbers are kept from its last read, on ${dayInZone(g.oldestRead, timeZone)}.` : `Their numbers are kept from their last reads, the oldest on ${dayInZone(g.oldestRead, timeZone)}.`}`,
+    );
+  }
+  const u = a.keptUnreadable;
+  if (u) {
+    kept.push(
+      `${num(u.posts)} of these posts could not be read the last time Spectravo looked. ${u.posts === 1 ? `Its numbers are kept from an earlier read, on ${dayInZone(u.oldestRead, timeZone)}.` : `Their numbers are kept from earlier reads, the oldest on ${dayInZone(u.oldestRead, timeZone)}.`}`,
+    );
+  }
+  return { asOf, kept };
+}
+
+/** The dates of the Views tile: only when it holds a number (X, once its reader exists). */
+export function viewsAsOfLines(t: ViewsTile, from: string, timeZone: string): { asOf: string | null; kept: string[] } {
+  return t.kind === "number" ? asOfLines(t.asOf, from, timeZone) : { asOf: null, kept: [] };
 }
 
 export function viewsTileLines(t: ViewsTile): { big: string | null; ng: string | null; note: string } {

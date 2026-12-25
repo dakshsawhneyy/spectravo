@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { CardState } from "./card-state";
 import { STATE_ORDER } from "./card-state";
 import {
-  LINKEDIN_CARD, PAGE, costLine, coverageText, dayText, followerSeriesText, followersLine, followersTileLines, interactionsTileLines, notesFor, notGivenText, postsTileLines, stateLine, viewsTileLines, whenText, agoText, signed,
+  LINKEDIN_CARD, PAGE, asOfLines, costLine, coverageText, dayInZone, dayText, viewsAsOfLines, followerSeriesText, followersLine, followersTileLines, interactionsTileLines, notesFor, notGivenText, postsTileLines, stateLine, viewsTileLines, whenText, agoText, signed,
 } from "./lines";
-import { emptyCoverage, type Coverage } from "./totals";
+import { emptyCoverage, type AsOf, type Coverage } from "./totals";
 
 // S-299 R6: the words of the page are pinned (design 6.2, 6.4, test 6 and 13). A change of a word is a change of this file and of a test.
 const NOW = new Date("2026-12-24T12:00:00Z");
@@ -134,7 +134,7 @@ describe("tile words", () => {
 
   it("Views with a number says where it comes from and names the posts without a view number", () => {
     const c = { ...emptyCoverage(), total: 4, counted: 3, notReadYet: 1 };
-    const r = viewsTileLines({ kind: "number", value: 12345, coverage: c, viewsMissing: 2 });
+    const r = viewsTileLines({ kind: "number", value: 12345, coverage: c, viewsMissing: 2, asOf: null });
     expect(r.big).toBe("12,345");
     expect(r.note).toContain("from 3 of 4 posts");
     expect(r.note).toContain("2 posts had no view number and are left out");
@@ -143,7 +143,7 @@ describe("tile words", () => {
   it("Interactions: 'No posts yet' with none, 'No numbers yet' when posts exist but none is read; a number says from how many; a 0 is a 0", () => {
     expect(interactionsTileLines({ kind: "none", coverage: emptyCoverage() }).ng).toBe("No posts yet");
     expect(interactionsTileLines({ kind: "none", coverage: { ...emptyCoverage(), total: 3, notReadYet: 3 } })).toMatchObject({ big: null, ng: "No numbers yet" });
-    const r = interactionsTileLines({ kind: "number", value: 0, coverage: { ...emptyCoverage(), total: 2, counted: 2 } });
+    const r = interactionsTileLines({ kind: "number", value: 0, coverage: { ...emptyCoverage(), total: 2, counted: 2 }, asOf: { posts: 2, oldest: NOW, newest: NOW, keptNotReturned: null, keptUnreadable: null } });
     expect(r.big).toBe("0");
     expect(r.note).toContain("from 2 of 2 posts");
   });
@@ -214,5 +214,55 @@ describe("small helpers", () => {
   it("the page words: the lede is the mockup's, the 'How we count' list names the five things", () => {
     expect(PAGE.how.map(([n]) => n)).toEqual(["Posts published", "Views", "Interactions", "Followers gained", "Previous period"]);
     expect(PAGE.empty.rows.map((r) => r.id)).toEqual(["bluesky", "x"]);
+  });
+});
+
+// ---- [S-305 M1] the dates under a total of post numbers -----------------------------------------------------------------------------------------
+describe("[S-305 M1] the 'as of' words: every post number carries the date of its read; a number kept from a post that later disappeared says so", () => {
+  const D = (s: string) => new Date(s);
+  const A = (o: Partial<AsOf> = {}): AsOf => ({ posts: 2, oldest: D("2026-12-10T12:00:00Z"), newest: D("2026-12-19T12:00:00Z"), keptNotReturned: null, keptUnreadable: null, ...o });
+
+  it("dayInZone writes the day of the moment in the person's zone, with the month, never a time", () => {
+    expect(dayInZone(D("2026-12-23T20:00:00Z"), "Asia/Kolkata")).toBe("24 Dec");
+    expect(dayInZone(D("2026-12-23T20:00:00Z"), "America/New_York")).toBe("23 Dec");
+    expect(dayInZone(D("2026-12-23T20:00:00Z"), "UTC")).toBe("23 Dec");
+    expect(dayInZone(D("2026-03-01T00:30:00Z"), "UTC")).toBe("1 Mar");
+  });
+
+  it("no counted post: no line at all (a total that is not there has no date)", () => {
+    expect(asOfLines(null, "Bluesky", "UTC")).toEqual({ asOf: null, kept: [] });
+  });
+
+  it("one day: 'Post numbers as of 24 Dec.' (two reads on the same local day are one day); two days: both named, month included, and 'each post as of its own last read'", () => {
+    expect(asOfLines(A({ oldest: D("2026-12-24T01:00:00Z"), newest: D("2026-12-24T22:00:00Z") }), "Bluesky", "UTC").asOf).toBe("Post numbers as of 24 Dec.");
+    // the same two moments are TWO days in Kolkata (UTC+5:30): the day is the person's
+    expect(asOfLines(A({ oldest: D("2026-12-24T01:00:00Z"), newest: D("2026-12-24T22:00:00Z") }), "Bluesky", "Asia/Kolkata").asOf).toBe("Post numbers as of 24 Dec to 25 Dec: each post as of its own last read.");
+    expect(asOfLines(A({ oldest: D("2026-11-30T09:00:00Z"), newest: D("2026-12-04T09:00:00Z") }), "Bluesky", "UTC").asOf).toBe("Post numbers as of 30 Nov to 4 Dec: each post as of its own last read.");
+  });
+
+  it("a counted post that Bluesky no longer shows: singular and plural, the network named (or 'the network'), the OLDEST kept read dated", () => {
+    const one = asOfLines(A({ keptNotReturned: { posts: 1, oldestRead: D("2026-12-10T12:00:00Z") } }), "Bluesky", "UTC").kept;
+    expect(one).toEqual(["1 of these posts is no longer shown by Bluesky (deleted, or not shown yet). Its numbers are kept from its last read, on 10 Dec."]);
+    const many = asOfLines(A({ keptNotReturned: { posts: 3, oldestRead: D("2026-12-02T12:00:00Z") } }), "the network", "UTC").kept;
+    expect(many).toEqual(["3 of these posts are no longer shown by the network (deleted, or not shown yet). Their numbers are kept from their last reads, the oldest on 2 Dec."]);
+  });
+
+  it("a counted post that could not be read the last time: singular and plural; both notes together keep their order (gone first)", () => {
+    expect(asOfLines(A({ keptUnreadable: { posts: 1, oldestRead: D("2026-12-15T12:00:00Z") } }), "Bluesky", "UTC").kept).toEqual([
+      "1 of these posts could not be read the last time Spectravo looked. Its numbers are kept from an earlier read, on 15 Dec.",
+    ]);
+    const both = asOfLines(A({ keptNotReturned: { posts: 2, oldestRead: D("2026-12-18T12:00:00Z") }, keptUnreadable: { posts: 4, oldestRead: D("2026-12-03T12:00:00Z") } }), "Bluesky", "UTC").kept;
+    expect(both).toEqual([
+      "2 of these posts are no longer shown by Bluesky (deleted, or not shown yet). Their numbers are kept from their last reads, the oldest on 18 Dec.",
+      "4 of these posts could not be read the last time Spectravo looked. Their numbers are kept from earlier reads, the oldest on 3 Dec.",
+    ]);
+  });
+
+  it("the Views tile with a number carries the same dates (X, when its reader exists)", () => {
+    const c = { ...emptyCoverage(), total: 2, counted: 2 };
+    expect(viewsTileLines({ kind: "number", value: 9, coverage: c, viewsMissing: 0, asOf: A() })).toMatchObject({ big: "9" });
+    expect(viewsAsOfLines({ kind: "number", value: 9, coverage: c, viewsMissing: 0, asOf: A() }, "X", "UTC").asOf).toBe("Post numbers as of 10 Dec to 19 Dec: each post as of its own last read.");
+    expect(viewsAsOfLines({ kind: "number", value: 9, coverage: c, viewsMissing: 0, asOf: null }, "X", "UTC")).toEqual({ asOf: null, kept: [] });
+    expect(viewsAsOfLines({ kind: "not_given", networks: ["bluesky"] }, "Bluesky", "UTC")).toEqual({ asOf: null, kept: [] });
   });
 });

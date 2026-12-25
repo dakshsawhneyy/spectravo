@@ -586,4 +586,125 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     // the database itself refuses to file a snapshot of the OTHER workspace under THIS connection, so the loader's snapshot query cannot be handed one by mistake
     await expect(db.pool.query("insert into account_snapshots (workspace_id, connection_id, day, followers) values ($1, $2, $3, 1)", [other.workspaceId, mine.id, day(NOW)])).rejects.toThrow(/account_snapshots_connection_fk/);
   });
+
+  // ---- [S-305 M1] every post number carries its own "as of" date; a number kept from a post that later disappeared says so (design R5, 4.2, K7) ----
+  const asOfWords = (html: string, id: string) => (html.match(new RegExp(`data-testid="${id}"[^>]*>([^<]*)<`)) ?? [null, null])[1];
+  const allOf = (html: string, id: string) => [...html.matchAll(new RegExp(`data-testid="${id}"[^>]*>([^<]*)<`, "g"))].map((m) => m[1]);
+
+  it("[S-305 M1] walk G: a post Bluesky later stopped showing keeps its numbers in the total, and the page says so with the dates; the total is not under a fresh 'Updated'", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100), label: "me.bsky.social" });
+    const [a, b] = await posts(c, 2, (i) => [15, 12][i]);
+    await read(a, { slot: "d1", likes: 40, at: ago(14) }); // 10 Dec
+    await read(a, { slot: "d7", status: "not_returned", at: ago(8) }); // later: gone
+    await read(b, { slot: "d1", likes: 3, at: ago(11) }); // 13 Dec
+    await read(b, { slot: "d7", likes: 7, at: ago(5) }); // 19 Dec
+    const html = await render();
+    expect(testid(html, "tile-interactions-value")).toBe("47");
+    expect(text(html)).toContain("from 2 of 2 posts");
+    const dates = "Post numbers as of 10 Dec to 19 Dec: each post as of its own last read.";
+    const kept = "1 of these posts is no longer shown by Bluesky (deleted, or not shown yet). Its numbers are kept from its last read, on 10 Dec.";
+    expect(asOfWords(html, "tile-interactions-asof")).toBe(dates);
+    expect(allOf(html, "tile-interactions-kept")).toEqual([kept]);
+    // the card of the account says the same, in the same words
+    expect(asOfWords(html, "card-asof")).toBe(dates);
+    expect(allOf(html, "card-kept")).toEqual([kept]);
+  });
+
+  it("[S-305 M1] one read day is named once; the day is in the PERSON'S zone (a read at 20:00 UTC is already the next day in Kolkata, still the day before in New York)", async () => {
+    await fresh("Asia/Kolkata");
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const [a] = await posts(c, 1, () => 3);
+    await read(a, { likes: 4, at: new Date("2026-12-23T20:00:00Z") });
+    expect(asOfWords(await render(), "tile-interactions-asof")).toBe("Post numbers as of 24 Dec.");
+    await db.pool.query("update users set timezone = 'America/New_York' where id = $1", [ws.userId]);
+    const ny = await render();
+    expect(asOfWords(ny, "tile-interactions-asof")).toBe("Post numbers as of 23 Dec.");
+    expect(asOfWords(ny, "card-asof")).toBe("Post numbers as of 23 Dec.");
+  });
+
+  it("[S-305 M1] no post number, no 'as of' and no 'kept' line; a post that is out of the range or not counted never adds its date", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    let html = await render();
+    expect(html).not.toMatch(/data-testid="(tile-interactions|card)-(asof|kept)"/);
+    const [inRange, outOfRange, unread] = await posts(c, 3, (i) => [4, 40, 5][i]);
+    await read(inRange, { likes: 2, at: ago(3) }); // 21 Dec
+    await read(outOfRange, { likes: 50, at: ago(39) }); // 15 Nov: its post is older than the 30-day range
+    await read(unread, { status: "unreadable", at: ago(1) });
+    html = await render();
+    expect(asOfWords(html, "tile-interactions-asof")).toBe("Post numbers as of 21 Dec.");
+    expect(html).not.toMatch(/data-testid="(tile-interactions|card)-kept"/);
+    // the 90-day range takes the old post in, and its date with it
+    expect(asOfWords(await render({ range: "90" }), "tile-interactions-asof")).toBe("Post numbers as of 15 Nov to 21 Dec: each post as of its own last read.");
+  });
+
+  it("[S-305 M1] a post that could not be read the LAST time keeps its earlier numbers, said in words; a later good read ends the note", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const [a, b] = await posts(c, 2, (i) => [10, 9][i]);
+    await read(a, { slot: "d1", likes: 5, at: ago(9) }); // 15 Dec
+    await read(a, { slot: "d7", status: "unreadable", at: ago(2) });
+    await read(b, { slot: "d1", likes: 1, at: ago(8) });
+    await read(b, { slot: "d7", status: "not_returned", at: ago(2) });
+    await read(b, { slot: "d28", likes: 2, at: ago(1) }); // it came back: the newest read is good
+    let html = await render();
+    expect(allOf(html, "tile-interactions-kept")).toEqual(["1 of these posts could not be read the last time Spectravo looked. Its numbers are kept from an earlier read, on 15 Dec."]);
+    expect(asOfWords(html, "tile-interactions-asof")).toBe("Post numbers as of 15 Dec to 23 Dec: each post as of its own last read.");
+    // both kinds at once, and more than one post
+    const [c1, c2] = await posts(c, 2, () => 7);
+    await read(c1, { slot: "d1", likes: 1, at: ago(6) });
+    await read(c1, { slot: "d7", status: "not_returned", at: ago(1) });
+    await read(c2, { slot: "d1", likes: 1, at: ago(5) });
+    await read(c2, { slot: "d7", status: "not_returned", at: ago(1) });
+    html = await render();
+    expect(allOf(html, "tile-interactions-kept")).toEqual([
+      "2 of these posts are no longer shown by Bluesky (deleted, or not shown yet). Their numbers are kept from their last reads, the oldest on 18 Dec.",
+      "1 of these posts could not be read the last time Spectravo looked. Its numbers are kept from an earlier read, on 15 Dec.",
+    ]);
+  });
+
+  it("[S-305 M1] each card has the dates of ITS posts; the tiles have everyone's; the network is named only when there is one", async () => {
+    await fresh();
+    const c1 = await db.connection(ws, { createdAt: ago(100), label: "one.bsky.social" });
+    const c2 = await db.connection(ws, { createdAt: ago(99), label: "two.bsky.social" });
+    const [p1] = await posts(c1, 1, () => 12);
+    const [p2] = await posts(c2, 1, () => 12);
+    await read(p1, { slot: "d1", likes: 1, at: ago(11) }); // 13 Dec
+    await read(p2, { slot: "d1", likes: 1, at: ago(2) }); // 22 Dec
+    await read(p2, { slot: "d7", status: "not_returned", at: ago(1) });
+    const html = await render();
+    expect(asOfWords(html, "tile-interactions-asof")).toBe("Post numbers as of 13 Dec to 22 Dec: each post as of its own last read.");
+    expect(allOf(html, "card-asof")).toEqual(["Post numbers as of 13 Dec.", "Post numbers as of 22 Dec."]);
+    expect(allOf(html, "card-kept")).toEqual(["1 of these posts is no longer shown by Bluesky (deleted, or not shown yet). Its numbers are kept from its last read, on 22 Dec."]);
+    expect(allOf(html, "tile-interactions-kept")).toEqual(["1 of these posts is no longer shown by Bluesky (deleted, or not shown yet). Its numbers are kept from its last read, on 22 Dec."]);
+    // Bluesky and X both connected: the tile cannot name one network
+    await db.connection(ws, { platform: "x", createdAt: ago(98), label: "me_on_x" });
+    expect(allOf(await render(), "tile-interactions-kept")).toEqual(["1 of these posts is no longer shown by the network (deleted, or not shown yet). Its numbers are kept from its last read, on 22 Dec."]);
+  });
+
+  it("[S-305 M1] a follower count that is not from today says which day it is from; today's says nothing extra", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    await snap(c.id, ago(0), 140);
+    expect(await render()).not.toContain('data-testid="followers-asof"');
+    await db.pool.query("delete from account_snapshots where connection_id = $1", [c.id]);
+    await snap(c.id, ago(2), 138);
+    const html = await render();
+    expect(testid(html, "followers-now")).toBe("138");
+    expect(asOfWords(html, "followers-asof")).toBe("as of 22 Dec");
+  });
+
+  it("[S-305 L3] the 'Updated' time of a card is not on the same ellipsised line as the account's name (a long handle used to hide it at 390 px)", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100), label: "a-very-long-handle-for-a-custom-domain.example.social" });
+    await lastOk(c, ago(0, 5));
+    const card = cardOf(await render(), c.id);
+    const who = card.match(/<div class="an-who">([\s\S]*?)<\/div>/)![1];
+    const labelPara = who.match(/<p class="an-label"[^>]*>([\s\S]*?)<\/p>/);
+    expect(labelPara).not.toBeNull();
+    expect(labelPara![1]).toContain("a-very-long-handle");
+    expect(labelPara![1]).not.toContain("<time");
+    expect(who).toMatch(/<p class="an-upd"[^>]*><time[^>]*>Updated 5 h ago<\/time><\/p>/);
+  });
 });

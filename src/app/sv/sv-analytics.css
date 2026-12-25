@@ -75,7 +75,10 @@
 .sv .an-ptile .i { width: 24px; height: 24px; fill: currentColor; stroke: none; }
 .sv .an-head h3 { font-family: var(--font-head); font-size: 24px; font-weight: 650; letter-spacing: -.03em; line-height: 1.1; }
 .sv .an-who { min-width: 0; flex: 1; }
-.sv .an-who p { font-size: 13px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv .an-who p { font-size: 13px; color: var(--muted); margin-top: 2px; }
+/* [S-305 L3] the account's name may be cut with an ellipsis; the freshness label under it never is (it can wrap, so a long handle at 390 px hides nothing) */
+.sv .an-who .an-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv .an-who .an-upd { overflow-wrap: anywhere; }
 .sv .an-pill { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--warn-soft); color: var(--warn); white-space: nowrap; }
 .sv .an-state { margin: 14px 22px 0; padding: 10px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--fg); font-size: 14px; line-height: 1.45; text-wrap: pretty; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--warn) 25%, transparent); }
 .sv .an-warns { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
@@ -113,6 +116,11 @@
 .sv .an-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .sv .an-notes li { text-wrap: pretty; }
 .sv .an-cov { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+/* [S-305 M1] the dates under a post number, and the sentence for a number kept from a post that later disappeared */
+.sv .an-asof { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); text-wrap: pretty; }
+.sv .an-asof.kept { color: var(--fg); }
+.sv .an-tot .asof { margin: 6px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); text-wrap: pretty; }
+.sv .an-tot .asof.kept { color: var(--fg); }
 
 /* the LinkedIn card: words only, no number, no chart, no 0 */
 .sv .an-li > p { padding: 14px 22px 0; font-size: 15px; line-height: 1.5; color: var(--fg); max-width: 70ch; text-wrap: pretty; }

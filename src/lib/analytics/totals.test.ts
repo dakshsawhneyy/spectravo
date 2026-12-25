@@ -10,7 +10,7 @@ const daysAgo = (n: number, extraH = 0) => new Date(NOW.getTime() - n * DAY - ex
 
 let seq = 0;
 const post = (o: Partial<PostRec> & { publishedAt: Date }): PostRec => ({
-  variantId: `v${++seq}`, connectionId: "c-bsky", platform: "bluesky", readable: true, latest: null, bad: null, ...o,
+  variantId: `v${++seq}`, connectionId: "c-bsky", platform: "bluesky", readable: true, latest: null, bad: null, laterBad: null, ...o,
 });
 const read = (likes = 1, replies = 0, reposts = 0, quotes = 0, views: number | null = null, readAt = NOW) => ({ readAt, likes, replies, reposts, quotes, views });
 const acct = (connectionId: string, platform: string, label: string, createdAt: Date, snaps: Array<[string, number]>): AccountRec => ({
@@ -403,5 +403,67 @@ describe("the totals against an independent slow implementation (seeded random w
     }
     expect([...kinds].sort()).toEqual(["counting_starts", "different_periods", "sum"]);
     expect([...views].sort()).toEqual(["not_given", "not_read_yet", "number"]);
+  });
+});
+
+// ---- [S-305 M1] the dates a total of post numbers stands on --------------------------------------------------------------------------------------
+describe("[S-305 M1] asOf: the oldest and newest read of the counted posts, and the posts whose numbers are kept after a later bad answer", () => {
+  const acc = [acct("c-bsky", "bluesky", "a", daysAgo(200), [])];
+  const at = (n: number) => daysAgo(n);
+
+  it("Interactions: the dates of exactly the counted posts of the range; a post with no good read, out of the range or on a network not read adds none", () => {
+    const posts = [
+      post({ publishedAt: daysAgo(15), latest: read(1, 0, 0, 0, null, at(14)) }),
+      post({ publishedAt: daysAgo(12), latest: read(1, 0, 0, 0, null, at(5)) }),
+      post({ publishedAt: daysAgo(8), latest: read(1, 0, 0, 0, null, at(7)) }),
+      post({ publishedAt: daysAgo(6) }), // never read
+      post({ publishedAt: daysAgo(40), latest: read(1, 0, 0, 0, null, at(39)) }), // out of the 30-day range
+      post({ publishedAt: daysAgo(3), platform: "x", connectionId: "c-x", latest: read(1, 0, 0, 0, 5, at(100)) }), // X is not read in this build
+    ];
+    const t = computeTotals(base({ posts, accounts: [...acc, acct("c-x", "x", "x", daysAgo(200), [])] }));
+    expect(t.interactions).toMatchObject({ kind: "number", asOf: { posts: 3, oldest: at(14), newest: at(5), keptNotReturned: null, keptUnreadable: null } });
+  });
+
+  it("the kept posts: only counted posts whose NEWEST answer was bad; the oldest kept read is the date; a recovered post (laterBad null) is not kept", () => {
+    const posts = [
+      post({ publishedAt: daysAgo(15), latest: read(40, 0, 0, 0, null, at(14)), laterBad: "not_returned" }),
+      post({ publishedAt: daysAgo(14), latest: read(1, 0, 0, 0, null, at(9)), laterBad: "not_returned" }),
+      post({ publishedAt: daysAgo(13), latest: read(1, 0, 0, 0, null, at(12)), laterBad: "unreadable" }),
+      post({ publishedAt: daysAgo(12), latest: read(7, 0, 0, 0, null, at(5)), laterBad: null }),
+    ];
+    const t = computeTotals(base({ posts, accounts: acc }));
+    expect(t.interactions).toMatchObject({
+      value: 49,
+      asOf: { posts: 4, oldest: at(14), newest: at(5), keptNotReturned: { posts: 2, oldestRead: at(14) }, keptUnreadable: { posts: 1, oldestRead: at(12) } },
+    });
+  });
+
+  it("no counted post: no number and no asOf (kind none)", () => {
+    const t = computeTotals(base({ posts: [post({ publishedAt: daysAgo(3) })], accounts: acc }));
+    expect(t.interactions.kind).toBe("none");
+    expect(t.interactions).not.toHaveProperty("asOf");
+  });
+
+  it("a card has the dates of ITS posts only", () => {
+    const accounts = [acct("c1", "bluesky", "one", daysAgo(90), []), acct("c2", "bluesky", "two", daysAgo(90), [])];
+    const posts = [
+      post({ connectionId: "c1", publishedAt: daysAgo(12), latest: read(1, 0, 0, 0, null, at(11)) }),
+      post({ connectionId: "c2", publishedAt: daysAgo(4), latest: read(1, 0, 0, 0, null, at(2)), laterBad: "not_returned" }),
+      post({ connectionId: "c2", publishedAt: daysAgo(5) }),
+    ];
+    const [one, two] = computeCards(base({ accounts, posts }));
+    expect(one.asOf).toEqual({ posts: 1, oldest: at(11), newest: at(11), keptNotReturned: null, keptUnreadable: null });
+    expect(two.asOf).toEqual({ posts: 1, oldest: at(2), newest: at(2), keptNotReturned: { posts: 1, oldestRead: at(2) }, keptUnreadable: null });
+    expect(computeCards(base({ accounts: [acct("c3", "bluesky", "three", daysAgo(90), [])], posts: [] }))[0].asOf).toBeNull();
+  });
+
+  it("X views (synthetic): the dates are of the posts that GAVE a view number, not of the ones left out of the Views sum", () => {
+    const posts = [
+      post({ publishedAt: daysAgo(3), platform: "x", connectionId: "c-x", latest: read(1, 1, 1, 1, 1000, at(2)) }),
+      post({ publishedAt: daysAgo(9), platform: "x", connectionId: "c-x", latest: read(2, 0, 0, 0, null, at(8)) }), // no view number
+    ];
+    const t = computeTotals(base({ posts, accounts: [acct("c-x", "x", "x", daysAgo(200), [])], readPlatforms: ["bluesky", "x"] }));
+    expect(t.views).toMatchObject({ kind: "number", value: 1000, viewsMissing: 1, asOf: { posts: 1, oldest: at(2), newest: at(2) } });
+    expect(t.interactions).toMatchObject({ asOf: { posts: 2, oldest: at(8), newest: at(2) } });
   });
 });

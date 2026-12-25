@@ -55,6 +55,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const cards = computeCards(input);
   const metaOf = new Map(data.conns.map((c) => [c.id, c]));
   const monthResetAt = nextUtcMonth(now);
+  // [S-305 M1] who the tiles name when a counted post is no longer shown: the one network of the selected accounts, else "the network"
+  const shownNetworks = [...new Set(cards.map((c) => c.platform))];
+  const tileFrom = shownNetworks.length === 1 ? nameOf(shownNetworks[0]) : "the network";
   const windowStartDay = utcDay(windowOf(now, days).start);
 
   const states = cards.map((c) => {
@@ -105,7 +108,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
             ))}
           </ul>
         ) : null}
-        <Tiles days={days} posts={totals.posts} views={totals.views} interactions={totals.interactions} followers={totals.followers} />
+        <Tiles days={days} posts={totals.posts} views={totals.views} interactions={totals.interactions} followers={totals.followers} from={tileFrom} timeZone={timeZone} />
         <HowWeCount />
         <CostLine reads={data.cost.reads} bluesky={data.cost.bluesky} other={data.cost.other} estMicroUsd={data.cost.estMicroUsd} capMicroUsd={TOTAL_MONTH_CAP_MICRO_USD} resetAt={monthResetAt} timeZone={timeZone} />
       </section>

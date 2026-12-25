@@ -1,8 +1,9 @@
 // One card per account (S-299 R6, design 1.4): platform mark and handle, "Updated ...", the state line, followers now and the gain, the follower line (a picture with its
 // words under it), then Posts / Views / Interactions for that account with the same coverage lines as the tiles. No number is shown that a network did not give.
 import type { CardState } from "@/lib/analytics/card-state";
-import { agoText, coverageText, followerSeriesText, followersLine, interactionsTileLines, nameOf, notesFor, stateLine, viewsTileLines, dayText } from "@/lib/analytics/lines";
+import { agoText, asOfLines, coverageText, followerSeriesText, followersLine, interactionsTileLines, nameOf, notesFor, stateLine, viewsTileLines, dayText } from "@/lib/analytics/lines";
 import type { CardTotals, RangeDays } from "@/lib/analytics/totals";
+import { utcDay } from "@/lib/analytics/utc";
 
 const DAY = 86_400_000;
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
@@ -40,12 +41,16 @@ export function FollowerLine({ series, windowStartDay, days, countingSince }: { 
 }
 
 export function AccountCard({ card, state, lastOkAt, now, timeZone, days, windowStartDay, monthResetAt }: { card: CardTotals; state: CardState; lastOkAt: Date | null; now: Date; timeZone: string; days: RangeDays; windowStartDay: string; monthResetAt: Date }) {
+  const today = utcDay(now);
   const name = nameOf(card.platform);
   const line = stateLine(state, { name, timeZone, now, monthResetAt });
   const f = followersLine(card.followers, days);
   const v = viewsTileLines(card.views);
   const i = interactionsTileLines(card.interactions);
   const notes = notesFor(card.platform, card.coverage);
+  const dates = asOfLines(card.asOf, name, timeZone);
+  // [S-305 M1] a follower count that is not from today's UTC day says which day it is from
+  const fromDay = card.followers.now && card.followers.now.day < today ? card.followers.now.day : null;
   const gainTone = card.followers.gain ? (card.followers.gain.value > 0 ? "up" : card.followers.gain.value < 0 ? "down" : "flat") : "flat";
   const quiet = state.word === "ok" || state.word === "no_first_read" || state.word === "not_read";
   return (
@@ -55,11 +60,8 @@ export function AccountCard({ card, state, lastOkAt, now, timeZone, days, window
           <span className="an-ptile" aria-hidden="true"><svg className="i" focusable="false"><use href={`#i-${card.platform}`} /></svg></span>
           <div className="an-who">
             <h3 id={`h-${card.connectionId}`}>{name}</h3>
-            <p>
-              {card.label}
-              {" \u00b7 "}
-              {lastOkAt ? <time dateTime={lastOkAt.toISOString()} title={lastOkAt.toISOString()}>Updated {agoText(lastOkAt, now)}</time> : "Not read yet"}
-            </p>
+            <p className="an-label">{card.label}</p>
+            <p className="an-upd">{lastOkAt ? <time dateTime={lastOkAt.toISOString()} title={lastOkAt.toISOString()}>Updated {agoText(lastOkAt, now)}</time> : "Not read yet"}</p>
           </div>
           {line.pill ? <span className="an-pill" data-testid="card-pill">{line.pill}</span> : null}
         </header>
@@ -67,6 +69,7 @@ export function AccountCard({ card, state, lastOkAt, now, timeZone, days, window
         <div className="an-fol">
           {f.big !== null ? <b data-testid="followers-now">{f.big}</b> : null}
           {f.big !== null ? <span className="u">followers</span> : null}
+          {f.big !== null && fromDay ? <span className="u" data-testid="followers-asof">as of {dayText(fromDay)}</span> : null}
           {f.gain ? <span className={`gain ${gainTone}`} data-testid="followers-gain">{f.gain}</span> : null}
           {f.ng ? <span className="ng">{f.ng}</span> : null}
         </div>
@@ -82,6 +85,8 @@ export function AccountCard({ card, state, lastOkAt, now, timeZone, days, window
               <div className="an-stat"><dt>Interactions</dt>{i.big !== null ? <dd data-testid="card-interactions">{i.big}</dd> : <dd className="ng">{i.ng}</dd>}</div>
             </dl>
             <p className="an-cov">{coverageText(card.coverage).from}</p>
+            {dates.asOf ? <p className="an-asof" data-testid="card-asof">{dates.asOf}</p> : null}
+            {dates.kept.map((k) => <p key={k} className="an-asof kept" data-testid="card-kept">{k}</p>)}
           </div>
           {notes.length > 0 ? (
             <div className="an-well">

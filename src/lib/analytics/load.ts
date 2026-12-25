@@ -97,20 +97,22 @@ export async function loadAnalytics(pool: Pick<Pool, "query">, workspaceId: stri
     [workspaceId, horizon],
   );
   const bad = await pool.query(
-    `select distinct on (s.post_variant_id) s.post_variant_id, s.status
+    `select distinct on (s.post_variant_id) s.post_variant_id, s.status, s.read_at
        from post_metric_snapshots s join post_variants v on v.workspace_id = s.workspace_id and v.id = s.post_variant_id
       where s.workspace_id = $1 and s.status in ('unreadable', 'not_returned') and v.published_at > $2 order by s.post_variant_id, s.read_at desc`,
     [workspaceId, horizon],
   );
   const goodBy = new Map(good.rows.map((r) => [r.post_variant_id as string, r]));
-  const badBy = new Map(bad.rows.map((r) => [r.post_variant_id as string, r.status as "unreadable" | "not_returned"]));
+  const badBy = new Map(bad.rows.map((r) => [r.post_variant_id as string, { status: r.status as "unreadable" | "not_returned", readAt: r.read_at as Date }]));
   const posts: PostRec[] = pv.rows.map((r) => {
     const g = goodBy.get(r.id);
     return {
       variantId: r.id, connectionId: r.connection_id, platform: r.platform, publishedAt: r.published_at,
       readable: isReadableAddress(r.platform, r.external_post_id ?? null, accountIds.get(r.connection_id) ?? ""),
       latest: g ? { readAt: g.read_at, likes: Number(g.likes), replies: Number(g.replies), reposts: Number(g.reposts), quotes: Number(g.quotes), views: g.views === null ? null : Number(g.views) } : null,
-      bad: g ? null : (badBy.get(r.id) ?? null),
+      bad: g ? null : (badBy.get(r.id)?.status ?? null),
+      // [S-305 M1] a good read exists AND the newest answer after it was bad: the numbers are kept, and the page says so
+      laterBad: g && badBy.get(r.id) && badBy.get(r.id)!.readAt.getTime() > (g.read_at as Date).getTime() ? badBy.get(r.id)!.status : null,
     };
   });
 

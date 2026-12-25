@@ -2,7 +2,7 @@
 // of range or network is a link (an address), so the page works with scripts off and the choice can be shared. All words come from src/lib/analytics/lines.ts.
 import Link from "next/link";
 import { hrefFor } from "@/lib/analytics/ranges";
-import { NETWORK_LABEL, PAGE, TILE, costLine, followersTileLines, interactionsTileLines, postsTileLines, viewsTileLines } from "@/lib/analytics/lines";
+import { NETWORK_LABEL, PAGE, TILE, asOfLines, costLine, followersTileLines, interactionsTileLines, postsTileLines, viewsAsOfLines, viewsTileLines } from "@/lib/analytics/lines";
 import { NETWORKS, RANGE_DAYS, type FollowersTile, type InteractionsTile, type Network, type PostsTile, type RangeDays, type ViewsTile } from "@/lib/analytics/totals";
 
 const MARK: Record<Network, string | null> = { all: null, bluesky: "bluesky", x: "x" };
@@ -57,7 +57,7 @@ const ICON: Record<"posts" | "views" | "interactions" | "followers", React.React
   ),
 };
 
-function Tile({ id, label, big, ng, delta, tone, note, reasons }: { id: keyof typeof ICON; label: string; big: string | null; ng: string | null; delta: string; tone: string; note: string; reasons?: string[] }) {
+function Tile({ id, label, big, ng, delta, tone, note, reasons, dates }: { id: keyof typeof ICON; label: string; big: string | null; ng: string | null; delta: string; tone: string; note: string; reasons?: string[]; dates?: { asOf: string | null; kept: string[] } }) {
   return (
     <li className="an-tot" data-testid={`tile-${id}`}>
       <div className="lab">
@@ -67,6 +67,8 @@ function Tile({ id, label, big, ng, delta, tone, note, reasons }: { id: keyof ty
       {big !== null ? <p className="val" data-testid={`tile-${id}-value`}>{big}</p> : <p className="val ng" data-testid={`tile-${id}-words`}>{ng}</p>}
       <p className={`d ${tone}`}>{delta}</p>
       <p className="note">{note}</p>
+      {dates?.asOf ? <p className="asof" data-testid={`tile-${id}-asof`}>{dates.asOf}</p> : null}
+      {dates?.kept.map((k) => <p key={k} className="asof kept" data-testid={`tile-${id}-kept`}>{k}</p>)}
       {reasons && reasons.length > 0 ? (
         <ul className="why" aria-label={`${label}: posts left out`}>
           {reasons.map((r) => <li key={r}>{r}</li>)}
@@ -76,18 +78,21 @@ function Tile({ id, label, big, ng, delta, tone, note, reasons }: { id: keyof ty
   );
 }
 
-export function Tiles({ days, posts, views, interactions, followers }: { days: RangeDays; posts: PostsTile; views: ViewsTile; interactions: InteractionsTile; followers: FollowersTile }) {
+/** `from` is who may no longer show a post: the one network of the tile, or "the network" when it mixes networks (M1). */
+export function Tiles({ days, posts, views, interactions, followers, from, timeZone }: { days: RangeDays; posts: PostsTile; views: ViewsTile; interactions: InteractionsTile; followers: FollowersTile; from: string; timeZone: string }) {
   const p = postsTileLines(posts, days);
   const v = viewsTileLines(views);
   const i = interactionsTileLines(interactions);
   const f = followersTileLines(followers);
+  const vDates = viewsAsOfLines(views, from, timeZone);
+  const iDates = asOfLines(interactions.kind === "number" ? interactions.asOf : null, from, timeZone);
   const detail = f.detail;
   return (
     <>
       <ul className="an-totals">
         <Tile id="posts" label={TILE.posts} big={posts.value.toLocaleString("en-GB")} ng={null} delta={p.delta} tone={p.tone} note={p.note} />
-        <Tile id="views" label={TILE.views} big={v.big} ng={v.ng} delta="Nothing to compare fairly yet." tone="na" note={v.note} />
-        <Tile id="interactions" label={TILE.interactions} big={i.big} ng={i.ng} delta="Nothing to compare fairly yet." tone="na" note={i.note} reasons={i.reasons} />
+        <Tile id="views" label={TILE.views} big={v.big} ng={v.ng} delta="Nothing to compare fairly yet." tone="na" note={v.note} dates={vDates} />
+        <Tile id="interactions" label={TILE.interactions} big={i.big} ng={i.ng} delta="Nothing to compare fairly yet." tone="na" note={i.note} reasons={i.reasons} dates={iDates} />
         <Tile id="followers" label={TILE.followers} big={f.big} ng={f.ng} delta={f.delta} tone={f.tone} note={f.note} reasons={detail} />
       </ul>
     </>
