@@ -19,6 +19,21 @@ const INCIDENT_FIELDS = ["id", "date", "severity", "class", "cause", "title", "w
 const OPTIONAL_FIELDS = ["recordedAsAutomatic", "outcomeChanges"];
 export const REPO_COMMIT_PREFIX = "https://github.com/dakshsawhneyy/spectravo/";
 
+/**
+ * Is this address inside Spectravo's own repository? Compared AFTER the address is normalised the way a browser does it (S-302 F6): a plain `startsWith` lets
+ * `.../spectravo/../../someone-else/repo` through, and a browser opens `github.com/someone-else/repo`. Encoded dots, slashes and backslashes are refused outright.
+ */
+export function isRepoHref(href, prefix = REPO_COMMIT_PREFIX) {
+  if (typeof href !== "string" || /%2e|%2f|%5c|\\/i.test(href)) return false;
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return false;
+  }
+  return url.protocol === "https:" && url.username === "" && url.password === "" && url.href.startsWith(prefix);
+}
+
 /** What a hand-typed sentence must never hold: a secret shape, an address, an id, a local host. (Scope 11, item 13 and 14.) */
 export const PRIVATE_SHAPES = [
   ["an email address", /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
@@ -79,7 +94,7 @@ export function validateIncidents(file, ledger) {
     if (e.recordedAsAutomatic !== undefined && !text(e.recordedAsAutomatic, 300)) errors.push(`${at}: recordedAsAutomatic must be one line of text`);
     if (!Array.isArray(e.evidence) || e.evidence.length < 1 || e.evidence.length > 6) errors.push(`${at}: evidence must be 1 to 6 links (a commit, a note in the repository)`);
     else e.evidence.forEach((ev) => {
-      if (!ev || typeof ev !== "object" || !text(ev.label, 100) || typeof ev.href !== "string" || !ev.href.startsWith(REPO_COMMIT_PREFIX) || /[\s"<>]/.test(ev.href) || ev.href.length > 300) errors.push(`${at}: an evidence link must have a label and an address inside Spectravo's own repository (${REPO_COMMIT_PREFIX}...)`);
+      if (!ev || typeof ev !== "object" || !text(ev.label, 100) || typeof ev.href !== "string" || !isRepoHref(ev.href) || /[\s"<>]/.test(ev.href) || ev.href.length > 300) errors.push(`${at}: an evidence link must have a label and an address inside Spectravo's own repository (${REPO_COMMIT_PREFIX}...)`);
     });
     if (!Array.isArray(e.refs) || e.refs.length === 0) errors.push(`${at}: refs must name at least one ledger line`);
     else e.refs.forEach((r) => { if (!refs.has(r)) errors.push(`${at}: a ref is not in the ledger`); });

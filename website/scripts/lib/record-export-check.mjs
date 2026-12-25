@@ -8,6 +8,7 @@
 //   - R11: no other page links to it while the ledger is below the floor.
 import fs from "node:fs";
 import path from "node:path";
+import { isRepoHref } from "../../src/lib/record/incidents.mjs";
 
 const decode = (s) => s.replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const walk = (dir, out = []) => {
@@ -107,7 +108,7 @@ export function checkRecordPage(outDir, opts) {
     if (!/^https?:\/\//i.test(href)) continue;
     if (href.startsWith(opts.origin)) continue;
     const bare = href.replace(/#.*$/, "");
-    if (!bare.startsWith(opts.repoPrefix) && !sent.has(bare)) errors.push(`${f}: links to ${href}, which is neither a file of Spectravo's repository nor a sent post in the ledger`);
+    if (!isRepoHref(bare, opts.repoPrefix) && !sent.has(bare)) errors.push(`${f}: links to ${href}, which is neither a file of Spectravo's repository nor a sent post in the ledger`);
     if (!/rel="[^"]*noopener/.test(m[1])) errors.push(`${f}: the link to ${href} has no rel="noopener"`);
   }
   // every sent link in the ledger is on the page

@@ -323,3 +323,22 @@ describe("S-307 F4: near-wordings of a banned claim are banned too (the S-302 pr
     "Sent on try 2, re-sent by me",
   ])("allows: %s", (said) => expect(findBanned(said, banned), said).toEqual([]));
 });
+
+const BS = String.fromCharCode(92);
+describe("S-307 F6: an evidence link cannot leave Spectravo's repository by a '..' (S-302 F6)", () => {
+  const REPO = "https://github.com/dakshsawhneyy/spectravo/";
+  const l = flagged();
+  const withHref = (href: string) => validateIncidents({ entries: [entry({ refs: [l.ref], evidence: [{ label: "the fix", href }] })] }, ledgerOf([l]) as never);
+  it.each([
+    `${REPO}../../someone-else/repo`,
+    `${REPO}%2e%2e/%2e%2e/someone-else/repo`,
+    `${REPO}.%2e/..%2fsomeone-else/repo`,
+    `${REPO}%2E%2E/%2E%2E/someone-else/repo`,
+    `${REPO}commit/..%5c..%5csomeone-else`,
+    `${REPO}..${BS}..${BS}someone-else`,
+    "https://github.com/dakshsawhneyy/spectravo-evil/commit/abcdef1",
+    "http://github.com/dakshsawhneyy/spectravo/commit/abcdef1",
+    "https://github.com@evil.example/dakshsawhneyy/spectravo/commit/abcdef1",
+  ])("refuses %s", (href) => expect(withHref(href).join(), href).toMatch(/evidence link must have a label and an address inside Spectravo's own repository/));
+  it.each([`${REPO}commit/abcdef1`, `${REPO}blob/main/docs/export.md`, `${REPO}blob/main/website/src/data/record-ledger.json#L12`, `${REPO}tree/main/website/scripts`])("keeps %s", (href) => expect(withHref(href)).toEqual([]));
+});

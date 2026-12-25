@@ -74,6 +74,8 @@ describe("each planted fault is reported", () => {
   plant("a link to a site that is not the repository or a sent post", () => check(FULL(), { bodyExtra: '<a href="https://example.com/x" rel="noopener noreferrer">x</a>' }).errors, /neither a file of Spectravo's repository nor a sent post/);
   plant("a link to a post that is not in the ledger", () => check(FULL(), { bodyExtra: '<a href="https://bsky.app/profile/b/post/zzz" rel="noopener noreferrer">x</a>' }).errors, /neither a file/);
   plant("an outside link with no noopener", () => check(FULL(), { bodyExtra: `<a href="${REPO}commit/abc">x</a>` }).errors, /no rel="noopener"/);
+  plant("S-302 F6: a link that starts with the repository address and walks out of it with '..' (a browser opens another repository)", () => check(FULL(), { bodyExtra: `<a href="${REPO}../../someone-else/repo" rel="noopener noreferrer">x</a>` }).errors, /neither a file of Spectravo's repository nor a sent post/);
+  plant("the same with the dots encoded", () => check(FULL(), { bodyExtra: `<a href="${REPO}%2e%2e/%2e%2e/someone-else/repo" rel="noopener noreferrer">x</a>` }).errors, /neither a file of Spectravo's repository nor a sent post/);
   plant("a ledger link missing from the page", () => check(FULL(), { mutate: (h) => h.split(LINK).join("https://bsky.app/profile/a.bsky.social/post/other") }).errors, /not on the page|neither a file/);
   plant("two H1", () => check(FULL(), { bodyExtra: "<h1>again</h1>" }).errors, /2 <h1>/);
   plant("a form", () => check(FULL(), { bodyExtra: '<form action="/x"></form>' }).errors, /<form>/);
