@@ -43,6 +43,7 @@ describe("S-142 N1: the committed migrations are in an order every already-migra
       "0008_m5b_cost",
       "0009_s283_analytics",
       "0010_s270_mcp_access",
+      "0011_s297_post_ai_meta",
     ]);
     const at4 = j.entries[4].when;
     for (const e of j.entries.slice(5)) expect(e.when, e.tag).toBeGreaterThan(at4);

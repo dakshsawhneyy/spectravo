@@ -81,6 +81,9 @@ export const EXPORT_COLUMNS: Record<string, Record<string, ColumnClass>> = {
   // S-270 (MCP): the AI tokens and the call log. The export never reads them; only the SHA-256 of a token is stored, and it is classified secret anyway.
   api_tokens: table({ left_out: "id, workspace_id, user_id, name, prefix, scope, created_at, expires_at, last_used_at, revoked_at, revoked_reason", secret: "token_hash" }),
   mcp_calls: table({ left_out: "id, workspace_id, token_id, tool, ok, code, n_created, post_ids, at" }),
+  // S-297 (MCP, design 2.7): which posts an AI client made, and the "Suggested by" facts. NOT in the export for now (design Q11 is open; moving a column to
+  // `exported` is a decision with a test, and export.ts would have to read it). Nothing here is a credential: `token_id` is a row id.
+  post_ai_meta: table({ left_out: "post_id, workspace_id, token_id, client_name, suggested_at, suggested_timezone, note, ai_revision, created_at" }),
   platform_apps: table({
     left_out: "id, workspace_id, platform, client_id, redirect_uri, credential_source, created_at, updated_at",
     secret: "client_secret_enc, key_version",
@@ -145,4 +148,5 @@ export const NOT_SECRET_DESPITE_NAME: Record<string, string> = {
   "variant_suggestions.content_hash": "a fingerprint of the suggested text, used to skip duplicates; not a credential and not exported",
   "platform_apps.credential_source": "says where the app's keys came from (a label), holds no key",
   "mcp_calls.token_id": "the id of the AI token a call was made with (a row id, not the token and not its hash); the table is left out of the export",
+  "post_ai_meta.token_id": "the id of the AI token that made the draft (a row id, not the token and not its hash); the table is left out of the export",
 };

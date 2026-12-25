@@ -69,14 +69,14 @@ describe.skipIf(!url)("S-270 A3 the real MCP client against the real route (real
     await pool.query("delete from workspaces where id = $1", [ws]);
   });
 
-  it("connects, completes the handshake, names itself, says it has no tools yet, answers ping, and is logged call by call", async () => {
+  it("connects, completes the handshake, names itself, offers its tools, answers ping, and is logged call by call", async () => {
     const c = await newToken();
     seen.length = 0;
     const client = clientFor();
     await client.connect(transportFor(c.token));
-    expect(client.getServerVersion()).toMatchObject({ name: "spectravo", version: "0.1.0" });
-    expect(client.getInstructions()).toMatch(/no tools yet/);
-    expect(client.getServerCapabilities()?.tools).toBeUndefined();
+    expect(client.getServerVersion()).toMatchObject({ name: "spectravo", version: "0.2.0" });
+    expect(client.getInstructions()).toMatch(/cannot schedule, post/);
+    expect(client.getServerCapabilities()?.tools).toBeDefined();
     await client.ping();
     await client.close();
     // every request the client made carried the bearer token and none carried a browser header
@@ -131,7 +131,7 @@ describe.skipIf(!url)("S-270 A3 the real MCP client against the real route (real
     const j = (await modern.json()) as { result: { supportedVersions: string[]; capabilities: Record<string, unknown>; _meta: Record<string, { name: string }> } };
     expect(j.result.supportedVersions).toEqual(["2026-07-28"]);
     expect(j.result._meta["io.modelcontextprotocol/serverInfo"].name).toBe("spectravo");
-    expect(j.result.capabilities.tools).toBeUndefined();
+    expect(j.result.capabilities.tools).toBeDefined();
     // both were logged as calls of this token
     const tools = (await pool.query("select tool from mcp_calls where token_id = $1 order by at, id", [c.id])).rows.map((r) => r.tool as string);
     expect(tools).toEqual(["initialize", "server/discover"]);

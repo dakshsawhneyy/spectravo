@@ -27,6 +27,7 @@ const TABLE_OF: Record<string, string> = {
   "0007_s139_known_browsers": "known_browsers",
   "0009_s283_analytics": "post_metric_snapshots",
   "0010_s270_mcp_access": "api_tokens",
+  "0011_s297_post_ai_meta": "post_ai_meta",
 };
 
 describe.skipIf(!url)("S-142 N1: migrating a database that already ran part of the history (real Postgres)", () => {
