@@ -284,7 +284,8 @@ export async function endSession(): Promise<void> {
 }
 
 /**
- * "Sign out everywhere" (S-139, S-137 F3): in one transaction EVERY session of this person is deleted (this browser's too) and every known-browser
+ * "Sign out everywhere" (S-139, S-137 F3): in one transaction EVERY session of this person is deleted (this browser's too), every AI token (S-270) is
+ * revoked and every known-browser
  * cookie of this person stops being known (src/lib/known-browser.ts), then both cookies are removed from this browser. After it, every browser
  * has to sign in again with the password (and the 2FA code), and no browser has an exemption from the shared sign-in limits any more.
  */
@@ -293,6 +294,8 @@ export async function signOutEverywhere(who: { userId: string; workspaceId: stri
   try {
     await client.query("begin");
     await client.query("delete from sessions where user_id = $1 and workspace_id = $2", [who.userId, who.workspaceId]);
+    // S-270: every AI token (MCP) of this person ends with the sessions. Raw SQL on purpose: auth.ts imports nothing from src/lib/mcp (design 2.2, 4.3).
+    await client.query("update api_tokens set revoked_at = now(), revoked_reason = 'signed_out_everywhere' where user_id = $1 and workspace_id = $2 and revoked_at is null", [who.userId, who.workspaceId]);
     await forgetKnownBrowsers(who, client);
     await client.query("commit");
   } catch (err) {

@@ -248,6 +248,88 @@ export const knownBrowsers = pgTable(
   ],
 );
 
+// ---- AI access: MCP tokens and the call log (S-270, work/builder/mcp-design.md sections 2.2 and 2.8) ---------
+
+// What an AI token may do. A closed list with a CHECK (like the status words). There is no "schedule" scope, on purpose: an AI writes
+// drafts; the owner presses Schedule himself.
+export const MCP_SCOPES = ["read", "read_draft"] as const;
+export type McpScope = (typeof MCP_SCOPES)[number];
+// Why a token ended (written together with revoked_at). "password_changed" is written by a trigger (migration 0010), the others by code.
+export const MCP_REVOKE_REASONS = ["owner", "signed_out_everywhere", "password_changed"] as const;
+export type McpRevokeReason = (typeof MCP_REVOKE_REASONS)[number];
+
+// One row per AI token the owner created on Settings. Only the SHA-256 of the token is stored (it is 256 random bits, so a fast hash is
+// right; a copy of the database cannot be used to call /api/mcp). `prefix` is the first 8 characters, for the list. Tokens are NEVER
+// deleted, only revoked, so mcp_calls rows always have a token to point at.
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    // The owner's own label ("Claude Code on laptop"). Shown as text only.
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    prefix: text("prefix").notNull(),
+    scope: text("scope").notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    lastUsedAt: timestamptz("last_used_at"),
+    revokedAt: timestamptz("revoked_at"),
+    revokedReason: text("revoked_reason"),
+  },
+  (t) => [
+    foreignKey({
+      name: "api_tokens_user_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+    // Target for mcp_calls' composite (workspace_id, token_id) foreign key.
+    unique("api_tokens_ws_id_unique").on(t.workspaceId, t.id),
+    check("api_tokens_scope_known", oneOf(t.scope, MCP_SCOPES)),
+    check("api_tokens_name_length", sql`char_length(${t.name}) between 1 and 80`),
+    // A token is revoked with a reason, or not at all: the two columns are written together.
+    check("api_tokens_revoked_pair", sql`(${t.revokedAt} is null) = (${t.revokedReason} is null)`),
+    check("api_tokens_revoked_reason_known", sql`${t.revokedReason} is null or ${t.revokedReason} in ('owner', 'signed_out_everywhere', 'password_changed')`),
+  ],
+);
+
+// One row per ACCEPTED call to /api/mcp: which token, which tool or protocol method, whether it worked, how many drafts it made. No
+// text, no token, no header. It feeds the per-minute and per-day caps (src/lib/mcp/limits.ts) and the "last used" line. A call that a cap,
+// a size rule or the token check refused writes NO row (a flood of refused calls must not grow this table). Rows older than 90 days are
+// deleted by the next call of the same workspace (src/lib/mcp/audit.ts), so no worker job is needed.
+export const mcpCalls = pgTable(
+  "mcp_calls",
+  {
+    id: id(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").notNull(),
+    // The JSON-RPC method ("initialize", "ping", "tools/list") or, for tools/call, the tool name. Sanitised before it is stored.
+    tool: text("tool").notNull(),
+    ok: boolean("ok").notNull(),
+    // A short fixed word ("ok", "rpc_error", "http_413"), never a message.
+    code: text("code").notNull(),
+    nCreated: integer("n_created").notNull().default(0),
+    postIds: uuid("post_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    at: timestamptz("at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "mcp_calls_token_fk",
+      columns: [t.workspaceId, t.tokenId],
+      foreignColumns: [apiTokens.workspaceId, apiTokens.id],
+    }).onDelete("cascade"),
+    // The caps count by token and time; the prune goes by workspace and time.
+    index("mcp_calls_token_at_idx").on(t.tokenId, t.at),
+    index("mcp_calls_workspace_at_idx").on(t.workspaceId, t.at),
+    check("mcp_calls_n_created_nonneg", sql`${t.nCreated} >= 0`),
+  ],
+);
+
 // ---- connected social accounts ---------------------------------------------
 
 export const connections = pgTable(
@@ -423,6 +505,45 @@ export const posts = pgTable(
       columns: [t.workspaceId, t.userId],
       foreignColumns: [users.workspaceId, users.id],
     }).onDelete("cascade"),
+  ],
+);
+
+// One row per post that an AI client made through /api/mcp (S-297, work/builder/mcp-design.md 2.7, 1.3, 4.2). A SEPARATE table, so the heavily constrained post
+// tables and the scheduling code are not edited. It answers three questions: was this post made by an AI (a row exists), which token made it (the audit
+// and the "Suggested by" note), and has the owner touched it since (`ai_revision` = the `posts.revision` right after the AI's last write, set in the SAME
+// transaction as that write; the owner's autosave bumps `posts.revision`, so the two numbers differ from then on, and the AI may no longer edit or discard).
+// `suggested_at` is only a note: nothing in the scheduler reads it. The row disappears with the post (cascade); the token is never deleted (api_tokens),
+// so `token_id` always resolves (NO ACTION, not RESTRICT: deleting a whole workspace removes both tables in one statement and must not be blocked).
+export const postAiMeta = pgTable(
+  "post_ai_meta",
+  {
+    postId: uuid("post_id").primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").notNull(),
+    // What the AI client called itself, when the protocol revision says so. UNTRUSTED label: shown as plain text only.
+    clientName: text("client_name"),
+    suggestedAt: timestamptz("suggested_at"),
+    suggestedTimezone: text("suggested_timezone"),
+    note: text("note"),
+    aiRevision: integer("ai_revision").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "post_ai_meta_post_fk",
+      columns: [t.workspaceId, t.postId],
+      foreignColumns: [posts.workspaceId, posts.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "post_ai_meta_token_fk",
+      columns: [t.workspaceId, t.tokenId],
+      foreignColumns: [apiTokens.workspaceId, apiTokens.id],
+    }).onDelete("no action"),
+    check("post_ai_meta_revision_positive", sql`${t.aiRevision} >= 1`),
+    check("post_ai_meta_note_length", sql`${t.note} is null or char_length(${t.note}) <= 280`),
+    check("post_ai_meta_client_name_length", sql`${t.clientName} is null or char_length(${t.clientName}) <= 80`),
   ],
 );
 

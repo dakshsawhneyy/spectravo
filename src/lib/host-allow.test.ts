@@ -317,7 +317,7 @@ describe("S-184 Host allow-list: through src/proxy.ts", () => {
     expect(call("GET", "127.0.0.1:3001", {}, "http://127.0.0.1:3001/").status).toBe(400);
   });
 
-  it("the matcher runs this rule on every page and route: it skips only the build's own static files (a rebinding page reads pages with GET)", async () => {
+  it("the matcher runs this rule on every page and route: it skips only the build's own static files (a rebinding page reads pages with GET) and /api/mcp, whose route runs the same rule itself as its first step (S-289 F1; csrf.test.ts pins the list)", async () => {
     const { config } = await import("../proxy");
     const re = new RegExp(`^${config.matcher[0]}$`);
     for (const p of ["/", "/api/health", "/api/export", "/compose", "/security", "/posts/abc", "/week"]) expect(re.test(p), p).toBe(true);

@@ -39,6 +39,12 @@ vi.mock("@/lib/db", () => {
 const root = path.resolve(__dirname, "../..");
 /** The one GET that writes (M5): the platform redirects the browser to it; the one-time `state` is its protection (see docs/security.md). */
 const CALLBACK = "api/oauth/[platform]/callback/route.ts#GET";
+/**
+ * S-270: the one POST route that has NO session, on purpose: an AI client sends a bearer token, never a cookie. Named EXACTLY (not a folder, not a
+ * pattern), like the callback above, and its form is pinned (MCP_SHAPE below): the handler must be `export async function POST(request: Request)` whose
+ * FIRST statement is `const t = await authenticateMcp(request); if (!t.ok) ...`, so nothing (not even reading the body) happens before the token is checked.
+ */
+const MCP = "api/mcp/route.ts#POST";
 const docs = readFileSync(path.join(root, "docs/security.md"), "utf8");
 
 function walk(dir: string): string[] {
@@ -106,6 +112,9 @@ function scan(): Found[] {
 
 /** Comments do not count as a check: a `// TODO: getCurrentUser() later` or a block comment that names the call is not code. */
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:'"`\w])\/\/.*$/gm, "$1");
+/** The pinned shape of the MCP route (S-270, design 3.3), applied to the comment-stripped body. The scanner's body STARTS at the `export` keyword. */
+const MCP_SHAPE = /^\s*export\s+async\s+function\s+POST\s*\(\s*request\s*:\s*Request\s*\)\s*(?::\s*Promise<Response>\s*)?\{\s*(?:const|let)\s+(\w+)\s*=\s*await\s+authenticateMcp\(\s*request\s*\)\s*;?\s*if\s*\(\s*!\s*\1\.ok\s*\)/;
+const authsFirst = (body: string) => MCP_SHAPE.test(stripComments(body));
 /**
  * The shapes a real check has here, comments removed: the answer is bound AND refused on. (A) `const x = await getCurrentUser(); if (!x) ...` or
  * (B) `const x = await getCurrentUser(); const s = x ? await context(x) : null; if (!s) ...` (security-actions.ts). `void getCurrentUser()`, a bound
@@ -131,6 +140,22 @@ const sideEffectBeforeCheck = (body: string): string | null => {
   return SIDE_EFFECT.exec(code.slice(0, at))?.[0] ?? null;
 };
 
+/**
+ * S-295 N1 (S-249, S-199 R1; the MCP merge had cut it down to the first half): what EVERY real non-GET route handler must do, as a list of problems (empty = fine).
+ * (1) it checks the session (`checksSession`); (2) nothing stands before that check that uses the database, a job queue or the network (`sideEffectBeforeCheck`).
+ * The one named MCP route is left out: it has no session, and its bearer-token shape is pinned by `authsFirst` (nothing at all may come before the token).
+ */
+const routeSessionProblems = (list: Found[]): string[] =>
+  list
+    .filter((x) => isRouteKey(x.key) && !x.key.endsWith("#GET") && x.key !== MCP)
+    .flatMap((f) => {
+      const out: string[] = [];
+      if (!checksSession(f.body)) out.push(`${f.key}: no session check`);
+      const before = sideEffectBeforeCheck(f.body);
+      if (before !== null && before !== "no session check") out.push(`${f.key}: nothing may use the database, a job queue or the network before the session check (found: ${before})`);
+      return out;
+    });
+
 type Row = { key: string; kind: string; session: string; csrf: string };
 function table(): Row[] {
   const section = docs.slice(docs.indexOf("## CSRF: every route"));
@@ -147,9 +172,9 @@ describe("S-136 CSRF route inventory", () => {
   const found = scan();
   const rows = table();
 
-  it("finds the entry points (the scan itself works: 29 Server Actions, 3 route handlers today)", () => {
-    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(29);
-    expect(found.filter((f) => isRouteKey(f.key))).toHaveLength(3);
+  it("finds the entry points (the scan itself works: 32 Server Actions, 4 route handlers today)", () => {
+    expect(found.filter((f) => f.key.includes("actions.ts#"))).toHaveLength(32);
+    expect(found.filter((f) => isRouteKey(f.key))).toHaveLength(4);
   });
 
   it("every action and route handler in the code is listed in docs/security.md", () => {
@@ -169,7 +194,10 @@ describe("S-136 CSRF route inventory", () => {
         expect(/^not needed: one-time `state`/.test(r.csrf), r.key).toBe(true);
         continue;
       }
-      expect(isGet ? /^not needed: read-only/.test(r.csrf) : /^covered: proxy/.test(r.csrf), r.key).toBe(true);
+      // S-289 F1: the MCP route is outside the proxy (its body would otherwise be buffered before the route runs); its row says the ROUTE covers it, and
+      // csrf.test.ts pins the matcher exception and the route's own first step (the Host check).
+      const want = r.key === MCP ? /^covered: the route itself/ : /^covered: proxy/;
+      expect(isGet ? /^not needed: read-only/.test(r.csrf) : want.test(r.csrf), r.key).toBe(true);
     }
     // ...and the exception is used by that GET only, and that GET really does consume a state before it does anything (so the row is not a lie)
     expect(rows.filter((r) => r.csrf.startsWith("not needed: one-time")).map((r) => r.key)).toEqual([CALLBACK]);
@@ -193,17 +221,52 @@ describe("S-136 CSRF route inventory", () => {
 
   // S-184 item 1 (S-136 F1): /api/hello was a POST route anybody who could reach the port could call (queued a job, read the log). The rule
   // that closes the class, not only that route: a route handler that is not a plain read must check the session.
-  it("every route handler that is not a GET checks the session (a write route with no session check is found, in every export shape the scanner can read)", () => {
-    for (const f of found.filter((x) => isRouteKey(x.key) && !x.key.endsWith("#GET"))) {
-      expect(checksSession(f.body), f.key).toBe(true);
-      expect(sideEffectBeforeCheck(f.body), `${f.key}: nothing may use the database, a job queue or the network before the session check`).toBeNull();
-    }
+  it("every route handler that is not a GET checks the session (a write route with no session check is found, in every export shape the scanner can read) - except the one named MCP route, which must check its bearer token FIRST", () => {
+    // S-295 N1: BOTH halves of S-249 for every non-GET route but the MCP one: the session is checked, and nothing uses the database, a job queue or the network before it
+    expect(routeSessionProblems(found)).toEqual([]);
+    const mcp = found.find((f) => f.key === MCP);
+    expect(mcp, "the MCP route exists").toBeDefined();
+    expect(authsFirst(mcp!.body), "api/mcp/route.ts#POST starts with `const t = await authenticateMcp(request); if (!t.ok) ...`").toBe(true);
+    expect(checksSession(mcp!.body), "...and it never touches the session: the token is the only credential there").toBe(false);
+    expect(stripComments(mcp!.body)).not.toMatch(/getCurrentUser|cookies\(|\.cookies\b/);
   });
 
-  it("the only route handlers that skip the session are the public health check and the OAuth callback (which is protected by its one-time state): nothing else is open", () => {
+  it("the only route handlers that skip the session are the public health check, the OAuth callback (one-time state) and the MCP route (bearer token): nothing else is open", () => {
     const open = rows.filter((r) => isRouteKey(r.key) && !r.session.startsWith("yes")).map((r) => r.key);
-    expect(open).toEqual(["api/health/route.ts#GET"]);
-    for (const f of found.filter((x) => isRouteKey(x.key) && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK)) expect(checksSession(f.body), f.key).toBe(true);
+    expect(open.sort()).toEqual(["api/health/route.ts#GET", MCP]);
+    for (const f of found.filter((x) => isRouteKey(x.key) && x.key !== "api/health/route.ts#GET" && x.key !== CALLBACK && x.key !== MCP)) expect(checksSession(f.body), f.key).toBe(true);
+    // the exception is for that exact handler: no other file or method may carry the bearer shape in place of a session check
+    expect(found.filter((f) => f.key !== MCP && authsFirst(f.body)).map((f) => f.key)).toEqual([]);
+  });
+
+  // S-270 (design 3.3, S-226 N5): the pinned shape, with the shapes that must NOT pass. A handler that reads the body, or does anything else, before the
+  // token is checked, or that binds the answer and never refuses on it, is not the pinned form.
+  describe("the pinned shape of the MCP route (fixtures)", () => {
+    const head = "export async function POST(request: Request) {\n";
+    const good = `${head}  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n  return serve(request, t.token);\n}`;
+    it("passes the real form, with comments between the parts, `let`, and a Promise<Response> return type", () => {
+      expect(authsFirst(good)).toBe(true);
+      expect(authsFirst(good.replace("const t", "let t"))).toBe(true);
+      expect(authsFirst(good.replace("Request) {", "Request): Promise<Response> {"))).toBe(true);
+      expect(authsFirst(`${head}  // first the token\n  const t = await authenticateMcp(request); /* only then the body */\n  if (!t.ok) return refuse(t);\n}`)).toBe(true);
+      expect(authsFirst(good.replace(/\bt\b/g, "who"))).toBe(true);
+    });
+    it("fails every shape that does anything before the token is checked, or does not refuse on the answer", () => {
+      const bad: [string, string][] = [
+        ["reads the body first", `${head}  const body = await request.json();\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}`],
+        ["reads the text first", `${head}  await request.text();\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}`],
+        ["touches request.body first", `${head}  const b = request.body;\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}`],
+        ["clones and reads first", `${head}  const j = await request.clone().json();\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}`],
+        ["binds but never refuses", `${head}  const t = await authenticateMcp(request);\n  return serve(request, t);\n}`],
+        ["refuses on another name", `${head}  const t = await authenticateMcp(request);\n  if (!other.ok) return refuse(t);\n}`],
+        ["a statement between the bind and the refusal", `${head}  const t = await authenticateMcp(request);\n  log(t);\n  if (!t.ok) return refuse(t);\n}`],
+        ["the SDK's usual wrapper", "export const POST = createMcpHandler(() => server);"],
+        ["the pattern only in a comment", `${head}  // const t = await authenticateMcp(request); if (!t.ok) return refuse(t);\n  return serve(request);\n}`],
+        ["a second parameter", "export async function POST(request: Request, ctx: unknown) {\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}"],
+        ["the session first", `${head}  const u = await getCurrentUser();\n  const t = await authenticateMcp(request);\n  if (!t.ok) return refuse(t);\n}`],
+      ];
+      for (const [name, body] of bad) expect(authsFirst(body), name).toBe(false);
+    });
   });
 
   it("api/hello is gone: no folder, no row in docs/security.md, and nothing in the repo posts to it", () => {
@@ -242,7 +305,7 @@ describe("S-136 CSRF route inventory", () => {
         let status: number | string;
         dbTouches.length = 0;
         try {
-          const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m }), { params: Promise.resolve({ platform: "x" }) })) as Response;
+          const res = (await (mod[m] as (r: Request, c: unknown) => Promise<Response>)(new Request(`http://localhost:3000/${routeRel(k)}`, { method: m, headers: { host: "localhost:3000" } }), { params: Promise.resolve({ platform: "x" }) })) as Response;
           status = res.status;
         } catch (e) {
           status = `threw: ${(e as Error).message.slice(0, 80)}`;
@@ -273,6 +336,31 @@ describe("S-136 CSRF route inventory", () => {
       expect(sideEffectBeforeCheck("export async function POST(req: Request) {\n  await db.insert(t).values({});\n  const user = await getCurrentUser();\n  if (!user) return refuse();\n}")).toBe(".insert(");
       expect(sideEffectBeforeCheck("export async function POST() {\n  // getPool().query('insert into x') comes later, after the check\n  const user = await getCurrentUser();\n  if (!user) return refuse();\n}")).toBeNull();
       expect(sideEffectBeforeCheck("export async function POST() {\n  await write();\n}")).toBe("no session check");
+    });
+
+    // S-295 N1 (Skeptic S-290, mutant Y1): the S-249 rule "nothing before the session check" was applied to every real route in a loop that the MCP merge
+    // reduced to the first half (checksSession only), so a new POST route that called out before its check was green. The rule now lives in ONE helper
+    // that the real routes go through, and these fixtures run THAT helper, so dropping the second half fails here even while no real route breaks it.
+    it("S-295 N1: routeSessionProblems finds a non-GET route that uses the network, the database or a job queue before its session check, and one with no check; it leaves the GETs and the one named MCP route alone", () => {
+      const refuse = "  const user = await getCurrentUser();\n  if (!user) return new Response('no', { status: 401 });\n";
+      const post = (before: string, after = "") => ({ key: "api/zz/route.ts#POST", body: `export async function POST(request: Request) {\n${before}${refuse}${after}  return new Response('ok');\n}` });
+      // clean: the check is first; what comes after it may do anything
+      expect(routeSessionProblems([post("")])).toEqual([]);
+      expect(routeSessionProblems([post("", "  await getPool().query('select 1');\n  await fetch('http://x');\n")])).toEqual([]);
+      // the Skeptic's Y1: a call-out, then the check
+      expect(routeSessionProblems([post("  await fetch('http://127.0.0.1:9/notify');\n")])).toEqual([expect.stringContaining("api/zz/route.ts#POST: nothing may use the database, a job queue or the network before the session check (found: fetch)")]);
+      expect(routeSessionProblems([post("  await getPool().query('insert into hello_log (message) values ($1)', ['x']);\n")])).toEqual([expect.stringContaining("found: getPool")]);
+      expect(routeSessionProblems([post("  await boss.send('job', {});\n")])).toEqual([expect.stringContaining("found: boss")]);
+      // no session check at all
+      expect(routeSessionProblems([{ key: "api/zz/route.ts#DELETE", body: "export async function DELETE() {\n  return new Response('ok');\n}" }])).toEqual([expect.stringContaining("api/zz/route.ts#DELETE: no session check")]);
+      // every other HTTP method and every file name is held to it too; a Server Action key is not a route (its own rule is the action test)
+      for (const m of ["PUT", "PATCH", "DELETE", "OPTIONS"]) expect(routeSessionProblems([{ key: `api/zz/route.js#${m}`, body: post("  await fetch('http://x');\n").body }]), m).toHaveLength(1);
+      expect(routeSessionProblems([{ key: "settings/actions.ts#saveAction", body: post("  await fetch('http://x');\n").body }])).toEqual([]);
+      // a GET is the read rule's business, and the one named MCP route has the bearer shape's rule (authsFirst), not a session
+      expect(routeSessionProblems([{ key: "api/zz/route.ts#GET", body: "export async function GET() {\n  await fetch('http://x');\n}" }])).toEqual([]);
+      expect(routeSessionProblems([{ key: MCP, body: "export async function POST(request: Request) {\n  await fetch('http://x');\n}" }])).toEqual([]);
+      // ...but ANOTHER route that merely sits next to it is not excused, and neither is a list with a clean and a bad route together
+      expect(routeSessionProblems([post(""), { key: "api/mcp/other/route.ts#POST", body: post("  await fetch('http://x');\n").body }])).toHaveLength(1);
     });
 
     const seen = (src: string) => {

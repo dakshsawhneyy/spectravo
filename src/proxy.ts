@@ -1,4 +1,5 @@
-// Runs before every request to the app (Next.js 16 "proxy", the renamed middleware). Three jobs:
+// Runs before every request to the app EXCEPT `/api/mcp` (see the matcher at the bottom: Next.js 16.4.6 buffers the whole body of a request that goes
+// through this proxy before any route runs; that one route must answer from the headers alone). Next.js 16 "proxy", the renamed middleware. Three jobs:
 //   0. Refuse a request whose Host header is not one the app is meant to be reached at (DNS rebinding; src/lib/host-allow.ts), plain 400.
 //   1. Refuse a request that could be cross-site request forgery (rules and reasons: src/lib/csrf.ts).
 //      Pages and assets are only READ (GET), so they pass untouched; the check bites on POST/PUT/PATCH/DELETE, which is every Server
@@ -43,5 +44,11 @@ export function proxy(request: NextRequest) {
   return setHeaders(NextResponse.next({ request: { headers: forward } }));
 }
 
-// Everything except the build's own static files (read-only, GET).
-export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
+// Everything except the build's own static files (read-only, GET) and ONE route, `/api/mcp` (S-289 F1). Why that one: when a request that has a body goes
+// through this proxy, Next.js (16.4.6) clones the body for it, buffers up to 10 MB of it and WAITS for its end before any route code runs, so a route can not
+// refuse a caller (401, 403, 413) before the whole body has arrived. /api/mcp is the door for AI clients with a bearer token and must answer from the
+// headers alone (src/lib/mcp/authenticate.ts). The exception is exact (`api/mcp$`: `/api/mcpx` and `/api/mcp/x` stay covered), and the route does the
+// two jobs it needs from this file itself: the Host allow-list, and a refusal of any Origin, Cookie or Sec-Fetch-Site header (stricter than the CSRF check
+// above). A Server Action cannot be reached through that path: it has no action, and the route answers a `Next-Action` header like any other request.
+// src/lib/csrf.test.ts pins this list; scripts/check-built-app.mjs proves it on the built server.
+export const config = { matcher: ["/((?!_next/static|_next/image|api/mcp$).*)"] };

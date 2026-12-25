@@ -91,7 +91,7 @@ describe("the export code cannot reach a secret column or table", () => {
   const FORBIDDEN = [
     "access_token_enc", "refresh_token_enc", "client_secret_enc", "password_hash", "token_hash", "code_verifier_enc", "state_hash", "key_version",
     "totp_secret_enc", "totp", "code_hash", "key_hash", "idempotency_key", "platform_key", "last_check", "scopes",
-    "sessions", "oauth_states", "platform_apps", "recovery_codes", "login_attempts", "known_browsers", "alerts", "settings", "hello_log",
+    "sessions", "oauth_states", "platform_apps", "recovery_codes", "login_attempts", "known_browsers", "alerts", "settings", "hello_log", "api_tokens", "mcp_calls", "post_ai_meta",
   ];
   it("names none of the secret columns or tables", () => {
     for (const bad of FORBIDDEN) expect(code, `export.ts names "${bad}"`).not.toMatch(new RegExp(`\\b${bad}\\b`, "i"));
