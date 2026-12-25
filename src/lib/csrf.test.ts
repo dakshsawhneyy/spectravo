@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
@@ -93,12 +93,14 @@ describe("S-136 CSRF: checkRequestOrigin", () => {
 });
 
 describe("S-136 CSRF: the proxy that runs it (real NextRequest objects)", () => {
-  it("the matcher covers pages, actions and API routes, and skips only the build's own static files", async () => {
+  it("the matcher covers pages, actions and API routes, and skips only the build's own static files and the ONE named exception /api/mcp (S-289 F1)", async () => {
     const { config } = await import("../proxy");
     expect(config.matcher).toHaveLength(1);
     const re = new RegExp(`^${config.matcher[0]}$`);
     for (const p of ["/", "/api/health", "/api/export", "/compose/abc", "/posts/1", "/connect/x", "/api/oauth/x/callback", "/any/new/route"]) expect(re.test(p), p).toBe(true);
-    for (const p of ["/_next/static/chunks/a.js", "/_next/image"]) expect(re.test(p), p).toBe(false);
+    for (const p of ["/_next/static/chunks/a.js", "/_next/image", "/api/mcp"]) expect(re.test(p), p).toBe(false);
+    // the exception is EXACT: a longer or deeper path is still run through the proxy (a prefix pattern would have skipped these too)
+    for (const p of ["/api/mcpx", "/api/mcp/x", "/api/mcp/", "/api/mcp2", "/api/mcp.json", "/x/api/mcp", "/api"]) expect(re.test(p), p).toBe(true);
   });
 
   const req = (method: string, headers: Record<string, string>, url = "http://app.example.test:3000/api/health") => new NextRequest(url, { method, headers: { host: APP, ...headers } });
@@ -249,15 +251,29 @@ describe("S-137 K3: the proxy matcher covers every page and route of the app", (
     expect(routes.length).toBeGreaterThanOrEqual(6);
   });
 
-  it("every page and route found in src/app is matched, and so is a path that does not exist (a Server Action can be posted anywhere)", async () => {
+  // S-289 F1: the ONE named exception. The Skeptic (S-271) showed that a request that goes through the proxy is not handed to a route until its whole body has
+  // arrived (Next clones and buffers the body for the proxy), so /api/mcp could not refuse a caller before the body was in. The route is outside the matcher and
+  // does the proxy's Host check itself (src/lib/mcp/authenticate.ts); its own rule refuses ANY Origin, Cookie or Sec-Fetch-Site header, which is stricter than
+  // the CSRF check. Nothing else may be added to this list: a page or Server Action path outside the proxy would lose the CSRF check and the Host check.
+  const MCP_EXCEPTION = "/api/mcp";
+
+  it("every page and route found in src/app is matched (a Server Action can be posted anywhere), except the one named exception /api/mcp, and so is a path that does not exist", async () => {
     const { config } = await import("../proxy");
     const re = new RegExp(`^${config.matcher[0]}$`);
-    for (const r of [...routes, "/does-not-exist", "/security/anything", "/a/b/c/d"]) expect(re.test(r), r).toBe(true);
+    expect(routes, "the exception is a real route").toContain(MCP_EXCEPTION);
+    for (const r of [...routes.filter((x) => x !== MCP_EXCEPTION), "/does-not-exist", "/security/anything", "/a/b/c/d", "/api/mcpx", "/api/mcp/x"]) expect(re.test(r), r).toBe(true);
+    expect(re.test(MCP_EXCEPTION), "/api/mcp is not run through the proxy").toBe(false);
   });
 
-  it("the ONLY paths the matcher skips are the build's own _next/static and _next/image (no page name may be added to the skip list)", async () => {
+  it("the ONLY paths the matcher skips are the build's own _next/static and _next/image and the exact path api/mcp (no page name may be added to the skip list)", async () => {
     const { config } = await import("../proxy");
     const skipped = /\(\?!([^)]*)\)/.exec(config.matcher[0])?.[1].split("|");
-    expect(skipped).toEqual(["_next/static", "_next/image"]);
+    expect(skipped).toEqual(["_next/static", "_next/image", "api/mcp$"]);
+  });
+
+  it("the route that is outside the proxy does the proxy's Host job itself, first (so a rebinding page gets the plain 400 before any token or body is looked at)", () => {
+    const src = readFileSync(path.resolve(__dirname, "mcp/authenticate.ts"), "utf8");
+    const body = src.slice(src.indexOf("export async function authenticateMcp"));
+    expect(body).toMatch(/^export async function authenticateMcp\(request: Request\): Promise<McpAuth> \{\s*(?:\/\/[^\n]*\n\s*)*if \(!isAllowedHost\(request\.headers, process\.env\)\) return \{ ok: false, status: 400, reason: "host_not_allowed" \};/);
   });
 });
