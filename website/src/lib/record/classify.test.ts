@@ -216,3 +216,24 @@ describe("the closed list covers every code the app can write on an attempt (R13
     expect(review).toEqual([]);
   });
 });
+
+describe("S-307: the unsure ending is decided by the NEWEST row that carries unsure evidence (S-302 F7), and a retry code the app writes itself is automatic (Z7)", () => {
+  it("lookup absent, then the re-send collides and the resolver finds it: the newest evidence is 'found live', not the older 'proven absent' (S-252 K2 chain)", () => {
+    const c = cls({ attempts: [attempt(1, "failed", "not_found_after_unknown"), attempt(2, "succeeded", "found_after_unknown")] });
+    expect(c).toMatchObject({ outcome: "sent", unsureEnding: "found_live", doubleCandidate: "lookup_absent_then_retry" });
+  });
+  it("found live first, then a later lookup that found nothing: the newest is 'proven absent'", () => {
+    expect(cls({ attempts: [attempt(1, "succeeded", "found_after_unknown"), attempt(2, "failed", "not_found_after_unknown")], status: "failed", publishedAt: null, platformPostId: null }).unsureEnding).toBe("proven_absent");
+  });
+  it("my look and then a lookup that found nothing: the newest is the lookup", () => {
+    expect(cls({ attempts: [attempt(1, "failed", "confirmed_absent_by_user"), attempt(2, "failed", "not_found_after_unknown")], status: "failed", publishedAt: null, platformPostId: null }).unsureEnding).toBe("proven_absent");
+  });
+  it("the older rule still holds when there is one piece of evidence", () => {
+    expect(cls({ attempts: [attempt(1, "failed", "confirmed_absent_by_user")], status: "failed", publishedAt: null, platformPostId: null }).unsureEnding).toBe("settled_by_me");
+    expect(cls({ attempts: [attempt(1, "failed", "not_found_after_unknown"), attempt(2, "succeeded")] }).unsureEnding).toBe("proven_absent");
+  });
+  it("Z7: auth_refreshed_resent is a retry the app makes by itself: a send after it is 'automatic retry, or re-sent by me', never plain 're-sent by me'", () => {
+    expect(cls({ attempts: [attempt(1, "failed", "auth_refreshed_resent"), attempt(2, "succeeded")] })).toMatchObject({ outcome: "sent", resentBy: "auto_or_me" });
+    expect(cls({ attempts: [attempt(1, "failed", "bluesky_InvalidRequest"), attempt(2, "succeeded")] })).toMatchObject({ resentBy: "me" });
+  });
+});

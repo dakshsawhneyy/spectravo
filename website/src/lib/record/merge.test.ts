@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyLedger, ledgerToText, validateLedger, LINE_FIELDS } from "./ledger-schema.mjs";
 import { mergeExport, refOf, RecordError, readExport } from "./merge.mjs";
 import { attempt, makeExport, post, single, uuid, variant, BSKY_LINK, SECRET_SENTENCE } from "./fixtures";
+import { summarize } from "./summary.mjs";
 
 const T1 = "2026-12-20T10:00:00.000Z";
 const T2 = "2026-12-24T10:00:00.000Z";
@@ -204,3 +205,73 @@ describe("merging an export (scope 3.2, R4)", () => {
     expect(refOf(uuid(1))).not.toContain(uuid(1).slice(0, 6));
   });
 });
+
+// ---- S-307 (S-302 F2, F5 Z6, Z10) ----
+const unsureNow = (id: string, extra: Record<string, unknown> = {}) => single({ id: uuid(id as never), status: "publishing", publishedAt: null, platformPostId: null, attempts: [attempt(1, "unknown", "http_500")], ...extra }, T1);
+
+describe("F2: 'still not sure' describes the present, so it cannot outlive the doubt (S-302 F2)", () => {
+  const A = () => run(emptyLedger(), single({ id: uuid(77), status: "publishing", publishedAt: null, platformPostId: null, attempts: [attempt(1, "unknown", "http_500")] }, T1)).ledger;
+  const nextExport = (opts: Record<string, unknown>, at = T2) => single({ id: uuid(77), ...opts } as never, at);
+  const endingsOf = (l: any) => ({ ending: lineOf(l, uuid(77)).unsureEnding, outcome: lineOf(l, uuid(77)).outcome });
+
+  it("export A: unsure now, still unsure (correct)", () => {
+    expect(endingsOf(A())).toEqual({ outcome: "unsure_now", ending: "still_unsure" });
+  });
+  it("A then B where the resolver found the post live (no trace left): 'found live', not 'still not sure'; the page's two sections agree", () => {
+    const b = run(A(), nextExport({ attempts: [attempt(1, "succeeded")] })).ledger;
+    expect(endingsOf(b)).toEqual({ outcome: "sent", ending: "found_live" });
+    expect(lineOf(b, uuid(77)).everUnsure).toBe(true);
+    const s = summarize(b);
+    expect(s.boxes.not_sure_now).toBe(0);
+    expect(s.along.notSureEndings.still_unsure).toBe(0);
+    expect(s.along.notSureEndings.found_live).toBe(1);
+  });
+  it("still unsure at the next export: stays 'still not sure'", () => {
+    const b = run(A(), nextExport({ status: "publishing", publishedAt: null, platformPostId: null, attempts: [attempt(1, "unknown", "http_500")] })).ledger;
+    expect(endingsOf(b)).toEqual({ outcome: "unsure_now", ending: "still_unsure" });
+  });
+  it("then it failed or went back to waiting: the ending is 'not recorded', never 'still not sure'", () => {
+    const failed = run(A(), nextExport({ status: "failed", publishedAt: null, platformPostId: null, attempts: [attempt(1, "failed", "bluesky_InvalidRequest")] })).ledger;
+    expect(endingsOf(failed).ending).toBe("ended_not_recorded");
+    const waiting = run(A(), nextExport({ status: "scheduled", publishedAt: null, platformPostId: null, attempts: [] })).ledger;
+    expect(endingsOf(waiting)).toEqual({ outcome: "waiting", ending: "ended_not_recorded" });
+  });
+  it("it went out, but only after a refused try that came after the unsure one: not claimed as 'found live'", () => {
+    const b = run(A(), nextExport({ attempts: [attempt(1, "failed", "rate_limited"), attempt(2, "succeeded")] })).ledger;
+    expect(endingsOf(b)).toEqual({ outcome: "sent", ending: "ended_not_recorded" });
+  });
+  it("the other endings stay sticky (a known 'proven absent' is not replaced by 'not recorded')", () => {
+    // the existing test above pins proven_absent; here 'settled by me' and 'found live' too
+    const l1 = run(emptyLedger(), single({ id: uuid(5), attempts: [attempt(1, "failed", "confirmed_absent_by_user")], status: "failed", publishedAt: null, platformPostId: null }, T1)).ledger;
+    expect(lineOf(l1, uuid(5)).unsureEnding).toBe("settled_by_me");
+    const l2 = run(l1, single({ id: uuid(5), attempts: [attempt(1, "failed", "confirmed_absent_by_user")], status: "failed", publishedAt: null, platformPostId: null }, T2)).ledger;
+    expect(lineOf(l2, uuid(5)).unsureEnding).toBe("settled_by_me");
+  });
+  it("the schema says it too: 'still not sure' only with the outcome 'not sure right now', and the outcome only with that ending", () => {
+    const l = JSON.parse(JSON.stringify(A()));
+    expect(validateLedger(l)).toEqual([]);
+    const a = JSON.parse(JSON.stringify(l));
+    a.lines[0].outcome = "sent";
+    expect(validateLedger(a).join()).toMatch(/still_unsure only goes with the outcome unsure_now/);
+    const b = JSON.parse(JSON.stringify(l));
+    b.lines[0].unsureEnding = "found_live";
+    expect(validateLedger(b).join()).toMatch(/unsure_now needs the ending still_unsure/);
+  });
+});
+
+describe("S-307 survivors of the S-302 mutation run", () => {
+  it("Z6: an export 1.2 seconds older than the ledger, on the same day, is refused (compared by time, not by day)", () => {
+    const l1 = run(emptyLedger(), single({ id: uuid(1) }, "2026-12-24T10:00:00.000Z")).ledger;
+    expect(problemsOf(() => run(l1, single({ id: uuid(1) }, "2026-12-24T09:59:58.800Z"))).join()).toMatch(/older than the ledger/);
+    expect(problemsOf(() => run(l1, single({ id: uuid(1) }, "2026-12-24T10:00:00.001Z")))).toEqual([]);
+  });
+  it("Z10: a ledger line that says 'not sure right now' without ever having been unsure is refused", () => {
+    const l = JSON.parse(JSON.stringify(unsureLedger()));
+    l.lines[0].everUnsure = false;
+    l.lines[0].unsureEnding = null;
+    expect(validateLedger(l).join()).toMatch(/outcome unsure_now needs everUnsure/);
+  });
+});
+function unsureLedger() {
+  return mergeExport(emptyLedger(), unsureNow("1"), {}).ledger;
+}

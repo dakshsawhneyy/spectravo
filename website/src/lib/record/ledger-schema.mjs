@@ -74,6 +74,9 @@ export function validateLedger(ledger) {
     if (line.doubleCandidate !== null && !DOUBLE_CANDIDATES.includes(line.doubleCandidate)) errors.push(`${at}: doubleCandidate is not in the closed list`);
     if (line.everUnsure === true && line.unsureEnding === null) errors.push(`${at}: a post that was unsure must say how it ended (unsureEnding)`);
     if (line.everUnsure === false && line.unsureEnding !== null) errors.push(`${at}: unsureEnding is set but everUnsure is false`);
+    // "still not sure" describes the present (S-302 F2): it goes with the outcome "not sure right now" and with nothing else, so the page cannot say both
+    if (line.unsureEnding === "still_unsure" && line.outcome !== "unsure_now") errors.push(`${at}: still_unsure only goes with the outcome unsure_now (a post that is no longer unsure has a past ending)`);
+    if (line.outcome === "unsure_now" && line.everUnsure === true && line.unsureEnding !== "still_unsure") errors.push(`${at}: outcome unsure_now needs the ending still_unsure`);
     if (line.outcome === "unsure_now" && line.everUnsure !== true) errors.push(`${at}: outcome unsure_now needs everUnsure`);
     if (line.outcome === "missed" && line.everMissed !== true) errors.push(`${at}: outcome missed needs everMissed`);
     if (line.link !== null) {

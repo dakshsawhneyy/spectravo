@@ -22,12 +22,19 @@ export function isCounted(v) {
   return !NOT_COUNTED_STATUSES.has(v.status);
 }
 
-/** What the "it was unsure" evidence of a post's attempts looks like once the app has overwritten the unsure row (scope 4.6, N2). */
+/**
+ * What the "it was unsure" evidence of a post's attempts looks like once the app has overwritten the unsure row (scope 4.6, N2).
+ * S-302 F7: decided by the NEWEST row that carries unsure evidence, not by a fixed order (a lookup that found nothing, then a re-send that collided and
+ * was found live, is "found live"). A person's "It is live" (a manual id) is the end of the story, so it comes first.
+ */
 function unsureEndingOf(kinds, codes, isManual) {
   if (kinds[kinds.length - 1] === "unsure") return "still_unsure";
-  if (kinds.includes("looked_not_seen") || isManual) return "settled_by_me";
-  if (kinds.includes("absent_by_lookup")) return "proven_absent";
-  if (codes.includes(FOUND_AFTER_UNKNOWN_CODE)) return "found_live";
+  if (isManual) return "settled_by_me";
+  for (let i = kinds.length - 1; i >= 0; i--) {
+    if (codes[i] === FOUND_AFTER_UNKNOWN_CODE) return "found_live";
+    if (kinds[i] === "looked_not_seen") return "settled_by_me";
+    if (kinds[i] === "absent_by_lookup") return "proven_absent";
+  }
   return "ended_not_recorded";
 }
 

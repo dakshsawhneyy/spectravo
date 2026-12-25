@@ -161,8 +161,13 @@ function mergeLine(old, c, exportDay, isRemoved, changes, problems) {
   const flags = {};
   for (const f of FLAG_FIELDS) flags[f] = old[f] || c.flags[f];
   const everUnsure = flags.everUnsure;
+  const path = shrinks ? old.path : c.path;
   let unsureEnding = c.unsureEnding;
-  if (old.unsureEnding !== null && (unsureEnding === null || unsureEnding === "ended_not_recorded")) unsureEnding = old.unsureEnding;
+  if (old.unsureEnding === "still_unsure") {
+    // "still not sure" describes the PRESENT. A later export that no longer says it (the app's answer was found, or the post went on to something else)
+    // closes it: it is never carried over (S-302 F2), or the page would say "Not sure right now: 0" next to "1 still not sure".
+    if (unsureEnding === null || unsureEnding === "ended_not_recorded") unsureEnding = foundLiveSince(old, outcome, path) ? "found_live" : "ended_not_recorded";
+  } else if (old.unsureEnding !== null && (unsureEnding === null || unsureEnding === "ended_not_recorded")) unsureEnding = old.unsureEnding;
   if (everUnsure && unsureEnding === null) unsureEnding = "ended_not_recorded";
   return orderLine({
     ref: old.ref,
@@ -170,7 +175,7 @@ function mergeLine(old, c, exportDay, isRemoved, changes, problems) {
     day: c.day,
     outcome,
     tries: shrinks ? old.tries : c.tries,
-    path: shrinks ? old.path : c.path,
+    path,
     ...flags,
     unsureEnding: everUnsure ? unsureEnding : null,
     resentBy: c.resentBy ?? old.resentBy,
@@ -180,6 +185,16 @@ function mergeLine(old, c, exportDay, isRemoved, changes, problems) {
     firstSeen: old.firstSeen,
     lastSeen: exportDay,
   });
+}
+
+/**
+ * The post was "still unsure" at the last export and has now gone out. Was it found live, or did something else happen? Only "found live" when it went out and no
+ * try that failed came AFTER the unsure one (the unsure row is the last row of the old path; the app overwrites it when the resolver finds the post).
+ */
+function foundLiveSince(old, outcome, path) {
+  if (outcome !== "sent" && outcome !== "sent_confirmed_by_me") return false;
+  const atUnsure = Math.max(0, old.path.length - 1);
+  return !path.slice(atUnsure).some((k) => k === "refused" || k === "absent_by_lookup" || k === "looked_not_seen" || k === "maybe_live" || k === "unsure");
 }
 
 /** Keys in the fixed order, so the file's text is the same whoever wrote it. */
