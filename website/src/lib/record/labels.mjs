@@ -11,6 +11,12 @@ export const RESENT_TEXT = {
 };
 
 /**
+ * Why a post "may be live", in words that are true of the flag it has (S-302 F3a). `lookedNotSeen` is a person's look ("I looked"); `maybeLive` is a lookup by
+ * Spectravo that found nothing, or a platform that said the post may already exist. Only the first is "I".
+ */
+export const lookReason = (line) => (line.lookedNotSeen === true ? "I looked and did not see it" : "a lookup did not find it, or the platform said it may already be live");
+
+/**
  * @returns {{ headline: string, second: string|null, small: string|null }}
  */
 export function labelOf(line) {
@@ -23,19 +29,20 @@ export function labelOf(line) {
     case "removed_by_me":
       return { headline: "Sent, removed by me later", second: line.resentBy ? RESENT_TEXT[line.resentBy] : null, small: "No link is kept for a post I took down." };
     case "not_posted_platform_said_so":
-      return { headline: "Did not go out", second: null, small: "The platform refused it. Nothing was posted." };
+      // The outcome's name says "platform" for history's sake; Spectravo also refuses a post itself before sending (no connection, no provider, no key): S-302 F3c
+      return { headline: "Did not go out", second: null, small: "It was refused, by the platform or by Spectravo before it sent anything. Nothing was posted." };
     case "not_seen_may_be_live":
-      return { headline: "Not seen, may be live", second: null, small: "A lookup or I looked and did not see it. It may still show up." };
+      return { headline: "Not seen, may be live", second: null, small: `${lookReason(line).replace(/^./, (c) => c.toUpperCase())}. It may still show up.` };
     case "missed":
       return look
-        ? { headline: "Missed, and not seen when looked", second: null, small: "It was due and Spectravo did not send it in time. I looked and did not see it, so it may be live." }
+        ? { headline: "Missed, and not seen when looked", second: null, small: `It was due and Spectravo did not send it in time. ${lookReason(line).replace(/^./, (c) => c.toUpperCase())}, so it may be live.` }
         : { headline: "Missed", second: null, small: "It was due and Spectravo did not send it in time. It is not sent on its own afterwards. Nothing was posted." };
     case "unsure_now":
       return { headline: "Not sure right now", second: null, small: "The platform gave no clear answer yet." };
     case "waiting":
       return { headline: "Waiting", second: null, small: "Not an outcome yet." };
     case "cancelled":
-      return { headline: "Cancelled by me", second: null, small: look ? "Not seen when I looked: it may be live." : null };
+      return { headline: "Cancelled by me", second: null, small: look ? `Not seen when looked for (${lookReason(line)}): it may be live.` : null };
     default:
       throw new Error("a ledger line has an outcome the page does not know");
   }

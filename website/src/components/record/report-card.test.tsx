@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ReportCardBody, ReportCardPage } from "~/components/record/report-card";
 import { BANNED, RECORD_DATA, type RecordData } from "~/lib/record/record-data";
 import { findBanned } from "~/lib/record/banned.mjs";
+import { labelOf } from "~/lib/record/labels.mjs";
 import { ledgerLine as L, ledgerOf } from "~/lib/record/fixtures";
 import docsClaims from "~/lib/docs/not-true-yet.json";
 import toolClaims from "~/lib/tools/not-true-yet.json";
@@ -110,8 +111,8 @@ describe("the boxes tell the truth (rev 2 N3, scope 8, checklist 12b, 12c)", () 
     expect(b.did_not_go_out).toBe(2); // the refused LinkedIn post and the plain Missed one
     expect(b.not_seen_may_be_live).toBe(2); // the post a person looked for, and the Missed post with a look flag
     const t = visible(h);
-    expect(t).toContain("1 refused by the platform, 1 missed");
-    expect(t).toContain("1 not seen when looked, 1 missed and then not seen");
+    expect(t).toContain("1 refused, 1 missed");
+    expect(t).toContain("1 not seen when looked for, 1 missed and then not seen");
   });
   it("'Nothing was posted' is never said about a post that may be live", () => {
     const rows = [...h.matchAll(/<tr class="border-b border-line align-top">[\s\S]*?<\/tr>/g)].map((m) => visible(m[0]));
@@ -125,7 +126,7 @@ describe("the boxes tell the truth (rev 2 N3, scope 8, checklist 12b, 12c)", () 
     expect(visible(h)).toContain("(1 confirmed by me, 1 removed by me later)");
   });
   it("a cancelled post with a look flag says so and stays in its own box", () => {
-    expect(visible(h)).toContain("1 not seen when I looked: it may be live");
+    expect(visible(h)).toContain("1 not seen when looked for: it may be live");
     expect(boxes(h).cancelled).toBe(1);
   });
   it("the 'along the way' line is labelled as overlapping and carries the numbers", () => {
@@ -274,5 +275,47 @@ describe("the page frame (R5, build stop)", () => {
   });
   it("stops the build (throws) when the data breaks a rule: a flagged post with no write-up", () => {
     expect(() => renderToStaticMarkup(<ReportCardPage data={rd([L({ everFailed: true })])} />)).toThrow(/R7/);
+  });
+});
+
+describe("S-307 F3: no sentence says more than the data knows", () => {
+  const t = visible(html(FULL()));
+  const method = visible(html(rd([])));
+  it("(a) 'I looked' is said only where a person looked: a lookup by Spectravo, or LinkedIn's 'may already be live', is not 'I looked'", () => {
+    const byLookup = (o: Record<string, unknown>) => JSON.stringify(labelOf(L({ maybeLive: true, lookedNotSeen: false, everFailed: true, ...o } as never)));
+    expect(byLookup({ outcome: "missed", everMissed: true })).not.toMatch(/I looked/);
+    expect(byLookup({ outcome: "cancelled", path: [], tries: 0 })).not.toMatch(/I looked/);
+    expect(byLookup({ outcome: "not_seen_may_be_live" })).not.toMatch(/I looked/);
+    const byMe = (o: Record<string, unknown>) => JSON.stringify(labelOf(L({ lookedNotSeen: true, everFailed: true, ...o } as never)));
+    expect(byMe({ outcome: "missed", everMissed: true })).toMatch(/I looked and did not see it/);
+    expect(byMe({ outcome: "cancelled", path: [], tries: 0 })).toMatch(/I looked and did not see it/);
+    expect(byMe({ outcome: "not_seen_may_be_live" })).toMatch(/I looked and did not see it/);
+  });
+  it("(a) the box note and the word list do not say 'I looked' for what a lookup found either", () => {
+    expect(t).not.toContain("not seen when I looked");
+    expect(t).not.toContain("that I had looked for");
+    expect(t).toContain("1 not seen when looked for: it may be live");
+  });
+  it("(b) the page does not say that no number on it is typed by hand: it names the two things that are", () => {
+    expect(method).not.toMatch(/no number on it is typed by hand/);
+    expect(method).toMatch(/the counts are not typed into it/);
+    expect(method).toMatch(/typed by hand: the incident entries and the double-post looks/);
+    expect(method).toMatch(/cannot tell a made-up line from a real one/);
+  });
+  it("(c) a refusal is not always 'the platform': Spectravo also stops a post before it sends (no connection, no key)", () => {
+    const refused = JSON.stringify(labelOf(L({ outcome: "not_posted_platform_said_so", everFailed: true, path: ["refused"] })));
+    expect(refused).not.toMatch(/The platform refused it/);
+    expect(refused).toMatch(/Nothing was posted/);
+    expect(t).not.toContain("refused by the platform");
+    expect(t).toContain("1 refused, 1 missed");
+    expect(method).not.toMatch(/The platform refused it, or/);
+    expect(method).toMatch(/by the platform or by Spectravo before it sent anything/);
+  });
+  it("(d) 'account names' are left out except the public handle that sits inside every sent post's link", () => {
+    expect(method).toMatch(/account names \(except my public handle, which is part of the address of each sent post's link\)/);
+  });
+  it("(e) it does not say a build check does something the repository does not run: it says what is run, and what cannot be told", () => {
+    expect(method).not.toMatch(/a script and a build check refuse/);
+    expect(method).toMatch(/before each release/);
   });
 });

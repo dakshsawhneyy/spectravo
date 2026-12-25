@@ -38,9 +38,9 @@ function boxNote(id: string, s: Summary["platforms"][string] | Summary): ReactNo
     if (s.removedByMe > 0) parts.push(`${whole(s.removedByMe)} removed by me later`);
     return parts.length ? `(${parts.join(", ")})` : null;
   }
-  if (id === "did_not_go_out") return s.boxes.did_not_go_out > 0 ? `${whole(s.refused)} refused by the platform, ${whole(s.missedNoLook)} missed` : null;
-  if (id === "not_seen_may_be_live") return s.boxes.not_seen_may_be_live > 0 ? `${whole(s.notSeenLooked)} not seen when looked, ${whole(s.missedLook)} missed and then not seen` : null;
-  if (id === "cancelled" && s.cancelledWithLook > 0) return `${whole(s.cancelledWithLook)} not seen when I looked: it may be live`;
+  if (id === "did_not_go_out") return s.boxes.did_not_go_out > 0 ? `${whole(s.refused)} refused, ${whole(s.missedNoLook)} missed` : null;
+  if (id === "not_seen_may_be_live") return s.boxes.not_seen_may_be_live > 0 ? `${whole(s.notSeenLooked)} not seen when looked for, ${whole(s.missedLook)} missed and then not seen` : null;
+  if (id === "cancelled" && s.cancelledWithLook > 0) return `${whole(s.cancelledWithLook)} not seen when looked for: it may be live`;
   return null;
 }
 
@@ -328,8 +328,8 @@ function Incidents({ data }: { data: RecordData }) {
 
 const WORDS: [string, string][] = [
   ["Sent", "Spectravo's own status for the post is Live, or I looked at the platform and pressed \"It is live\"."],
-  ["Did not go out", "The platform refused it, or it was due and Spectravo did not send it in time. Nothing was posted."],
-  ["Not seen, may be live", "A lookup or I looked and did not see it, but it may still show up. Also a Missed post that I had looked for."],
+  ["Did not go out", "It was refused, by the platform or by Spectravo before it sent anything (for example when the connection was gone), or it was due and Spectravo did not send it in time. Nothing was posted."],
+  ["Not seen, may be live", "A lookup by Spectravo, or a look by me, did not find it, or the platform said it may already be live. It may still show up. Also a Missed post that was looked for in the same way."],
   ["Not sure right now", "The platform has not given a clear answer yet."],
   ["Waiting", "Still scheduled, retrying, being sent or paused. Not an outcome yet."],
   ["Cancelled by me", "I cancelled it. Shown so nothing is quietly dropped."],
@@ -341,7 +341,7 @@ function Method({ data }: { data: RecordData }) {
       <h2 id="method-title" className="text-[1.35rem] leading-tight">How these numbers are made</h2>
       <ol className="mt-3 max-w-[44rem] list-decimal space-y-2 pl-5 text-[15px] leading-relaxed">
         <li>
-          Where they come from: the export my own Spectravo makes. I save it outside the project folder and run a small script on my own computer. It only reads that file and adds one line for each platform post to a ledger file. The page is built from the ledger, so no number on it is typed by hand.
+          Where they come from: the export my own Spectravo makes. I save it outside the project folder and run a small script on my own computer. It only reads that file and adds one line for each platform post to a ledger file. The page is built from the ledger, so the counts are not typed into it. Two things are typed by hand: the incident entries and the double-post looks (each with its own number of posts).
         </li>
         <li>What the words mean:
           <ul className="mt-1 list-disc space-y-1 pl-5">
@@ -350,7 +350,7 @@ function Method({ data }: { data: RecordData }) {
             ))}
           </ul>
         </li>
-        <li>What is left out: post text, drafts, account names, error sentences, tokens and the times of posts that were not sent. Drafts, and platforms with no connected account, are not counted. One post sent to three platforms counts as three platform posts.</li>
+        <li>What is left out: post text, drafts, account names (except my public handle, which is part of the address of each sent post's link), error sentences, tokens and the times of posts that were not sent. Drafts, and platforms with no connected account, are not counted. One post sent to three platforms counts as three platform posts.</li>
         <li>
           What you can read: the{" "}
           <a className="link" href={repoFile("website/src/data/record-ledger.json")} target="_blank" rel="noopener noreferrer">ledger</a>, the{" "}
@@ -359,7 +359,7 @@ function Method({ data }: { data: RecordData }) {
           <a className="link" href={repoFile("website/src/lib/record/classify.mjs")} target="_blank" rel="noopener noreferrer">counting rules</a>. Git keeps every change. A link stays in git history even if I later delete the post.
         </li>
         <li>
-          What you cannot check: my database. The ledger only grows, and a script and a build check refuse to delete a line or turn a failure into a success without a written reason. A check also looks for a raw export in the project folder before each commit; it detects a mistake, it does not prevent every one.
+          What you cannot check: my database. The ledger only grows: before each release, a script and the build compare every saved version of the ledger with the next and refuse a deleted line, a flag turned off, or a failure turned into a success without a written reason. They cannot tell a made-up line from a real one; only a recount from the export can. A check also looks for a raw export in the project folder before each commit; it detects a mistake, it does not prevent every one.
         </li>
       </ol>
       <p className="mt-3 max-w-[44rem] text-[14px] leading-relaxed text-muted" data-record-evidence-from>
