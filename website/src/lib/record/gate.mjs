@@ -22,10 +22,11 @@ export function floorStatus(ledger, floor = RECORD_FLOOR) {
 }
 
 /**
- * @param {{ ledger: any, incidents: any, tags: any, checks: any, banned: any, headLedger?: any|null, now?: Date }} input
+ * @param {{ ledger: any, incidents: any, tags: any, checks: any, banned: any, headLedger?: any|null, history?: { label: string, ledger: any }[]|null, now?: Date }} input
+ *   `history` = every earlier version of the ledger, oldest first (S-302 F1); `headLedger` = just one earlier copy (the older, weaker form).
  * @returns {{ errors: string[], warnings: string[] }}
  */
-export function checkRecord({ ledger, incidents, tags, checks, banned, headLedger = null, now = new Date() }) {
+export function checkRecord({ ledger, incidents, tags, checks, banned, headLedger = null, history = null, now = new Date() }) {
   const errors = [];
   const warnings = [];
   const schema = validateLedger(ledger);
@@ -51,23 +52,29 @@ export function checkRecord({ ledger, incidents, tags, checks, banned, headLedge
   if (incidents && Array.isArray(incidents.entries) && banned) {
     for (const [i, e] of incidents.entries.entries()) for (const s of stringsIn({ ...e, evidence: undefined, refs: undefined, outcomeChanges: undefined })) for (const h of findBanned(s, banned)) errors.push(`R8: incident ${i + 1} says "${h.said}" (${h.id}): ${h.why}`);
   }
-  // R4: the ledger only grows (against git HEAD)
-  if (headLedger) errors.push(...growProblems(headLedger, ledger, outcomeChangesOf(incidents)));
+  // R4: the ledger only grows. Every version in the history is compared with the next one, and the newest with the file on disk: an edit that was
+  // committed is still compared with the commit before it (comparing only with git HEAD checks nothing once the edit IS git HEAD).
+  const steps = history ?? (headLedger ? [{ label: "git HEAD", ledger: headLedger }] : []);
+  const changes = outcomeChangesOf(incidents);
+  steps.forEach((step, i) => {
+    const next = steps[i + 1] ?? { label: "the file on disk", ledger };
+    for (const p of growProblems(step.ledger, next.ledger, changes, step.label)) errors.push(history ? `${p} [${step.label} -> ${next.label}]` : p);
+  });
   return { errors, warnings };
 }
 
 /** R4 against an earlier copy of the ledger: every ref stays, flags stay true, records do not shrink, outcomes follow the rules. */
-export function growProblems(before, after, changes = []) {
+export function growProblems(before, after, changes = [], was = "git HEAD") {
   const problems = [];
-  if (validateLedger(before).length) return ["R4: the ledger in git HEAD is not valid, so it cannot be compared"];
+  if (validateLedger(before).length) return [`R4: the ledger in ${was} is not valid, so it cannot be compared`];
   const now = new Map(after.lines.map((l) => [l.ref, l]));
-  if (after.lines.length < before.lines.length) problems.push(`R4: the ledger has ${after.lines.length} lines, git HEAD has ${before.lines.length}`);
+  if (after.lines.length < before.lines.length) problems.push(`R4: the ledger has ${after.lines.length} lines, ${was} has ${before.lines.length}`);
   if (before.asOf !== null && (after.asOf === null || after.asOf < before.asOf)) problems.push("R4: asOf went back in time");
-  for (const f of ["unsureEvidenceFrom", "missedEvidenceFrom"]) if (before[f] !== null && after[f] !== before[f]) problems.push(`R4: ${f} was ${before[f]} in git HEAD and is never moved`);
+  for (const f of ["unsureEvidenceFrom", "missedEvidenceFrom"]) if (before[f] !== null && after[f] !== before[f]) problems.push(`R4: ${f} was ${before[f]} in ${was} and is never moved`);
   for (const b of before.lines) {
     const a = now.get(b.ref);
     if (!a) {
-      problems.push(`R4: post ${b.ref} is in git HEAD and gone from the ledger (a delete, or a swap for a new line)`);
+      problems.push(`R4: post ${b.ref} is in ${was} and gone from the ledger (a delete, or a swap for a new line)`);
       continue;
     }
     if (a.platform !== b.platform) problems.push(`R4: post ${b.ref} changed platform`);

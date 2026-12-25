@@ -55,6 +55,46 @@ export function loadRecordFiles(websiteDir, dataDir = path.join(websiteDir, "src
   };
 }
 
+/**
+ * Every version of the ledger that the mainline (first-parent) history of git holds, oldest first (S-302 F1). R4 compares each version with the one before it,
+ * and the newest with the file on disk, so a hand edit that was COMMITTED is still compared with the commit before it (the old check compared the file with
+ * git HEAD, which after a commit is the edit itself). First-parent on purpose: a merged branch counts as one step, so its own commits are not a "rollback".
+ * @returns {{ available: boolean, reason?: string, shallow: boolean, versions: { sha: string, ledger: any }[], problems: string[] }}
+ */
+export function ledgerHistory(dataDir, git = realGit) {
+  const none = (reason) => ({ available: false, reason, shallow: false, versions: [], problems: [] });
+  let top;
+  try {
+    top = repoTop(dataDir, git);
+  } catch (e) {
+    return none(e.message);
+  }
+  if (!top) return none("not inside a git repository");
+  const shallow = git(["rev-parse", "--is-shallow-repository"], dataDir).stdout.trim() === "true";
+  const log = git(["log", "--first-parent", "--reverse", "--format=%H", "--", "record-ledger.json"], dataDir);
+  if (log.status !== 0) {
+    // a repository with no commit yet has no history: that is the empty case, not an error
+    if (/does not have any commits yet/.test(log.error ?? "")) return { available: true, shallow, versions: [], problems: [] };
+    return none(`git could not list the ledger's history (${log.error ?? "git failed"})`);
+  }
+  const versions = [];
+  const problems = [];
+  const bad = (sha) => problems.push(`commit ${sha.slice(0, 7)}: the ledger file is missing or not valid JSON (a deleted ledger is a rollback)`);
+  for (const sha of log.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+    const r = git(["show", `${sha}:./record-ledger.json`], dataDir);
+    if (r.status !== 0) {
+      bad(sha);
+      continue;
+    }
+    try {
+      versions.push({ sha, ledger: JSON.parse(r.stdout) });
+    } catch {
+      bad(sha);
+    }
+  }
+  return { available: true, shallow, versions, problems };
+}
+
 /** The ledger as git HEAD has it, or null (not a repository, a new file, a shallow clone). */
 export function ledgerAtHead(dataDir, git = realGit) {
   const r = git(["show", "HEAD:./record-ledger.json"], dataDir);

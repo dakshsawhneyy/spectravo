@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # the job token is not left in .git/config for install scripts to find
+          fetch-depth: 0               # the report card's "the ledger only grows" check (R4) walks the ledger's whole git history (S-302 F1); `npm run build` stops without it
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -53,7 +54,10 @@ jobs:
       - name: Install
         working-directory: website
         run: npm ci
-      - name: Build
+      # `npm run build` is the whole gate (S-302 F1): its `prebuild` step is `check:record` (R4 along the ledger's history, R5 to R8, R13, no raw export), and its
+      # `postbuild` step is `check:export` (the built pages against the ledger, the banned words, the links, and R11: no link to the report card below the floor).
+      # If any of them fails, this step fails and nothing is uploaded or deployed.
+      - name: Build (runs check:record before and check:export after)
         working-directory: website
         run: npm run build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

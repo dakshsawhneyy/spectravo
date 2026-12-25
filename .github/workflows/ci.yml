@@ -35,6 +35,40 @@ jobs:
             exit 1
           fi
 
+  # The website's own gates (S-302 F1). The site is published from website/ by pages.yml, whose `npm run build` runs check:record and check:export too; this job
+  # runs them (and the tests) on every pull request, BEFORE anything is merged. Full history (fetch-depth 0): the report card's R4 walks the ledger's git history.
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE_BASE_PATH: /spectravo
+      SITE_ORIGIN: https://dakshsawhneyy.github.io
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install (the website has its own dependencies)
+        working-directory: website
+        run: npm ci --ignore-scripts
+      - name: Lint and types
+        working-directory: website
+        run: npm run lint && npm run typecheck
+      - name: Tests
+        working-directory: website
+        run: npm test
+      - name: Report card data (R4 along the ledger's history, R5 to R8, R13, no raw export)
+        working-directory: website
+        run: npm run check:record
+      - name: Build, then check the built pages (check:export, includes R11)
+        working-directory: website
+        run: npm run build
+
   # Dependency audit (design 17.4, test 67): a high or critical advisory in a shipped dependency fails the build, unless
   # docs/security-exceptions.md holds an unexpired line for it. Fails closed if npm audit cannot run.
   audit:

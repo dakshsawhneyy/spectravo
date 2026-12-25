@@ -1,0 +1,231 @@
+// S-302 F1: the ledger's "only grows" rule (R4) has to hold AFTER a change is committed, not only while it is a loose edit. These tests make a scratch git
+// repository (never this one), commit honest and dishonest ledgers into it, and run the same check the build, `npm run check:record` and CI run.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { checkRecordDir } from "./lib/record-check.mjs";
+import { ledgerHistory } from "./lib/record-files.mjs";
+import { ledgerToText } from "../src/lib/record/ledger-schema.mjs";
+import { ledgerLine as L, ledgerOf } from "../src/lib/record/fixtures";
+
+const realWebsite = path.resolve(import.meta.dirname, "..");
+const roots: string[] = [];
+afterAll(() => { for (const d of roots) fs.rmSync(d, { recursive: true, force: true }); });
+
+const ENTRY = (refs: string[], over: Record<string, unknown> = {}) => ({
+  id: "refused-once",
+  date: "2026-12-10",
+  severity: "Medium",
+  class: "I3",
+  cause: "platform",
+  title: "A post was refused",
+  whatHappened: "The platform refused it.",
+  whatYouWouldHaveSeen: "A failed try on the post page.",
+  whatChanged: "Nothing.",
+  status: "accepted",
+  evidence: [{ label: "the note", href: "https://github.com/dakshsawhneyy/spectravo/commit/abcdef1" }],
+  refs,
+  ...over,
+});
+
+const A = L({ ref: "aaaaaaaaaaaa", day: "2026-12-01" });
+const B = L({ ref: "bbbbbbbbbbbb", day: "2026-12-02", outcome: "not_posted_platform_said_so", everFailed: true, tries: 1, path: ["refused"] });
+const C = L({ ref: "cccccccccccc", day: "2026-12-03" });
+const T1 = "2026-12-10T10:00:00.000Z";
+const T2 = "2026-12-17T10:00:00.000Z";
+const T3 = "2026-12-24T10:00:00.000Z";
+const ledgerAt = (lines: any[], asOf: string) => ledgerOf(lines, { asOf });
+
+/** A scratch repository shaped like this one: website/src/data/*.json and website/src/lib/record/banned.json. */
+function scratch() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "s307-history-"));
+  roots.push(root);
+  const site = path.join(root, "website");
+  const data = path.join(site, "src", "data");
+  fs.mkdirSync(data, { recursive: true });
+  fs.mkdirSync(path.join(site, "src", "lib", "record"), { recursive: true });
+  fs.copyFileSync(path.join(realWebsite, "src", "lib", "record", "banned.json"), path.join(site, "src", "lib", "record", "banned.json"));
+  for (const f of ["record-tags.json", "checks.json"]) fs.copyFileSync(path.join(realWebsite, "src", "data", f), path.join(data, f));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  git("init", "-q", "-b", "main");
+  const write = (ledger: unknown, incidents: unknown = { entries: [] }) => {
+    fs.writeFileSync(path.join(data, "record-ledger.json"), ledgerToText(ledger as never));
+    fs.writeFileSync(path.join(data, "incidents.json"), JSON.stringify(incidents, null, 2) + "\n");
+  };
+  const commit = (message: string) => { git("add", "-A"); git("commit", "-q", "-m", message); };
+  const check = (opts: Record<string, unknown> = {}) => checkRecordDir(site, { now: new Date("2026-12-25T00:00:00Z"), requireHistory: false, ...opts }) as { errors: string[]; warnings: string[]; notes: string[] };
+  return { root, site, data, git, write, commit, check };
+}
+
+/** Three honest commits: the first export, a second that adds a line, a third that adds another. */
+function honest() {
+  const s = scratch();
+  const inc = { entries: [ENTRY([B.ref])] };
+  s.write(ledgerAt([A, B], T1), inc);
+  s.commit("first export");
+  s.write(ledgerAt([A, B, C], T2), inc);
+  s.commit("second export");
+  return { ...s, inc };
+}
+
+describe("F1: R4 walks the ledger's own history, so it holds after a commit", () => {
+  it("honest growth over several commits passes, and says it walked the history", () => {
+    const s = honest();
+    s.write(ledgerAt([A, B, C, L({ ref: "dddddddddddd", day: "2026-12-04" })], T3), s.inc);
+    s.commit("third export");
+    const r = s.check();
+    expect(r.errors).toEqual([]);
+    expect(r.notes.join("\n")).toMatch(/R4 compared along the ledger's history: 3 commits/);
+  });
+
+  it("T1: deleting a post's line is caught after it is COMMITTED (the old check compared the file with HEAD, which is the edit itself)", () => {
+    const s = honest();
+    s.write(ledgerAt([A, C], T3), { entries: [] }); // the refused post and its incident entry both gone
+    s.commit("tidy");
+    const r = s.check();
+    expect(r.errors.join("\n")).toMatch(/R4: post bbbbbbbbbbbb is in .* and gone from the ledger/);
+  });
+
+  it("T2: a flag cleared on a committed line (a double-post candidate made to look clean) is caught", () => {
+    const s = scratch();
+    const d = L({ ref: "dddddddddddd", tries: 2, path: ["maybe_live", "ok"], everFailed: true, maybeLive: true, doubleCandidate: "linkedin_422_then_resend", resentBy: "me" });
+    const inc = { entries: [ENTRY([d.ref], { severity: "High", class: "I2" })] };
+    s.write(ledgerAt([d], T1), inc);
+    s.commit("first export");
+    s.write(ledgerAt([{ ...d, everFailed: false, maybeLive: false, doubleCandidate: null, path: ["ok"], tries: 1 }], T2), inc);
+    s.commit("clean it up");
+    const r = s.check();
+    expect(r.errors.join("\n")).toMatch(/R4: post dddddddddddd: everFailed was true and is now false/);
+    expect(r.errors.join("\n")).toMatch(/doubleCandidate was set and was changed/);
+  });
+
+  it("T3: rolling the ledger back to an older commit is caught", () => {
+    const s = honest();
+    const first = s.git("log", "--format=%H", "--reverse", "--", "website/src/data/record-ledger.json").trim().split("\n")[0];
+    s.git("checkout", first, "--", "website/src/data/record-ledger.json");
+    s.commit("revert the ledger");
+    const r = s.check();
+    expect(r.errors.join("\n")).toMatch(/R4: asOf went back in time/);
+    expect(r.errors.join("\n")).toMatch(/R4: the ledger has 2 lines/);
+  });
+
+  it("T4: a committed refusal turned into 'sent' with no written reason is caught; with a typed reason it passes", () => {
+    const s = honest();
+    s.write(ledgerAt([A, { ...B, outcome: "sent", path: ["ok"] }, C], T3), s.inc);
+    s.commit("it was fine");
+    expect(s.check().errors.join("\n")).toMatch(/R4: post bbbbbbbbbbbb: outcome changed from not_posted_platform_said_so to sent with no typed reason/);
+    const reason = { entries: [ENTRY([B.ref], { outcomeChanges: [{ ref: B.ref, from: "not_posted_platform_said_so", to: "sent", reason: "I pressed Post it now and it went out" }] })] };
+    s.write(ledgerAt([A, { ...B, outcome: "sent", path: ["ok"] }, C], T3), reason);
+    s.commit("write down why");
+    expect(s.check().errors.filter((e) => e.startsWith("R4"))).toEqual([]);
+  });
+
+  it("two commits in a row cannot hide a step: the first dishonest commit is still compared with its parent", () => {
+    const s = honest();
+    s.write(ledgerAt([A, C], T3), { entries: [] });
+    s.commit("tamper");
+    s.write(ledgerAt([A, C, L({ ref: "eeeeeeeeeeee", day: "2026-12-05" })], T3), { entries: [] });
+    s.commit("a harmless commit on top");
+    expect(s.check().errors.join("\n")).toMatch(/R4: post bbbbbbbbbbbb is in .* and gone/);
+  });
+
+  it("a loose (uncommitted) edit is compared with the newest commit, as before", () => {
+    const s = honest();
+    s.write(ledgerAt([A, C], T3), { entries: [] });
+    expect(s.check().errors.join("\n")).toMatch(/R4: post bbbbbbbbbbbb is in .* and gone/);
+  });
+
+  it("names the commits it compared, so the person can find the edit", () => {
+    const s = honest();
+    s.write(ledgerAt([A, C], T3), { entries: [] });
+    s.commit("tamper");
+    const sha = s.git("rev-parse", "--short=7", "HEAD").trim();
+    expect(s.check().errors.join("\n")).toContain(sha);
+  });
+
+  it("works on a merge: the walk follows the first parent, so a branch's own commits do not look like a rollback", () => {
+    const s = honest();
+    s.git("checkout", "-q", "-b", "feature");
+    s.write(ledgerAt([A, B, C, L({ ref: "ffffffffffff", day: "2026-12-06" })], T3), s.inc);
+    s.commit("feature export");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "feature", "-m", "merge feature");
+    const r = s.check();
+    expect(r.errors).toEqual([]);
+  });
+
+  it("a ledger that was deleted in some commit is reported, not skipped", () => {
+    const s = honest();
+    fs.rmSync(path.join(s.data, "record-ledger.json"));
+    s.commit("oops");
+    s.write(ledgerAt([A, B, C], T3), s.inc);
+    s.commit("put it back");
+    expect(s.check().errors.join("\n")).toMatch(/is missing or not valid JSON/);
+  });
+});
+
+describe("F1: where the history cannot be read", () => {
+  it("a shallow clone cannot be walked: with requireHistory (CI) it is an error, otherwise a warning", () => {
+    const s = honest();
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), "s307-shallow-"));
+    roots.push(clone);
+    const url = "file://" + fs.realpathSync.native(s.root).split(path.sep).join("/");
+    execFileSync("git", ["clone", "-q", "--depth", "1", url, clone], { stdio: "ignore" });
+    const site = path.join(clone, "website");
+    const strict = checkRecordDir(site, { now: new Date("2026-12-25T00:00:00Z"), requireHistory: true }) as { errors: string[]; warnings: string[] };
+    expect(strict.errors.join("\n")).toMatch(/R4: .*shallow/);
+    expect(strict.errors.join("\n")).toMatch(/fetch-depth: 0/);
+    const loose = checkRecordDir(site, { now: new Date("2026-12-25T00:00:00Z"), requireHistory: false }) as { errors: string[]; warnings: string[] };
+    expect(loose.errors).toEqual([]);
+    expect(loose.warnings.join("\n")).toMatch(/shallow/);
+  });
+
+  it("outside a git repository: an error with requireHistory, a note without", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "s307-nogit-"));
+    roots.push(dir);
+    fs.cpSync(path.join(realWebsite, "src"), path.join(dir, "website", "src"), { recursive: true, filter: (p) => !p.includes("node_modules") });
+    const site = path.join(dir, "website");
+    // a temp folder under os.tmpdir() is outside every repository; make sure of it
+    const inside = (() => { try { execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, stdio: "ignore" }); return true; } catch { return false; } })();
+    if (inside) return;
+    const strict = checkRecordDir(site, { now: new Date("2026-12-25T00:00:00Z"), requireHistory: true }) as { errors: string[] };
+    expect(strict.errors.join("\n")).toMatch(/R4: .*not inside a git repository/);
+    const loose = checkRecordDir(site, { now: new Date("2026-12-25T00:00:00Z"), requireHistory: false }) as { errors: string[]; notes: string[] };
+    expect(loose.errors).toEqual([]);
+  });
+
+  it("ledgerHistory lists the commits that touched the ledger, oldest first", () => {
+    const s = honest();
+    const h = ledgerHistory(s.data) as { available: boolean; versions: { sha: string; ledger: any }[]; problems: string[] };
+    expect(h.available).toBe(true);
+    expect(h.versions.map((v) => v.ledger.lines.length)).toEqual([2, 3]);
+    expect(h.problems).toEqual([]);
+  });
+});
+
+describe("F1: the checks sit on the deploy path, not only on a command someone has to remember", () => {
+  const repoRoot = path.resolve(realWebsite, "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(realWebsite, "package.json"), "utf8")) as { scripts: Record<string, string> };
+  const pages = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "pages.yml"), "utf8");
+  const ci = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "ci.yml"), "utf8");
+
+  it("`npm run build` (the only step pages.yml runs) checks the ledger before and the built pages after", () => {
+    expect(pkg.scripts.prebuild).toMatch(/check-record\.mjs/);
+    expect(pkg.scripts.postbuild).toMatch(/check-export\.mjs/);
+    expect(pkg.scripts.build).toBe("next build");
+  });
+  it("pages.yml fetches the full history (R4 walks it) and builds with `npm run build`", () => {
+    expect(pages).toMatch(/fetch-depth: 0/);
+    expect(pages).toMatch(/run: npm run build/);
+  });
+  it("ci.yml has a website job with the full history that runs the tests, check:record and the build", () => {
+    const job = ci.slice(ci.indexOf("\n  website:"), ci.indexOf("\n  audit:"));
+    expect(job.length).toBeGreaterThan(100);
+    expect(job).toMatch(/fetch-depth: 0/);
+    expect(job).toMatch(/npm test/);
+    expect(job).toMatch(/npm run check:record/);
+    expect(job).toMatch(/npm run build/);
+  });
+});
