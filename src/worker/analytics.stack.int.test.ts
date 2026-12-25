@@ -168,4 +168,37 @@ describe.skipIf(!url)("the worker reads Bluesky for the Analytics page (real pro
       await second.kill9();
     }
   }, 120_000);
+
+  it("[S-305 L4] a normal stop while the worker's first call is in flight (the worker's own shutdown): that call is answered and stored, no second call starts, no `reserved` row is left, the worker exits 0", async () => {
+    await w?.kill9();
+    const ws = await db.workspace();
+    const conn = await db.connection(ws, { label: "stopper.bsky.social", createdAt: new Date(Date.now() - 10 * DAY) });
+    const addr = atUri(conn.did, "stoppost1");
+    const variant = await db.published(ws, conn.id, { at: new Date(Date.now() - 2 * DAY), address: addr });
+    fake.publicProfiles.set(conn.did, { followersCount: 55 });
+    fake.publicPosts.set(addr, { likeCount: 2, replyCount: 0, repostCount: 0, quoteCount: 0 });
+    fake.publicDelayMs = 2500; // the profile answer takes 2.5 s: the stop lands while it is in flight
+    const sw = startWorker({ DATABASE_URL: url, ENCRYPTION_KEY_VERSION: "1", NODE_ENV: "test", BLUESKY_APPVIEW_URL: fake.url });
+    let code: number | null = -1;
+    try {
+      await sw.waitFor(/worker: started/);
+      await until("the profile call is in flight", () => asks(conn.did).profile === 1);
+      const inFlight = await db.pool.query("select 1 from analytics_reads where connection_id = $1 and outcome = 'reserved'", [conn.id]);
+      expect(inFlight.rowCount).toBe(1); // the reservation was committed BEFORE the call went out
+      code = await sw.shutdown();
+    } finally {
+      fake.publicDelayMs = 0;
+      await sw.kill9();
+    }
+    expect(code).toBe(0);
+    expect(sw.output()).toContain("finishing current jobs");
+    // the call in flight finished and was stored: the follower count is there, its ledger row is settled
+    const snap = await db.pool.query("select followers from account_snapshots where connection_id = $1", [conn.id]);
+    expect(snap.rows.map((r) => Number(r.followers))).toEqual([55]);
+    const ledger = await db.pool.query("select kind, outcome from analytics_reads where connection_id = $1 order by kind", [conn.id]);
+    expect(ledger.rows).toEqual([{ kind: "followers", outcome: "ok" }]); // no `reserved` row, and no posts row at all
+    // and no second call started: the post read (due, a day old) was never asked
+    expect(asks(conn.did)).toEqual({ profile: 1, posts: 0 });
+    expect((await db.pool.query("select 1 from post_metric_snapshots where post_variant_id = $1", [variant])).rowCount).toBe(0);
+  }, 120_000);
 });

@@ -149,6 +149,13 @@ async function main() {
   }
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
+  // [S-305 L4] Test seam: a worker that a TEST started with an IPC channel (src/test-support/worker-process.ts) can be asked to run this same shutdown, because
+  // Windows has no SIGTERM. Only when NODE_ENV is "test" AND a parent holds the channel; a worker in Docker has neither.
+  if (process.env.NODE_ENV === "test" && typeof process.send === "function") {
+    process.on("message", (m) => {
+      if (m === "spectravo:shutdown") void shutdown("a message from the test that started it");
+    });
+  }
 }
 
 main().catch((err) => {

@@ -215,6 +215,12 @@ describe.skipIf(!url)("the analytics ledger and state row (Postgres)", () => {
       for (let i = 0; i < 3; i++) await tx(async (c) => { await lockState(c, b2.workspaceId, xc.id); return reserveRead(c, { workspaceId: b2.workspaceId, connectionId: xc.id, kind: "followers", mode: "x_user", asked: 1, ceilingMicroUsd: 0, priceBasis: null, caps: NO_CAPS, now: new Date(T0.getTime() + i * MIN) }); });
       const firstBluesky = await tx(async (c) => { await lockState(c, b2.workspaceId, bc.id); return reserveRead(c, { workspaceId: b2.workspaceId, connectionId: bc.id, kind: "followers", mode: "bluesky", asked: 1, ceilingMicroUsd: 0, priceBasis: null, caps: dayCaps, now: new Date(T0.getTime() + 10 * MIN) }); });
       expect(firstBluesky.refused).toBe(false);
+      // the X posts kind counts its own lookups (mode x_lookup), whichever X mode wrote them
+      const w3 = await db.workspace();
+      const x3 = await db.connection(w3, { platform: "x" });
+      const posts = (minutes: number) => tx(async (c) => { await lockState(c, w3.workspaceId, x3.id); return reserveRead(c, { workspaceId: w3.workspaceId, connectionId: x3.id, kind: "posts", mode: "x_lookup", asked: 5, ceilingMicroUsd: 0, priceBasis: null, caps: dayCaps, now: new Date(T0.getTime() + minutes * MIN) }); });
+      for (let i = 0; i < 3; i++) expect((await posts(i)).refused, `x posts ${i + 1}`).toBe(false);
+      expect(await posts(5)).toEqual({ refused: true, why: "cap_day" });
     });
 
     it("the real caps are the design's: posts $1.15 a month and 60 calls a day, followers $0.35 and 3 a day", () => {
