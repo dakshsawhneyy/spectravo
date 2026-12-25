@@ -229,3 +229,21 @@ describe("F1: the checks sit on the deploy path, not only on a command someone h
     expect(job).toMatch(/npm run build/);
   });
 });
+
+describe("F1: a merge of two branches that both added lines is not a rollback", () => {
+  it("the walk follows the first parent: the other branch's own commits are one step (the merge), not a step back", () => {
+    const s = honest();
+    const early = L({ ref: "000000000001", day: "2026-11-28" });
+    const late = L({ ref: "ffffffffff01", day: "2026-12-20" });
+    s.git("checkout", "-q", "-b", "feature");
+    s.write(ledgerAt([early, A, B, C], T3), s.inc);
+    s.commit("feature adds an early line");
+    s.git("checkout", "-q", "main");
+    s.write(ledgerAt([A, B, C, late], T3), s.inc);
+    s.commit("main adds a late line");
+    s.git("merge", "-q", "--no-edit", "feature");
+    const merged = JSON.parse(fs.readFileSync(path.join(s.data, "record-ledger.json"), "utf8"));
+    expect(merged.lines.length).toBe(5);
+    expect(s.check().errors).toEqual([]);
+  });
+});

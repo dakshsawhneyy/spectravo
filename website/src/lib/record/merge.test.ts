@@ -275,3 +275,16 @@ describe("S-307 survivors of the S-302 mutation run", () => {
 function unsureLedger() {
   return mergeExport(emptyLedger(), unsureNow("1"), {}).ledger;
 }
+
+describe("S-307: M3 and the removed post (a guard of the F2 fix)", () => {
+  const unsureA = () => run(emptyLedger(), single({ id: uuid(77), status: "publishing", publishedAt: null, platformPostId: null, attempts: [attempt(1, "unknown", "http_500")] }, T1)).ledger;
+  it("a post that did not go out is never 'found live' (a contrived export: a cancelled post with a succeeded try)", () => {
+    const b = run(unsureA(), single({ id: uuid(77), status: "cancelled", publishedAt: null, platformPostId: null, attempts: [attempt(1, "succeeded")] }, T2)).ledger;
+    expect(lineOf(b, uuid(77))).toMatchObject({ outcome: "cancelled", unsureEnding: "ended_not_recorded" });
+  });
+  it("found live and then removed by me later: still 'found live' (it did go out)", () => {
+    const sent = single({ id: uuid(77), attempts: [attempt(1, "succeeded")], link: BSKY_LINK }, T2);
+    const b = run(unsureA(), sent, { removedRefs: [refOf(uuid(77))] }).ledger;
+    expect(lineOf(b, uuid(77))).toMatchObject({ outcome: "removed_by_me", unsureEnding: "found_live" });
+  });
+});

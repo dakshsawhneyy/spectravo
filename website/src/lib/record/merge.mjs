@@ -192,7 +192,7 @@ function mergeLine(old, c, exportDay, isRemoved, changes, problems) {
  * try that failed came AFTER the unsure one (the unsure row is the last row of the old path; the app overwrites it when the resolver finds the post).
  */
 function foundLiveSince(old, outcome, path) {
-  if (outcome !== "sent" && outcome !== "sent_confirmed_by_me") return false;
+  if (outcome !== "sent" && outcome !== "sent_confirmed_by_me" && outcome !== "removed_by_me") return false;
   const atUnsure = Math.max(0, old.path.length - 1);
   return !path.slice(atUnsure).some((k) => k === "refused" || k === "absent_by_lookup" || k === "looked_not_seen" || k === "maybe_live" || k === "unsure");
 }
