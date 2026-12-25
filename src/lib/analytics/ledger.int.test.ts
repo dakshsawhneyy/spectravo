@@ -193,6 +193,30 @@ describe.skipIf(!url)("the analytics ledger and state row (Postgres)", () => {
       expect(free.refused).toBe(false);
     });
 
+    it("[S-305 L6] the day cap counts only the SAME network's calls: three free Bluesky follower reads of the workspace do not use up X's three a day, X's own calls still do", async () => {
+      const w = await db.workspace();
+      const bsky = await db.connection(w, { platform: "bluesky" });
+      const x = await db.connection(w, { platform: "x" });
+      const dayCaps = { monthMicroUsd: null, dayCalls: 3 };
+      const reserve = (connectionId: string, mode: "bluesky" | "x_user" | "x_lookup", caps: typeof dayCaps | typeof NO_CAPS, minutes: number) =>
+        tx(async (c) => {
+          await lockState(c, w.workspaceId, connectionId);
+          return reserveRead(c, { workspaceId: w.workspaceId, connectionId, kind: "followers", mode, asked: 1, ceilingMicroUsd: 0, priceBasis: null, caps, now: new Date(T0.getTime() + minutes * MIN) });
+        });
+      for (let i = 0; i < 3; i++) expect((await reserve(bsky.id, "bluesky", NO_CAPS, i)).refused, `bluesky ${i}`).toBe(false);
+      // X has had NO call today: its three are all there (the Bluesky rows are another network's)
+      for (let i = 0; i < 3; i++) expect((await reserve(x.id, "x_user", dayCaps, 10 + i)).refused, `x ${i + 1}`).toBe(false);
+      expect(await reserve(x.id, "x_user", dayCaps, 20)).toEqual({ refused: true, why: "cap_day" });
+      // and X's calls never use up a Bluesky cap either (a hypothetical Bluesky cap of 3, 3 Bluesky + 3 X rows on the day: the 4th Bluesky is refused, not the 1st)
+      expect(await reserve(bsky.id, "bluesky", dayCaps, 30)).toEqual({ refused: true, why: "cap_day" });
+      const b2 = await db.workspace();
+      const bc = await db.connection(b2, { platform: "bluesky" });
+      const xc = await db.connection(b2, { platform: "x" });
+      for (let i = 0; i < 3; i++) await tx(async (c) => { await lockState(c, b2.workspaceId, xc.id); return reserveRead(c, { workspaceId: b2.workspaceId, connectionId: xc.id, kind: "followers", mode: "x_user", asked: 1, ceilingMicroUsd: 0, priceBasis: null, caps: NO_CAPS, now: new Date(T0.getTime() + i * MIN) }); });
+      const firstBluesky = await tx(async (c) => { await lockState(c, b2.workspaceId, bc.id); return reserveRead(c, { workspaceId: b2.workspaceId, connectionId: bc.id, kind: "followers", mode: "bluesky", asked: 1, ceilingMicroUsd: 0, priceBasis: null, caps: dayCaps, now: new Date(T0.getTime() + 10 * MIN) }); });
+      expect(firstBluesky.refused).toBe(false);
+    });
+
     it("the real caps are the design's: posts $1.15 a month and 60 calls a day, followers $0.35 and 3 a day", () => {
       expect(READ_CAPS).toEqual({ posts: { monthMicroUsd: 1_150_000, dayCalls: 60 }, followers: { monthMicroUsd: 350_000, dayCalls: 3 } });
     });

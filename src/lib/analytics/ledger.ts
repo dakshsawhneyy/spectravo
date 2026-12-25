@@ -75,6 +75,12 @@ export const capsOf = (kind: ReadKind): Caps => READ_CAPS[kind];
 
 export type Reservation = { refused: false; ledgerId: string } | { refused: true; why: "cap_month" | "cap_day" };
 
+/**
+ * [S-305 L6] The modes that belong to ONE network: a day cap counts the calls of the network of the call being reserved, not the whole workspace's calls of the
+ * kind (three free Bluesky follower reads must not use up X's three paid ones a day: Skeptic S-300 L6).
+ */
+export const modesOfNetwork = (mode: ReadMode): readonly ReadMode[] => (mode === "bluesky" ? ["bluesky"] : ["x_lookup", "x_user"]);
+
 /** Is a call of this kind already in flight (a `reserved` row newer than IN_FLIGHT_MS)? Inside the lock, so two workers cannot both say no. */
 export async function inFlight(client: Queryable, connectionId: string, kind: ReadKind, now: Date): Promise<boolean> {
   const r = await client.query(
@@ -107,7 +113,9 @@ export async function reserveRead(
     if (spent + a.ceilingMicroUsd > a.caps.monthMicroUsd) return { refused: true, why: "cap_month" };
   }
   if (a.caps.dayCalls !== null) {
-    const r = await client.query("select count(*)::int as n from analytics_reads where workspace_id = $1 and kind = $2 and requested_at >= $3", [a.workspaceId, a.kind, startOfUtcDay(a.now)]);
+    const r = await client.query("select count(*)::int as n from analytics_reads where workspace_id = $1 and kind = $2 and requested_at >= $3 and mode = any($4::text[])", [
+      a.workspaceId, a.kind, startOfUtcDay(a.now), [...modesOfNetwork(a.mode)],
+    ]);
     if (Number(r.rows[0].n) >= a.caps.dayCalls) return { refused: true, why: "cap_day" };
   }
   const ins = await client.query(
