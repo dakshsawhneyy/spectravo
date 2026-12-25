@@ -393,4 +393,197 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     for (const q of [{}, { range: "7" }, { range: "90", net: "bluesky" }, { net: "x" }]) await render(q);
     expect(await count()).toBe(before);
   });
+
+  // ---- [S-305 M2] the page's honesty lines: how old a number is, what the hero says, which state wins. Skeptic S-300 mutants X1, X3, X5, X6 survived the full suite. ----
+  /** the card of one connection, as the HTML between its `<li class="an-card"` and the next one */
+  const cardOf = (html: string, connectionId: string) => {
+    const part = html.split('<li class="an-card"').find((p) => p.includes(`data-connection="${connectionId}"`));
+    if (!part) throw new Error(`no card for ${connectionId}`);
+    return part;
+  };
+  /** what a person reads in the little time label of a card: "Updated 2 days ago", or "Not read yet" */
+  const updatedOf = (card: string) => {
+    const t = card.match(/<time[^>]*>([^<]*)<\/time>/);
+    if (t) return t[1];
+    return /Not read yet/.test(card) ? "Not read yet" : null;
+  };
+  /** the hero's freshness line: its words and its class */
+  const heroOf = (html: string) => {
+    const m = html.match(/<p class="(an-fresh[^"]*)" data-testid="fresh-line">([\s\S]*?)<\/p>/);
+    if (!m) throw new Error("no hero line");
+    return { cls: m[1], words: m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() };
+  };
+  const lastOk = (c: { id: string }, at: Date) =>
+    db.pool.query("insert into analytics_state (connection_id, workspace_id, last_ok_at) values ($1, $2, $3)", [c.id, ws.workspaceId, at]);
+  const followerRow = (c: { id: string }, at: Date, outcome: string, status: number | null = null) =>
+    db.pool.query(
+      `insert into analytics_reads (workspace_id, connection_id, kind, mode, requested_at, outcome, http_status) values ($1, $2, 'followers', 'bluesky', $3, $4, $5)`,
+      [ws.workspaceId, c.id, at, outcome, status],
+    );
+
+  it("[S-305 M2] a card says how old its last good read is (never 'just now' for an old read), and 'Not read yet' for a connection nobody has read (X6)", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    const b = await db.connection(ws, { label: "b.bsky.social", createdAt: ago(99) });
+    const c = await db.connection(ws, { label: "c.bsky.social", createdAt: ago(98) });
+    const d = await db.connection(ws, { label: "d.bsky.social", createdAt: ago(97) });
+    await lastOk(a, ago(0, 50)); // 50 hours: "2 days ago"
+    await lastOk(b, ago(0, 22)); // 22 hours
+    await lastOk(d, new Date(NOW.getTime() - 30_000)); // 30 seconds
+    const html = await render();
+    expect(updatedOf(cardOf(html, a.id))).toBe("Updated 2 days ago");
+    expect(updatedOf(cardOf(html, b.id))).toBe("Updated 22 h ago");
+    expect(updatedOf(cardOf(html, c.id))).toBe("Not read yet");
+    expect(updatedOf(cardOf(html, d.id))).toBe("Updated just now");
+    // the time is the machine-readable one too, so a screen reader and a script read the same moment
+    expect(cardOf(html, a.id)).toContain(`dateTime="${ago(0, 50).toISOString()}"`);
+  });
+
+  it("[S-305 M2] the hero names the OLDEST account's read (22 h and 50 h: 2 days, stale), not the newest (X5); both fresh: the older of the two, not stale", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    const b = await db.connection(ws, { label: "b.bsky.social", createdAt: ago(99) });
+    await lastOk(a, ago(0, 22));
+    await lastOk(b, ago(0, 50));
+    let hero = heroOf(await render());
+    expect(hero.words).toBe("Updated 2 days ago (the oldest account)");
+    expect(hero.cls).toBe("an-fresh stale");
+    await db.pool.query("update analytics_state set last_ok_at = $2 where connection_id = $1", [b.id, ago(0, 5)]);
+    await db.pool.query("update analytics_state set last_ok_at = $2 where connection_id = $1", [a.id, ago(0, 3)]);
+    hero = heroOf(await render());
+    expect(hero.words).toBe("Updated 5 h ago (the oldest account)");
+    expect(hero.cls).toBe("an-fresh");
+  });
+
+  it("[S-305 M2] the hero: one account says no 'oldest'; the 26-hour edge is exact on the hero and on the card; a never-read account is named; nothing read is idle, not fresh", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    // nothing read yet: idle (grey), no 'Updated'
+    let hero = heroOf(await render());
+    expect(hero.words).toBe("No numbers read yet");
+    expect(hero.cls).toBe("an-fresh idle");
+    await lastOk(a, ago(0, 3));
+    hero = heroOf(await render());
+    expect(hero.words).toBe("Updated 3 h ago");
+    expect(hero.cls).toBe("an-fresh");
+    // exactly 26 hours is still on time (late is MORE than 26 h); a minute more is late, on the hero and on the card
+    await db.pool.query("update analytics_state set last_ok_at = $2 where connection_id = $1", [a.id, ago(1, 2)]);
+    let html = await render();
+    expect(heroOf(html).cls).toBe("an-fresh");
+    expect(html).not.toContain('data-testid="card-pill"');
+    await db.pool.query("update analytics_state set last_ok_at = $2 where connection_id = $1", [a.id, new Date(ago(1, 2).getTime() - 60_000)]);
+    html = await render();
+    expect(heroOf(html)).toEqual({ cls: "an-fresh stale", words: "Updated 26 h ago" });
+    expect(testid(html, "card-pill")).toBe("Older than usual");
+    // a second account nobody has read: named, and the hero still names the read there is
+    const b = await db.connection(ws, { label: "b.bsky.social", createdAt: ago(99) });
+    await db.pool.query("update analytics_state set last_ok_at = $2 where connection_id = $1", [a.id, ago(0, 1)]);
+    hero = heroOf(await render());
+    expect(hero.words).toBe("Updated 1 h ago (the oldest account) \u00b7 some accounts have no numbers yet");
+    expect(hero.cls).toBe("an-fresh");
+    expect(updatedOf(cardOf(await render(), b.id))).toBe("Not read yet");
+  });
+
+  it("[S-305 M2] an X connection (not read in this version) never turns the hero stale, idle or 'some accounts have no numbers'; it says it is not read", async () => {
+    await fresh();
+    const b = await db.connection(ws, { label: "me.bsky.social", createdAt: ago(100) });
+    const x = await db.connection(ws, { platform: "x", label: "me_on_x", createdAt: ago(99) });
+    await lastOk(b, ago(0, 1));
+    const html = await render();
+    expect(heroOf(html)).toEqual({ cls: "an-fresh", words: "Updated 1 h ago" });
+    expect(cardOf(html, x.id)).toContain("X numbers are not read in this version of Spectravo yet");
+    expect(html).not.toContain('data-testid="tile-warnings"');
+  });
+
+  it("[S-305 M2] the hero's 'Counting since' is the EARLIEST first day of any account", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    const b = await db.connection(ws, { label: "b.bsky.social", createdAt: ago(100) });
+    await lastOk(a, ago(0, 1));
+    await lastOk(b, ago(0, 1));
+    await snap(a.id, ago(10), 100);
+    await snap(a.id, ago(0), 105);
+    await snap(b.id, ago(3), 50);
+    await snap(b.id, ago(0), 52);
+    expect(heroOf(await render()).words).toBe("Updated 1 h ago (the oldest account) \u00b7 Counting since 14 Dec");
+  });
+
+  it("[S-305 M2] an account in trouble makes the hero stale at once and the picture 'retrying'; one that is fine does not", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    await lastOk(a, ago(0, 1));
+    const fine = await render();
+    expect(heroOf(fine).cls).toBe("an-fresh");
+    await db.pool.query("update analytics_state set followers_last_outcome = 'unreachable', followers_failures = 1, followers_next_try_at = $2 where connection_id = $1", [a.id, new Date("2026-12-24T12:15:00Z")]);
+    const bad = await render();
+    expect(heroOf(bad).cls).toBe("an-fresh stale"); // a recent read, and still stale: the account is in trouble
+    const art = (h: string) => h.match(/<img src="([^"]*)"[^>]*class="an-hero-bd"|class="an-hero-bd"[^>]*src="([^"]*)"/)?.slice(1).find(Boolean);
+    expect(art(fine)).toBeTruthy();
+    expect(art(bad)).toBeTruthy();
+    expect(art(bad)).not.toBe(art(fine));
+  });
+
+  it("[S-305 M2] 'deactivated' stays the card's state when a LATER timeout or 5xx is logged after it (X1); a later good read lifts it", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, followers_next_try_at, followers_last_outcome, followers_failures) values ($1, $2, $3, $4, 'server_error', 1)`,
+      [a.id, ws.workspaceId, ago(2), new Date("2026-12-24T12:40:00Z")],
+    );
+    await followerRow(a, ago(0, 5), "account_deactivated");
+    await followerRow(a, ago(0, 2), "server_error", 500);
+    await followerRow(a, ago(0, 1), "unreachable");
+    let html = await render();
+    expect(html).toMatch(/data-testid="card-state" data-state="account_deactivated"/);
+    expect(testid(html, "card-state")).toContain("says this account is deactivated");
+    expect(testid(html, "tile-warnings")).toContain("deactivated"); // the same words once above the tiles
+    // a good answer AFTER it ends the state (the account is back)
+    await followerRow(a, ago(0, 0), "ok");
+    await db.pool.query("update analytics_state set followers_last_outcome = 'ok', followers_next_try_at = null, followers_failures = 0, last_ok_at = $2 where connection_id = $1", [a.id, ago(0, 0)]);
+    html = await render();
+    expect(html).not.toContain("deactivated");
+    expect(html).not.toContain('data-testid="card-state"');
+  });
+
+  it("[S-305 M2] 'refused (code N)' names the code of the NEWEST refused call (X3), and ignores another account's", async () => {
+    await fresh();
+    const a = await db.connection(ws, { label: "a.bsky.social", createdAt: ago(100) });
+    const other = await db.connection(ws, { label: "other.bsky.social", createdAt: ago(99) });
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, followers_next_try_at, followers_last_outcome) values ($1, $2, $3, $4, 'rejected')`,
+      [a.id, ws.workspaceId, ago(0, 1), new Date("2026-12-25T00:00:00Z")],
+    );
+    await followerRow(a, ago(2), "rejected", 400);
+    await followerRow(a, ago(0, 6), "rejected", 413);
+    await followerRow(other, ago(0, 1), "rejected", 418); // another connection's refusal is not this one's
+    await followerRow(a, ago(0, 8), "rejected", 422);
+    const html = await render();
+    expect(testid(html, "card-pill")).toBe("Needs a look");
+    expect(testid(html, "card-state")).toContain("Bluesky refused the request (code 413).");
+    expect(testid(html, "card-state")).not.toMatch(/400|422|418/);
+  });
+
+  it("[S-305 L5] another workspace's ledger rows never reach this page: the cost line counts only this workspace's reads (X2); its states and codes do not show; a snapshot cannot be filed under another workspace's connection (D5: the database refuses)", async () => {
+    const other = await db.workspace();
+    const oc = await db.connection(other, { label: "someone-else.bsky.social", createdAt: ago(100) });
+    for (let i = 0; i < 31; i++) {
+      await db.pool.query(
+        `insert into analytics_reads (workspace_id, connection_id, kind, mode, requested_at, outcome) values ($1, $2, 'followers', 'bluesky', $3, 'account_suspended')`, [other.workspaceId, oc.id, ago(0, 1)]);
+    }
+    await db.pool.query(`insert into analytics_reads (workspace_id, connection_id, kind, mode, requested_at, outcome, http_status) values ($1, $2, 'followers', 'bluesky', $3, 'rejected', 499)`, [other.workspaceId, oc.id, ago(0, 1)]);
+    await db.pool.query("insert into account_snapshots (workspace_id, connection_id, day, followers) values ($1, $2, $3, 424242)", [other.workspaceId, oc.id, day(NOW)]);
+    await fresh();
+    const mine = await db.connection(ws, { label: "mine.bsky.social", createdAt: ago(100) });
+    await followerRow(mine, ago(0, 4), "ok");
+    await followerRow(mine, ago(0, 3), "ok");
+    await lastOk(mine, ago(0, 3));
+    const html = await render();
+    const t = text(html);
+    expect(t).toContain("2 reads this month, about $0.00 of $");
+    expect(t).toContain("2 Bluesky reads (free)");
+    expect(t).not.toMatch(/32 reads|suspended|499|424,?242|someone-else/);
+    expect(html).not.toContain('data-testid="card-state"');
+    // the database itself refuses to file a snapshot of the OTHER workspace under THIS connection, so the loader's snapshot query cannot be handed one by mistake
+    await expect(db.pool.query("insert into account_snapshots (workspace_id, connection_id, day, followers) values ($1, $2, $3, 1)", [other.workspaceId, mine.id, day(NOW)])).rejects.toThrow(/account_snapshots_connection_fk/);
+  });
 });
