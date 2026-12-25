@@ -279,3 +279,47 @@ describe("R11: the floor", () => {
     expect(floorStatus(l as any)).toMatchObject({ sent: 10, met: false });
   });
 });
+
+describe("S-307 F4: near-wordings of a banned claim are banned too (the S-302 probe list)", () => {
+  it.each([
+    "No double posts so far.",
+    "Zero double posts.",
+    "Not a single double post.",
+    "No duplicates.",
+    "A duplicate-free record",
+    "It won't double post.",
+    "It does not double post.",
+    "It doesn't duplicate anything.",
+    "Since we launched, 40 posts went out",
+    "Reliably sent",
+    "Trustworthy numbers",
+    "A flawless run",
+    "A perfect record",
+    "Error-free",
+    "Bulletproof scheduling",
+    "Zero failures",
+    "No failures in 46 posts",
+    "Every post went out",
+    "All 46 posts went out",
+    "Each post went out on time",
+    "A complete record of every post",
+    "Nothing hidden here",
+    "We promise it works",
+    "It just works",
+    "On time every time",
+  ])("bans: %s", (said) => expect(findBanned(said, banned).length, said).toBeGreaterThan(0));
+  it.each([
+    "It is not a promise about your installation, and it does not compare Spectravo with any other tool.",
+    "None found in 5, looked at by me on 21 Dec 2026 (posts from 1 Dec 2026 to 20 Dec 2026). That does not mean it cannot happen.",
+    "A double post was possible (a look or a re-send came after a post that might be live): 0",
+    "A double post was found: see the incident bluesky-double.",
+    "Each platform post is in exactly one box.",
+    "No incident entries yet.",
+    "No posts recorded yet, so there are no marks.",
+    "4 refused, 2 missed",
+    "What is left out: post text, drafts, account names.",
+    "It was due and Spectravo did not send it in time. Nothing was posted.",
+    "The export cannot tell which. Retried by itself or re-sent by me.",
+    "Sent on try 2, re-sent by me",
+  ])("allows: %s", (said) => expect(findBanned(said, banned), said).toEqual([]));
+});
