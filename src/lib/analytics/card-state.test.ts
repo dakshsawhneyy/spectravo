@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LATE_AFTER_MS, OUTCOME_STATE, OUTCOMES_THAT_ARE_STATES, STATE_ORDER, cardState, type CardStateInput } from "./card-state";
+import { LATE_AFTER_MS, OUTCOME_STATE, OUTCOMES_THAT_ARE_STATES, STATE_ORDER, cardState, unreadableNextOf, type CardStateInput } from "./card-state";
 import { READER_VERSION } from "./config";
 import { emptyState, type ConnectionState } from "./read-state";
 import { READ_OUTCOMES, type ReadOutcome } from "./types";
@@ -159,5 +159,27 @@ describe("late, first read and the time a line names", () => {
   it("a later failed read does not hide an account answer (the decisive answer is from the ledger, not the last outcome)", () => {
     const c = cardState(input({ decisive: "account_deactivated", state: st((s) => { s.followers.lastOutcome = "unreachable"; s.followers.nextTryAt = soon; }) }));
     expect(c.word).toBe("account_deactivated");
+  });
+});
+
+// ---- [S-305 L1] which sentence the unreadable-post note gets: read from the state row, nothing else ----
+describe("[S-305 L1] unreadableNextOf: the posts kind's own stop decides what the note may promise", () => {
+  const H2 = 3_600_000;
+  const armed = (retry: Date | null, version: number | null = READER_VERSION): ConnectionState => st((s) => { s.posts.unreadableVersion = version; s.posts.unreadableRetryAt = retry; });
+  it("no state row, or no stop armed: the rule", () => {
+    expect(unreadableNextOf(null)).toBe("rule");
+    expect(unreadableNextOf(st())).toBe("rule");
+  });
+  it("a stop of THIS reader version with its retry still set: 'retry'; with the retry spent: 'probe'", () => {
+    expect(unreadableNextOf(armed(new Date(NOW.getTime() + 20 * H2)))).toBe("retry");
+    expect(unreadableNextOf(armed(null))).toBe("probe");
+  });
+  it("a stop armed by an OLD reader version no longer holds: the rule, whether or not it has a retry", () => {
+    expect(unreadableNextOf(armed(new Date(NOW.getTime() + H2), READER_VERSION + 1))).toBe("rule");
+    expect(unreadableNextOf(armed(null, READER_VERSION + 1))).toBe("rule");
+  });
+  it("only the POSTS kind counts: a follower stop says nothing about posts", () => {
+    const s = st((x) => { x.followers.unreadableVersion = READER_VERSION; x.followers.unreadableRetryAt = new Date(NOW.getTime() + H2); });
+    expect(unreadableNextOf(s)).toBe("rule");
   });
 });

@@ -1,6 +1,7 @@
 // One card per account (S-299 R6, design 1.4): platform mark and handle, "Updated ...", the state line, followers now and the gain, the follower line (a picture with its
 // words under it), then Posts / Views / Interactions for that account with the same coverage lines as the tiles. No number is shown that a network did not give.
 import type { CardState } from "@/lib/analytics/card-state";
+import type { UnreadableNext } from "@/lib/analytics/lines";
 import { agoText, asOfLines, coverageText, followerSeriesText, followersLine, interactionsTileLines, nameOf, notesFor, stateLine, viewsTileLines, dayText } from "@/lib/analytics/lines";
 import type { CardTotals, RangeDays } from "@/lib/analytics/totals";
 import { utcDay } from "@/lib/analytics/utc";
@@ -40,14 +41,14 @@ export function FollowerLine({ series, windowStartDay, days, countingSince }: { 
   );
 }
 
-export function AccountCard({ card, state, lastOkAt, now, timeZone, days, windowStartDay, monthResetAt }: { card: CardTotals; state: CardState; lastOkAt: Date | null; now: Date; timeZone: string; days: RangeDays; windowStartDay: string; monthResetAt: Date }) {
+export function AccountCard({ card, state, lastOkAt, unreadableNext, now, timeZone, days, windowStartDay, monthResetAt }: { card: CardTotals; state: CardState; lastOkAt: Date | null; unreadableNext: UnreadableNext; now: Date; timeZone: string; days: RangeDays; windowStartDay: string; monthResetAt: Date }) {
   const today = utcDay(now);
   const name = nameOf(card.platform);
   const line = stateLine(state, { name, timeZone, now, monthResetAt });
   const f = followersLine(card.followers, days);
   const v = viewsTileLines(card.views);
   const i = interactionsTileLines(card.interactions);
-  const notes = notesFor(card.platform, card.coverage);
+  const notes = notesFor(card.platform, card.coverage, unreadableNext);
   const dates = asOfLines(card.asOf, name, timeZone);
   // [S-305 M1] a follower count that is not from today's UTC day says which day it is from
   const fromDay = card.followers.now && card.followers.now.day < today ? card.followers.now.day : null;

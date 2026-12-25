@@ -457,6 +457,15 @@ describe("[S-305 M1] asOf: the oldest and newest read of the counted posts, and 
     expect(computeCards(base({ accounts: [acct("c3", "bluesky", "three", daysAgo(90), [])], posts: [] }))[0].asOf).toBeNull();
   });
 
+  it("a card of a network this build does not read has NO dates, even if a row of numbers exists (its numbers are not on the page, so neither is their date)", () => {
+    const accounts = [acct("cx", "x", "x", daysAgo(90), [])];
+    const posts = [post({ connectionId: "cx", platform: "x", publishedAt: daysAgo(3), latest: read(1, 0, 0, 0, 9, at(2)) })];
+    const [card] = computeCards(base({ accounts, posts })); // readPlatforms: bluesky only
+    expect(card.coverage).toMatchObject({ total: 1, counted: 0, notReadPlatform: 1 });
+    expect(card.asOf).toBeNull();
+    expect(card.interactions.kind).toBe("none");
+  });
+
   it("X views (synthetic): the dates are of the posts that GAVE a view number, not of the ones left out of the Views sum", () => {
     const posts = [
       post({ publishedAt: daysAgo(3), platform: "x", connectionId: "c-x", latest: read(1, 1, 1, 1, 1000, at(2)) }),

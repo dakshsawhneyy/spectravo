@@ -103,11 +103,22 @@ export function stateLine(cs: CardState, c: StateCtx): { pill: string | null; li
   }
 }
 
+/**
+ * [S-305 L1] What happens next to posts that could not be read, in words that are TRUE of the worker now: "tomorrow" only while the stop's one retry is still to
+ * come; after it the worker looks at one new post a day; with no stop armed it is the per-post rule of design 4.2 (asked again after 24 h, closed by the second failure).
+ */
+export type UnreadableNext = "retry" | "probe" | "rule";
+const UNREADABLE_NEXT: Record<UnreadableNext, string> = {
+  retry: "It will try once more tomorrow.",
+  probe: "It has used its one more try, and now looks at one new post a day until it can read one.",
+  rule: "It asks again after a day, and gives up on a post after its second failed read.",
+};
+
 /** Notes under the state line, each only when true, in this order, at most three (6.3): the rest are under \"details\". */
-export function notesFor(platform: string, cov: Coverage): string[] {
+export function notesFor(platform: string, cov: Coverage, unreadableNext: UnreadableNext = "rule"): string[] {
   const n = nameOf(platform);
   const out: string[] = [];
-  if (cov.unreadable > 0) out.push(`Spectravo could not read the numbers of ${num(cov.unreadable)} of your ${plural(cov.total, "post")}, so it left ${cov.unreadable === 1 ? "that post" : "them"} out and did not guess. It will try once more tomorrow.`);
+  if (cov.unreadable > 0) out.push(`Spectravo could not read the numbers of ${num(cov.unreadable)} of your ${plural(cov.total, "post")}, so it left ${cov.unreadable === 1 ? "that post" : "them"} out and did not guess. ${UNREADABLE_NEXT[unreadableNext]}`);
   if (cov.notReturned > 0) {
     out.push(
       `${n} did not show ${num(cov.notReturned)} of your ${plural(cov.total, "post")}. They were deleted, or ${n} has not shown them yet. They are left out, not counted as 0.`,
@@ -226,7 +237,8 @@ export function followerSeriesText(card: { series: Array<{ day: string; follower
   if (s.length === 0) return "No follower numbers counted in this range yet.";
   const first = s[0];
   const last = s[s.length - 1];
-  const head = `${s.length} of ${days} days counted`;
+  // [S-305 L2] a range holds days + 1 dates (the start day and today), so "N of 30 days" could read "31 of 30": say what was counted, not a fraction
+  const head = `${s.length} daily ${s.length === 1 ? "count" : "counts"} in the last ${days} days`;
   const since = card.countingSince ? `, counting since ${dayText(card.countingSince)} (nothing before that is drawn)` : "";
   if (s.length === 1) return `${head}${since}: ${num(first.followers)} followers on ${dayText(first.day)}.`;
   return `${head}${since}: ${num(first.followers)} followers on ${dayText(first.day)}, ${num(last.followers)} on ${dayText(last.day)}.`;

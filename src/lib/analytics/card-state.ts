@@ -2,6 +2,7 @@
 // of 6.3. Pure: no clock of its own, no database. The words are in lines.ts; this file only decides WHICH sentence a card gets and what time it names.
 import { READER_VERSION } from "./config";
 import { stopHolds, type ConnectionState } from "./read-state";
+import type { UnreadableNext } from "./lines";
 import { READ_OUTCOMES, type ReadKind, type ReadOutcome } from "./types";
 
 /** One state line per card, worst first (design 6.3). `unreadable` and `rejected` rank ABOVE `cap_month` on purpose: a cap reached because of repeated unreadable answers must not hide the cause (F4). */
@@ -138,3 +139,13 @@ export function cardState(i: CardStateInput): CardState {
 
 /** Test 6 helper: the outcomes the table above treats as a state (everything but `ok` and `reserved`). */
 export const OUTCOMES_THAT_ARE_STATES = READ_OUTCOMES.filter((o) => OUTCOME_STATE[o] !== "none" && OUTCOME_STATE[o] !== "ok");
+
+/**
+ * [S-305 L1] What the note under an unreadable post may promise, read from the posts kind's own stop (design 5.3a): `retry` while the stop's one retry is still to
+ * come (tomorrow), `probe` once it is spent (the worker looks at one new post a day), `rule` when no stop of THIS reader version is armed (the per-post rule of
+ * design 4.2). Pure: only the state row.
+ */
+export function unreadableNextOf(state: ConnectionState | null): UnreadableNext {
+  if (!state || !stopHolds(state.posts)) return "rule";
+  return state.posts.unreadableRetryAt ? "retry" : "probe";
+}

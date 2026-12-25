@@ -109,10 +109,20 @@ describe("the state lines (design 6.2)", () => {
 describe("the notes under a state line", () => {
   const cov = (o: Partial<Coverage>): Coverage => ({ ...emptyCoverage(), ...o });
   it("each note, exactly, with the counts", () => {
-    expect(notesFor("bluesky", cov({ total: 14, unreadable: 1 }))).toEqual(["Spectravo could not read the numbers of 1 of your 14 posts, so it left that post out and did not guess. It will try once more tomorrow."]);
+    expect(notesFor("bluesky", cov({ total: 14, unreadable: 1 }))).toEqual(["Spectravo could not read the numbers of 1 of your 14 posts, so it left that post out and did not guess. It asks again after a day, and gives up on a post after its second failed read."]);
     expect(notesFor("bluesky", cov({ total: 9, notReturned: 2 }))).toEqual(["Bluesky did not show 2 of your 9 posts. They were deleted, or Bluesky has not shown them yet. They are left out, not counted as 0."]);
     expect(notesFor("bluesky", cov({ total: 5, noLink: 2 }))).toEqual(["Spectravo has no link to read 2 of your 5 posts, so they are left out."]);
     expect(notesFor("bluesky", cov({ total: 5 }))).toEqual([]);
+  });
+  it("[S-305 L1] the unreadable note says what the worker will really do: the one retry still to come, the retry spent (the daily look at one new post), or the plain rule; 'tomorrow' only in the first", () => {
+    const c = cov({ total: 3, unreadable: 2 });
+    expect(notesFor("bluesky", c, "retry")).toEqual(["Spectravo could not read the numbers of 2 of your 3 posts, so it left them out and did not guess. It will try once more tomorrow."]);
+    expect(notesFor("bluesky", c, "probe")).toEqual(["Spectravo could not read the numbers of 2 of your 3 posts, so it left them out and did not guess. It has used its one more try, and now looks at one new post a day until it can read one."]);
+    expect(notesFor("bluesky", c, "rule")).toEqual(["Spectravo could not read the numbers of 2 of your 3 posts, so it left them out and did not guess. It asks again after a day, and gives up on a post after its second failed read."]);
+    expect(notesFor("bluesky", c, "probe")[0]).not.toContain("tomorrow");
+    expect(notesFor("bluesky", c, "rule")[0]).not.toContain("tomorrow");
+    // the other notes do not depend on it
+    expect(notesFor("bluesky", cov({ total: 5, noLink: 2 }), "probe")).toEqual(["Spectravo has no link to read 2 of your 5 posts, so they are left out."]);
   });
   it("they come in the design's order", () => {
     const n = notesFor("bluesky", cov({ total: 20, unreadable: 3, notReturned: 2, noLink: 1 }));
@@ -183,9 +193,13 @@ describe("tile words", () => {
     expect(followersLine({ now: { value: 26, day: "2026-12-24" }, gain: { value: 6, since: "2026-12-10", fromWindowStart: false }, countingSince: "2026-12-10", snapshotsInRange: 2 }, 30).gain).toBe("+6 since 10 Dec");
     expect(followersLine({ now: { value: 26, day: "2026-12-24" }, gain: { value: 0, since: "2026-11-24", fromWindowStart: true }, countingSince: null, snapshotsInRange: 9 }, 30).gain).toBe("0 in the last 30 days");
     expect(followerSeriesText({ series: [{ day: "2026-12-10", followers: 20 }, { day: "2026-12-24", followers: 26 }], countingSince: "2026-12-10" }, 30)).toBe(
-      "2 of 30 days counted, counting since 10 Dec (nothing before that is drawn): 20 followers on 10 Dec, 26 on 24 Dec.",
+      "2 daily counts in the last 30 days, counting since 10 Dec (nothing before that is drawn): 20 followers on 10 Dec, 26 on 24 Dec.",
     );
     expect(followerSeriesText({ series: [], countingSince: null }, 7)).toBe("No follower numbers counted in this range yet.");
+    // [S-305 L2] a full range holds days + 1 dates (the start day and today): the words count daily counts, never '31 of 30 days'
+    const month = Array.from({ length: 31 }, (_, i) => ({ day: `2026-${i < 7 ? "11" : "12"}-${String(i < 7 ? 24 + i : i - 6).padStart(2, "0")}`, followers: 900 + i * 3 }));
+    expect(followerSeriesText({ series: month, countingSince: null }, 30)).toBe("31 daily counts in the last 30 days: 900 followers on 24 Nov, 990 on 24 Dec.");
+    expect(followerSeriesText({ series: month.slice(0, 1), countingSince: null }, 30)).toBe("1 daily count in the last 30 days: 900 followers on 24 Nov.");
   });
 });
 

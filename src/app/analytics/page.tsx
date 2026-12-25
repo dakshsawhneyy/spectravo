@@ -6,7 +6,7 @@ import { CostLine, HowWeCount, RangeBar, Tiles } from "@/components/analytics/ti
 import { Buddy } from "@/components/sv/art";
 import { SvShell, whoIs } from "@/components/sv/sv-shell";
 import { getCurrentUser } from "@/lib/auth";
-import { cardState, LATE_AFTER_MS } from "@/lib/analytics/card-state";
+import { cardState, LATE_AFTER_MS, unreadableNextOf } from "@/lib/analytics/card-state";
 import { READ_PLATFORMS, TOTAL_MONTH_CAP_MICRO_USD, VIEW_PLATFORMS } from "@/lib/analytics/config";
 import { agoText, dayText, nameOf, PAGE, stateLine } from "@/lib/analytics/lines";
 import { loadAnalytics } from "@/lib/analytics/load";
@@ -123,7 +123,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         ) : (
           <ul className="an-grid" data-n={cards.length === 1 ? 1 : cards.length}>
             {states.map(({ card, meta, state }) => (
-              <AccountCard key={card.connectionId} card={card} state={state} lastOkAt={meta.state?.lastOkAt ?? null} now={now} timeZone={timeZone} days={days} windowStartDay={windowStartDay} monthResetAt={monthResetAt} />
+              <AccountCard key={card.connectionId} card={card} state={state} lastOkAt={meta.state?.lastOkAt ?? null} unreadableNext={unreadableNextOf(meta.state)} now={now} timeZone={timeZone} days={days} windowStartDay={windowStartDay} monthResetAt={monthResetAt} />
             ))}
           </ul>
         )}

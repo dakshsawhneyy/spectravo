@@ -363,12 +363,12 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     await snap(c.id, ago(0), 10);
     let html = await render();
     expect(html).toContain('data-testid="follower-line-empty"');
-    expect(testid(html, "follower-text")).toBe("1 of 30 days counted, counting since 24 Dec (nothing before that is drawn): 10 followers on 24 Dec.");
+    expect(testid(html, "follower-text")).toBe("1 daily count in the last 30 days, counting since 24 Dec (nothing before that is drawn): 10 followers on 24 Dec.");
     await snap(c.id, ago(5), 7);
     await snap(c.id, ago(4), 8);
     html = await render();
     expect(html).toContain('role="img"');
-    expect(html).toMatch(/aria-label="3 of 30 days counted, counting since 19 Dec/);
+    expect(html).toMatch(/aria-label="3 daily counts in the last 30 days, counting since 19 Dec/);
     const d = html.match(/<path class="ln" d="([^"]*)"/)![1];
     expect([(d.match(/M/g) ?? []).length, (d.match(/L/g) ?? []).length]).toEqual([1, 1]); // 19 and 20 Dec are joined by ONE segment; 24 Dec is alone: no line to it, no bridge
     expect(d).not.toMatch(/NaN|Infinity/);
@@ -706,5 +706,45 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     expect(labelPara![1]).toContain("a-very-long-handle");
     expect(labelPara![1]).not.toContain("<time");
     expect(who).toMatch(/<p class="an-upd"[^>]*><time[^>]*>Updated 5 h ago<\/time><\/p>/);
+  });
+
+  // ---- [S-305 L2] a full month of daily counts is 31 dates (the start day and today): the words say 'daily counts', not '31 of 30 days' ----
+  it("[S-305 L2] 31 daily snapshots in a 30-day range read '31 daily counts in the last 30 days' (on the picture's text AND on the line under it), never '31 of 30'", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    for (let d = 30; d >= 0; d--) await snap(c.id, ago(d), 900 + (30 - d) * 3);
+    const html = await render();
+    const words = testid(html, "follower-text")!;
+    expect(words).toBe("31 daily counts in the last 30 days: 900 followers on 24 Nov, 990 on 24 Dec.");
+    expect(html).toContain('aria-label="31 daily counts in the last 30 days: 900 followers on 24 Nov, 990 on 24 Dec."');
+    expect(html).not.toMatch(/\d+ of \d+ days counted/);
+    const h7 = await render({ range: "7" });
+    expect(testid(h7, "follower-text")).toBe("8 daily counts in the last 7 days: 969 followers on 17 Dec, 990 on 24 Dec.");
+  });
+
+  // ---- [S-305 L1] the note under an unreadable post says what the worker will really do ----
+  it("[S-305 L1] the 'unreadable' note promises 'once more tomorrow' only while the one retry is still to come; after it, it says what happens instead; with no stop armed it says the rule", async () => {
+    await fresh();
+    const c = await db.connection(ws, { createdAt: ago(100) });
+    const [a] = await posts(c, 1, () => 3);
+    await read(a, { status: "unreadable", at: ago(1) });
+    const note = async () => testid(await render(), "card-notes");
+    const RULE = "Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It asks again after a day, and gives up on a post after its second failed read.";
+    // no state row: nothing is armed: the rule
+    expect(await note()).toBe(RULE);
+    // the stop is armed and its one retry is still to come
+    await db.pool.query(
+      `insert into analytics_state (connection_id, workspace_id, last_ok_at, posts_unreadable_version, posts_last_outcome, posts_unreadable_retry_at) values ($1, $2, $3, 1, 'unreadable', $4)`,
+      [c.id, ws.workspaceId, ago(0, 2), new Date("2026-12-25T10:00:00Z")],
+    );
+    expect(await note()).toBe("Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It will try once more tomorrow.");
+    // the retry is spent (null): no promise of tomorrow, the daily look at one new post instead
+    await db.pool.query("update analytics_state set posts_unreadable_retry_at = null where connection_id = $1", [c.id]);
+    const spent = await note();
+    expect(spent).toBe("Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It has used its one more try, and now looks at one new post a day until it can read one.");
+    expect(spent).not.toContain("tomorrow");
+    // a stop armed under an OLD reader version no longer holds: back to the rule
+    await db.pool.query("update analytics_state set posts_unreadable_version = 99, posts_unreadable_retry_at = $2 where connection_id = $1", [c.id, new Date("2026-12-25T10:00:00Z")]);
+    expect(await note()).toBe(RULE);
   });
 });
