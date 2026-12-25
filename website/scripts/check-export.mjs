@@ -43,6 +43,7 @@ const recordPage = checkRecordPage(outDir, {
   floorMet: floorStatus(ledger).met,
   sentLinks: ledger.lines.filter((l) => l.link).map((l) => l.link),
   repoPrefix: "https://github.com/dakshsawhneyy/spectravo/",
+  checks: readJson("src", "data", "checks.json"),
   boxIds: BOXES.map((b) => b.id),
   platformIds: RECORD_PLATFORMS,
 });

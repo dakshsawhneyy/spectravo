@@ -319,3 +319,19 @@ describe("S-307 F3: no sentence says more than the data knows", () => {
     expect(method).toMatch(/before each release/);
   });
 });
+
+describe("S-307 F5: the numbers under the boxes and in the double-post lines are the right ones (S-302 mutants W2 and W3)", () => {
+  const miss = (over: Record<string, unknown> = {}) => L({ outcome: "missed", everMissed: true, ...over } as never);
+  it("W2: 'N refused, M missed' counts refused posts and Missed posts WITHOUT a look; the other box counts the ones with a look (the counts differ here, so a mix-up shows)", () => {
+    const t = visible(html(rd([miss(), miss(), miss({ maybeLive: true }), L({ outcome: "not_posted_platform_said_so", everFailed: true, path: ["refused"], tries: 1 }), L({ outcome: "not_posted_platform_said_so", everFailed: true, path: ["refused"], tries: 1 }), L({ outcome: "not_posted_platform_said_so", everFailed: true, path: ["refused"], tries: 1 })])));
+    expect(t).toContain("5 Did not go out 3 refused, 2 missed");
+    expect(t).toContain("1 Not seen, may be live 0 not seen when looked for, 1 missed and then not seen");
+  });
+  it("W3: a double-post line shows the look's own number of posts, not the number of posts on the platform", () => {
+    const lines = Array.from({ length: 15 }, () => L());
+    const look = { platform: "bluesky", date: "2026-12-20", method: "by_eye", windowFrom: "2026-12-01", windowTo: "2026-12-19", n: 5, result: "none_found", incident: null };
+    const t = visible(html(rd(lines, {}, { checks: { checks: [look] } as never })));
+    expect(t).toContain("Bluesky: none found in 5, looked at by me on 20 Dec 2026 (posts from 1 Dec 2026 to 19 Dec 2026).");
+    expect(t).not.toContain("none found in 15");
+  });
+});

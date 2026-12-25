@@ -38,6 +38,7 @@ function check(d: RecordData, over: PageOver = {}, opt: { homeLinks?: string; fl
     forbiddenClaims: ["10 minutes", "X works"],
     avoidWords: ["OAuth", "daemon"],
     expected: summarize(ledger),
+    checks: (opt.expectLedger ?? d).checks,
     floorMet: opt.floorMet ?? floorStatus(ledger).met,
     sentLinks: ledger.lines.filter((l) => l.link).map((l) => l.link as string),
     repoPrefix: REPO,
@@ -101,4 +102,26 @@ describe("R11: no link to the page below the floor", () => {
     expect(check(FULL()).errors).toEqual([]);
     expect(check(FULL(), {}, { homeLinks: link, floorMet: true }).errors).toEqual([]);
   });
+});
+
+describe("S-307 F5: the numbers around the boxes are cross-checked with the data too (the 'along the way' numbers, the box notes, each double-post line)", () => {
+  const look = { platform: "bluesky", date: "2026-12-20", method: "by_eye", windowFrom: "2026-12-01", windowTo: "2026-12-19", n: 2, result: "none_found", incident: null };
+  const WITH_LOOK = () => ({ ...FULL(), checks: { checks: [look] } }) as RecordData;
+  const plant = (name: string, run: () => string[], re: RegExp) => it(name, () => expect(run().join("\n")).toMatch(re));
+  it("the real page, rendered from the data, passes (with and without a look)", () => {
+    expect(check(FULL()).errors).toEqual([]);
+    expect(check(WITH_LOOK()).errors).toEqual([]);
+    expect(check(data([L({ outcome: "missed", everMissed: true }), L({ outcome: "missed", everMissed: true }), L({ outcome: "missed", everMissed: true, maybeLive: true })])).errors).toEqual([]);
+  });
+  plant("an 'along the way' number typed by hand", () => check(FULL(), { mutate: (h) => h.replace(/(data-along="had_failed_try">Had a failed try: )\d+/, "$199") }).errors, /along the way "had_failed_try" shows 99, the ledger says 0/);
+  plant("an 'along the way' line missing", () => check(FULL(), { mutate: (h) => h.replace(/<li data-along="held">[\s\S]*?<\/li>/, "") }).errors, /no "along the way" line for "held"/);
+  plant("the 'not sure' ending counts typed by hand (a 'still not sure' on a ledger with none)", () => check(data([L({ everUnsure: true, unsureEnding: "found_live" })]), { mutate: (h) => h.replace("1 found live", "1 still not sure") }).errors, /the not-sure endings show "still not sure" 1, the ledger says 0/);
+  plant("W2: a box note with the wrong number (the 'N missed' under 'Did not go out' is not the Missed-with-a-look number)", () => check(data([L({ outcome: "missed", everMissed: true }), L({ outcome: "missed", everMissed: true }), L({ outcome: "missed", everMissed: true, maybeLive: true })]), { mutate: (h) => h.replace("0 refused, 2 missed", "0 refused, 1 missed") }).errors, /the note under the box "did_not_go_out" shows 0, 1, the ledger says 0, 2/);
+  plant("a box note that is not on the page at all", () => check(data([L({ outcome: "missed", everMissed: true })]), { mutate: (h) => h.replace("0 refused, 1 missed", "") }).errors, /the note under the box "did_not_go_out" shows nothing, the ledger says 0, 1/);
+  plant("a note under a box that has none", () => check(FULL(), { mutate: (h) => h.replace(/(<li data-record-box="waiting"[^>]*>[\s\S]*?<\/p>[\s\S]*?<\/p>)/, "$1<p>3 stuck</p>") }).errors, /the note under the box "waiting" shows 3, the ledger says nothing/);
+  plant("W3: a double-post line that says 'none found in' the wrong number of posts (the look covered 2, the page says every post)", () => check(WITH_LOOK(), { mutate: (h) => h.replace("none found in 2,", "none found in 15,") }).errors, /double-post line for bluesky says none found in 15, the look says 2/);
+  plant("a double-post line with the wrong date or window", () => check(WITH_LOOK(), { mutate: (h) => h.replace("looked at by me on 20 Dec 2026", "looked at by me on 22 Dec 2026") }).errors, /double-post line for bluesky does not say the look was on 20 Dec 2026/);
+  plant("a double-post line with the wrong window", () => check(WITH_LOOK(), { mutate: (h) => h.replace("posts from 1 Dec 2026 to 19 Dec 2026", "posts from 1 Dec 2026 to 24 Dec 2026") }).errors, /double-post line for bluesky does not say the window 1 Dec 2026 to 19 Dec 2026/);
+  plant("a look the data does not have ('none found' typed with no look in checks.json)", () => check(FULL(), { mutate: (h) => h.replace("Bluesky: not checked yet.", "Bluesky: none found in 2, looked at by me on 20 Dec 2026 (posts from 1 Dec 2026 to 19 Dec 2026).") }).errors, /double-post line for bluesky says a look was made, the data has none/);
+  plant("W4: a sent post's link that the ledger has but the page does not show", () => check(FULL(), { mutate: (h) => h.replace(/<a class="link" href="https:\/\/bsky\.app[^>]*>Open the post<\/a>/g, "none") }).errors, /the ledger's link to a sent post is not on the page/);
 });

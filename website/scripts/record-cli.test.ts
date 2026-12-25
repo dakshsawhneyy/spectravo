@@ -271,3 +271,24 @@ describe("the raw-export search with the real git (scope 3.5 rules 2, 3a, 3b; th
     expect(SECRET_SENTENCE.length).toBeGreaterThan(0);
   });
 });
+
+describe("S-307 F5 (W5): the script refuses to write when a rule other than R7 fails", () => {
+  it("an attempt code the record does not know (R13) is refused and nothing is written; only R7 (a post to write up) is handed back as a to-do", () => {
+    const dir = mk("r13");
+    const dd = dataCopy(dir);
+    const before = readLedger(dd);
+    const odd = single({ id: uuid(1), status: "failed", publishedAt: null, platformPostId: null, attempts: [attempt(1, "failed", "a_code_nobody_listed")] }, T2);
+    const { code, cap } = go([writeExport(dir, odd), "--data-dir", dd], fakeGit());
+    expect(code).toBe(1);
+    expect(cap.all()).toMatch(/Refused, nothing was written/);
+    expect(cap.all()).toMatch(/R13/);
+    expect(readLedger(dd)).toBe(before);
+    // while a plain refused post only needs an entry (R7) and the ledger IS written
+    const ok = single({ id: uuid(2), status: "failed", publishedAt: null, platformPostId: null, attempts: [attempt(1, "failed", "rate_limited")] }, T2);
+    const dir2 = mk("r7");
+    const dd2 = dataCopy(dir2);
+    const r = go([writeExport(dir2, ok), "--data-dir", dd2], fakeGit());
+    expect(r.code).toBe(0);
+    expect(JSON.parse(readLedger(dd2)).lines.length).toBe(1);
+  });
+});

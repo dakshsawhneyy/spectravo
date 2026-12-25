@@ -350,7 +350,7 @@ function Method({ data }: { data: RecordData }) {
             ))}
           </ul>
         </li>
-        <li>What is left out: post text, drafts, account names (except my public handle, which is part of the address of each sent post's link), error sentences, tokens and the times of posts that were not sent. Drafts, and platforms with no connected account, are not counted. One post sent to three platforms counts as three platform posts.</li>
+        <li>What is left out: post text, drafts, account names (except my public handle, which is part of the address of each sent post&apos;s link), error sentences, tokens and the times of posts that were not sent. Drafts, and platforms with no connected account, are not counted. One post sent to three platforms counts as three platform posts.</li>
         <li>
           What you can read: the{" "}
           <a className="link" href={repoFile("website/src/data/record-ledger.json")} target="_blank" rel="noopener noreferrer">ledger</a>, the{" "}

@@ -342,3 +342,24 @@ describe("S-307 F6: an evidence link cannot leave Spectravo's repository by a '.
   ])("refuses %s", (href) => expect(withHref(href).join(), href).toMatch(/evidence link must have a label and an address inside Spectravo's own repository/));
   it.each([`${REPO}commit/abcdef1`, `${REPO}blob/main/docs/export.md`, `${REPO}blob/main/website/src/data/record-ledger.json#L12`, `${REPO}tree/main/website/scripts`])("keeps %s", (href) => expect(withHref(href)).toEqual([]));
 });
+
+describe("S-307 F5: R4 survivors Z3 and Z8, and the page cannot contradict itself (F2)", () => {
+  const a = L({ ref: "aaaaaaaaaaaa", tries: 2, path: ["maybe_live", "ok"], everFailed: true, maybeLive: true, doubleCandidate: "linkedin_422_then_resend", resentBy: "me" });
+  const before = ledgerOf([a]);
+  it("Z3: a double-post candidate cleared (set to null) is caught on its own (flags and path left as they were)", () => {
+    expect(growProblems(before, ledgerOf([{ ...a, doubleCandidate: null }])).join()).toMatch(/post aaaaaaaaaaaa: doubleCandidate was set and was changed/);
+    expect(growProblems(before, ledgerOf([{ ...a, doubleCandidate: "my_look_then_resend" }])).join()).toMatch(/doubleCandidate was set and was changed/);
+    expect(growProblems(before, ledgerOf([a]))).toEqual([]);
+  });
+  it("Z8: a post removed by me cannot come back as sent (it is the only way out of 'removed' that would hide a deleted post)", () => {
+    const removed = { ...a, outcome: "removed_by_me", link: null };
+    const b = ledgerOf([removed]);
+    expect(growProblems(b, ledgerOf([{ ...removed, outcome: "sent" }])).join()).toMatch(/post aaaaaaaaaaaa: a removed post came back/);
+    expect(growProblems(b, ledgerOf([removed]))).toEqual([]);
+  });
+  it("F2: a hand-edited ledger that keeps 'still not sure' on a post that is no longer unsure is refused (the page would say 'Not sure right now: 0' and '1 still not sure')", () => {
+    const l = L({ outcome: "sent", everUnsure: true, unsureEnding: "still_unsure" });
+    const r = run(data([l], [entry({ refs: [l.ref], severity: "High" })]));
+    expect(r.errors.join("\n")).toMatch(/still_unsure only goes with the outcome unsure_now/);
+  });
+});

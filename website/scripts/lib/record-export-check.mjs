@@ -8,7 +8,8 @@
 //   - R11: no other page links to it while the ledger is below the floor.
 import fs from "node:fs";
 import path from "node:path";
-import { isRepoHref } from "../../src/lib/record/incidents.mjs";
+import { isRepoHref, latestChecks } from "../../src/lib/record/incidents.mjs";
+import { dayText } from "../../src/lib/record/format.mjs";
 
 const decode = (s) => s.replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const walk = (dir, out = []) => {
@@ -23,7 +24,7 @@ const posix = (p) => p.split(path.sep).join("/");
 
 /**
  * @param {string} outDir
- * @param {{ path: string, basePath?: string, origin: string, bannedPatterns: { id: string, pattern: string, why: string }[], forbiddenClaims: string[], avoidWords: string[], expected: any, floorMet: boolean, sentLinks: string[], repoPrefix: string, boxIds: string[], platformIds: string[] }} opts
+ * @param {{ path: string, basePath?: string, origin: string, checks?: { checks: any[] }, bannedPatterns: { id: string, pattern: string, why: string }[], forbiddenClaims: string[], avoidWords: string[], expected: any, floorMet: boolean, sentLinks: string[], repoPrefix: string, boxIds: string[], platformIds: string[] }} opts
  * @returns {{ errors: string[], notes: string[] }}
  */
 export function checkRecordPage(outDir, opts) {
@@ -88,6 +89,73 @@ export function checkRecordPage(outDir, opts) {
   }
   if (e.n === 0 && !/No posts recorded yet\./.test(flat)) errors.push(`${f}: the ledger is empty and the page does not say "No posts recorded yet."`);
   if (e.n > 0 && /No posts recorded yet\./.test(flat)) errors.push(`${f}: the page says "No posts recorded yet." but the ledger has ${e.n} posts`);
+
+  // ---- S-307 (S-302 F5): the numbers around the boxes, the notes under them and the double-post lines are the data's too
+  const textOf = (inner) => decode(inner.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+  const numbersIn = (s) => (s.match(/\d+/g) ?? []).map(Number);
+  // the notes under the boxes
+  const wantNotes = {
+    sent: [e.confirmedByMe, e.removedByMe].filter((x) => x > 0),
+    did_not_go_out: e.boxes.did_not_go_out > 0 ? [e.refused, e.missedNoLook] : [],
+    not_seen_may_be_live: e.boxes.not_seen_may_be_live > 0 ? [e.notSeenLooked, e.missedLook] : [],
+    cancelled: e.cancelledWithLook > 0 ? [e.cancelledWithLook] : [],
+  };
+  for (const m of boxesBlock.matchAll(/<li data-record-box="([a-z_]+)" data-n="\d+"[^>]*>([\s\S]*?)<\/li>/g)) {
+    const ps = [...m[2].matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map((p) => textOf(p[1]));
+    const got = numbersIn(ps[2] ?? "");
+    const want = wantNotes[m[1]] ?? [];
+    if (JSON.stringify(got) !== JSON.stringify(want)) errors.push(`${f}: the note under the box "${m[1]}" shows ${got.join(", ") || "nothing"}, the ledger says ${want.join(", ") || "nothing"}`);
+  }
+  // "along the way"
+  const alongWant = {
+    had_failed_try: e.along.hadFailedTry,
+    resent_by_me: e.along.resentByMe,
+    automatic_or_me: e.along.automaticOrMe,
+    missed: e.along.missed,
+    not_sure: e.along.notSure,
+    held: e.along.held,
+    double_possible: e.along.doubleCandidates,
+  };
+  for (const [key, want] of Object.entries(alongWant)) {
+    const li = new RegExp(`<li data-along="${key}">([\\s\\S]*?)</li>`).exec(html);
+    if (!li) {
+      errors.push(`${f}: no "along the way" line for "${key}"`);
+      continue;
+    }
+    const text = textOf(li[1]);
+    const shown = numbersIn(text.slice(text.indexOf(":") + 1))[0];
+    if (shown !== want) errors.push(`${f}: along the way "${key}" shows ${shown ?? "nothing"}, the ledger says ${want}`);
+    if (key === "not_sure") {
+      const endings = [["found_live", "found live"], ["proven_absent", "not found by Spectravo's lookup"], ["settled_by_me", "settled by me"], ["still_unsure", "still not sure"], ["ended_not_recorded", "with no recorded ending"]];
+      for (const [id, phrase] of endings) {
+        const n = e.along.notSureEndings[id];
+        const hit = new RegExp(`(\\d+) ${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).exec(text);
+        const shownN = hit ? Number(hit[1]) : 0;
+        if (e.along.notSure > 0 && shownN !== n) errors.push(`${f}: the not-sure endings show "${phrase}" ${shownN}, the ledger says ${n}`);
+      }
+    }
+  }
+  // the double-post lines: the look's own number of posts, its date and its window
+  const looks = opts.checks && Array.isArray(opts.checks.checks) ? latestChecks(opts.checks) : null;
+  for (const p of opts.platformIds) {
+    const li = new RegExp(`<li data-double="${p}">([\\s\\S]*?)</li>`).exec(html);
+    if (!li) {
+      errors.push(`${f}: no double-post line for ${p}`);
+      continue;
+    }
+    if (!looks) continue;
+    const text = textOf(li[1]);
+    const c = looks[p];
+    if (!c) {
+      if (!/not checked yet/.test(text)) errors.push(`${f}: double-post line for ${p} does not say "not checked yet", and the data has no look`);
+      if (/none found|double post was found/.test(text)) errors.push(`${f}: double-post line for ${p} says a look was made, the data has none`);
+    } else if (c.result === "none_found") {
+      const n = /none found in (\d+)/.exec(text)?.[1];
+      if (n === undefined || Number(n) !== c.n) errors.push(`${f}: double-post line for ${p} says none found in ${n ?? "nothing"}, the look says ${c.n}`);
+      if (!text.includes(`looked at by me on ${dayText(c.date)}`)) errors.push(`${f}: double-post line for ${p} does not say the look was on ${dayText(c.date)}`);
+      if (!text.includes(`posts from ${dayText(c.windowFrom)} to ${dayText(c.windowTo)}`)) errors.push(`${f}: double-post line for ${p} does not say the window ${dayText(c.windowFrom)} to ${dayText(c.windowTo)}`);
+    } else if (!text.includes(String(c.incident))) errors.push(`${f}: double-post line for ${p} does not name the incident ${c.incident}`);
+  }
 
   // ---- the words
   const mainHtml = /<main[\s>][\s\S]*<\/main>/i.exec(html)?.[0] ?? "";
