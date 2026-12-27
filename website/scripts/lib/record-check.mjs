@@ -6,11 +6,21 @@ import { compileBanned } from "../../src/lib/record/banned.mjs";
 import { findRawExports, ledgerHistory, loadRecordFiles, realGit, repoTop } from "./record-files.mjs";
 
 /**
- * `requireHistory`: where the ledger's history cannot be read (not a repository, a shallow clone) R4 cannot run, and a publish must not go ahead as if it had.
- * It defaults to "this is CI" (the CI variable GitHub sets); on a person's own computer a missing history is a warning, never a stop.
+ * What the commands (check:record, check:export, and so the build) pass as `requireHistory`. The history is required, unless a person on their own computer
+ * sets RECORD_HISTORY_OPTIONAL=1 (a downloaded zip has no history: then R4 is skipped with a warning). When the CI variable is set (any value, GitHub sets it)
+ * the opt-out is ignored: a release is never built without the walk.
+ */
+export function requireHistoryFromEnv(env = process.env) {
+  if (env.CI) return true;
+  return env.RECORD_HISTORY_OPTIONAL !== "1";
+}
+
+/**
+ * `requireHistory` (default TRUE, S-309 N2): where the ledger's history cannot be read (not a repository, a shallow clone) R4 cannot run, and a publish must not
+ * go ahead as if it had. A caller that does not say anything gets the strict answer; only a command-line wrapper may loosen it, through requireHistoryFromEnv.
  * @returns {{ errors: string[], warnings: string[], notes: string[] }}
  */
-export function checkRecordDir(websiteDir, { git = realGit, now = new Date(), requireHistory = Boolean(process.env.CI) } = {}) {
+export function checkRecordDir(websiteDir, { git = realGit, now = new Date(), requireHistory = true } = {}) {
   const dataDir = path.join(websiteDir, "src", "data");
   const files = loadRecordFiles(websiteDir, dataDir);
   const notes = [];

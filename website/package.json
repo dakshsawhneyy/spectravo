@@ -4,9 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 4321",
-    "build": "next build",
-    "prebuild": "node scripts/check-record.mjs",
-    "postbuild": "node scripts/check-export.mjs",
+    "build": "node scripts/check-record.mjs && next build && node scripts/check-export.mjs",
     "preview": "npx --yes serve out -l 4321",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

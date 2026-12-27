@@ -54,12 +54,18 @@ jobs:
       - name: Install
         working-directory: website
         run: npm ci
-      # `npm run build` is the whole gate (S-302 F1): its `prebuild` step is `check:record` (R4 along the ledger's history, R5 to R8, R13, no raw export), and its
-      # `postbuild` step is `check:export` (the built pages against the ledger, the banned words, the links, and R11: no link to the report card below the floor).
-      # If any of them fails, this step fails and nothing is uploaded or deployed.
-      - name: Build (runs check:record before and check:export after)
+      # The gate is three explicit steps, in this order, before anything is uploaded (S-309 N2). It used to be `npm run build` with `prebuild`/`postbuild` hooks, and npm skips
+      # those under `ignore-scripts`. If any step fails, the job fails and nothing is uploaded or deployed. The workflow linter (src/repo-safety/workflows.ts, lintWebsiteGate)
+      # pins them: exact commands, this order, no `|| true`, no continue-on-error, no `if`, the full-history checkout, and all of them before the upload.
+      - name: Report card data (R4 along the ledger's history, R5 to R8, R13, no raw export)
         working-directory: website
-        run: npm run build
+        run: npm run check:record
+      - name: Build the site
+        working-directory: website
+        run: npx next build
+      - name: "Check the built pages (the ledger, the banned words, the links, and R11: no link to the report card below the floor)"
+        working-directory: website
+        run: npm run check:export
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: website/out

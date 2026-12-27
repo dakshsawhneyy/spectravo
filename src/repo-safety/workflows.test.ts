@@ -3,7 +3,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { listRepoFiles, readRepoFile, repoRoot } from "./repo";
-import { isWorkflowFileName, lintM5BuiltChecks, lintSecretScanWorkflow, lintWorkflow, triggersOf, usesOf } from "./workflows";
+import { isWorkflowFileName, lintM5BuiltChecks, lintSecretScanWorkflow, lintWebsiteGate, lintWorkflow, triggersOf, usesOf } from "./workflows";
 
 const SHA = "11d5960a326750d5838078e36cf38b85af677262";
 
@@ -379,7 +379,7 @@ describe("S-274 D-A: the Pages deploy job is the only write permission allowed, 
     const withEnv = goodWorkflow.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\nenv:\n  A: b\n");
     expect(withEnv).not.toBe(goodWorkflow);
     expect(lintWorkflow("good.yml", withEnv)).toEqual([]);
-    expect(lintWorkflow(".github/workflows/ci.yml", withEnv)).toEqual([]);
+    expect(lintWorkflow(".github/workflows/secret-scan.yml", withEnv)).toEqual([]);
   });
 
   it("wall 8 (S-275 L1): look-alike action owners and names are rejected (evil/deploy-pages, actions/deploy-pages-x, a bare name, no @)", () => {
@@ -460,5 +460,125 @@ describe("S-274 D-A: pages.yml itself", () => {
     expect((triggers.push as { branches: string[] }).branches).toEqual(["main"]);
     expect(Object.keys(triggers.push as object).sort()).toEqual(["branches", "paths"]);
     expect(triggers.workflow_dispatch).toBeNull();
+  });
+});
+
+// S-309 N2: the report card's gate (check:record, next build, check:export) is three explicit workflow steps, read from the parsed YAML. The old gate was
+// `prebuild`/`postbuild` npm hooks plus string matches; `npm_config_ignore_scripts=true` or `--ignore-scripts` switched the hooks off with every test green.
+describe("S-309 N2: the website gate is three explicit steps, pinned by the workflow linter", () => {
+  const PAGES = ".github/workflows/pages.yml";
+  const CI = ".github/workflows/ci.yml";
+  const files = { [PAGES]: readRepoFile(PAGES), [CI]: readRepoFile(CI) };
+  const SPEC = { [PAGES]: { job: "build", beforeUpload: true }, [CI]: { job: "website", beforeUpload: false } };
+  type Wf = { env?: Record<string, unknown>; jobs: Record<string, { steps: Record<string, any>[]; [k: string]: unknown }> };
+  /** Parse the real file, change it, write it back as YAML: a mutant of the real workflow, not of a string. */
+  const mutate = (file: keyof typeof files, change: (wf: Wf, steps: Record<string, any>[], gate: (cmd: string) => Record<string, any>) => void): string => {
+    const wf = yaml.load(files[file]) as Wf;
+    const steps = wf.jobs[SPEC[file].job].steps;
+    const gate = (cmd: string) => {
+      const s = steps.find((x) => typeof x.run === "string" && x.run.trim() === cmd);
+      if (!s) throw new Error(`${file} has no step \`${cmd}\``);
+      return s;
+    };
+    change(wf, steps, gate);
+    return yaml.dump(wf, { lineWidth: -1 });
+  };
+  const lint = (file: keyof typeof files, text: string) => lintWorkflow(file, text).join("\n");
+
+  for (const file of [PAGES, CI] as const) {
+    describe(file, () => {
+      it("as it is: no problem, and the three steps are the whole gate (no `npm run build`, no lifecycle hook)", () => {
+        expect(lintWorkflow(file, files[file])).toEqual([]);
+        const steps = (yaml.load(files[file]) as Wf).jobs[SPEC[file].job].steps;
+        expect(steps.map((s) => s.run).filter((r) => /check:|next build/.test(String(r ?? "")))).toEqual(["npm run check:record", "npx next build", "npm run check:export"]);
+        expect(steps.some((s) => /npm run build\b/.test(String(s.run ?? "")))).toBe(false);
+      });
+
+      for (const cmd of ["npm run check:record", "npx next build", "npm run check:export"]) {
+        it(`mutant: \`${cmd}\` is missing`, () => {
+          expect(lint(file, mutate(file, (_w, steps, gate) => steps.splice(steps.indexOf(gate(cmd)), 1)))).toMatch(/exactly one step whose whole `run:` is/);
+        });
+        it(`mutant: \`${cmd}\` can never fail (|| true, || exit 0, a flag, a second command)`, () => {
+          for (const tail of [" || true", " || exit 0", " --ignore-scripts", "; echo done", " | cat"]) {
+            expect(lint(file, mutate(file, (_w, _s, gate) => { const g = gate(cmd); g.run = g.run.trim() + tail; })), tail).toMatch(/exactly one step whose whole `run:` is/);
+          }
+        });
+        it(`mutant: \`${cmd}\` has continue-on-error, an \`if:\`, a shell or no working directory`, () => {
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate(cmd)["continue-on-error"] = true; }))).toMatch(/continue-on-error/);
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate(cmd)["continue-on-error"] = "${{ true }}"; }))).toMatch(/continue-on-error/);
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate(cmd).if = "always()"; }))).toMatch(/`if:`/);
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate(cmd).shell = "bash {0}"; }))).toMatch(/shell/);
+          expect(lint(file, mutate(file, (_w, _s, gate) => { delete gate(cmd)["working-directory"]; }))).toMatch(/working-directory: website/);
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate(cmd)["working-directory"] = "."; }))).toMatch(/working-directory: website/);
+        });
+        it(`mutant: \`${cmd}\` is there twice (a second copy could be the one that is skipped)`, () => {
+          expect(lint(file, mutate(file, (_w, steps, gate) => steps.push({ ...gate(cmd) })))).toMatch(/found 2/);
+        });
+      }
+
+      it("mutant: the steps run in another order", () => {
+        const text = mutate(file, (_w, steps, gate) => {
+          const a = steps.indexOf(gate("npm run check:record"));
+          const b = steps.indexOf(gate("npx next build"));
+          [steps[a], steps[b]] = [steps[b], steps[a]];
+        });
+        expect(lint(file, text)).toMatch(/in this order/);
+      });
+      it("mutant: the whole job, or the workflow, has continue-on-error; the job has an `if:`", () => {
+        const job = SPEC[file].job;
+        expect(lint(file, mutate(file, (w) => { w.jobs[job]["continue-on-error"] = true; }))).toMatch(/continue-on-error/);
+        expect(lint(file, mutate(file, (w) => { w.jobs[job].if = "github.event_name == 'never'"; }))).toMatch(/`if:`/);
+      });
+      it("mutant: an env value switches the npm scripts or the history rule off (workflow, job or step level; any case)", () => {
+        const job = SPEC[file].job;
+        for (const key of ["npm_config_ignore_scripts", "NPM_CONFIG_IGNORE_SCRIPTS", "NODE_OPTIONS", "CI", "RECORD_HISTORY_OPTIONAL"]) {
+          expect(lint(file, mutate(file, (w) => { w.env = { ...(w.env ?? {}), [key]: "true" }; })), `workflow ${key}`).toMatch(new RegExp(`the workflow sets .${key}.`));
+          expect(lint(file, mutate(file, (w) => { w.jobs[job].env = { ...((w.jobs[job].env as object) ?? {}), [key]: "true" }; })), `job ${key}`).toMatch(new RegExp(`sets .${key}.`));
+          expect(lint(file, mutate(file, (_w, _s, gate) => { gate("npx next build").env = { [key]: "true" }; })), `step ${key}`).toMatch(new RegExp(`sets .${key}.`));
+        }
+        // the site's own build variables stay allowed
+        expect(lint(file, mutate(file, (w) => { w.jobs[job].env = { ...((w.jobs[job].env as object) ?? {}), SITE_BASE_PATH: "/spectravo" }; }))).toBe("");
+      });
+      it("mutant: the checkout is shallow or not there (R4 walks the whole history)", () => {
+        const checkout = (steps: Record<string, any>[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"))!;
+        expect(lint(file, mutate(file, (_w, steps) => { delete checkout(steps).with["fetch-depth"]; }))).toMatch(/fetch-depth: 0/);
+        expect(lint(file, mutate(file, (_w, steps) => { checkout(steps).with["fetch-depth"] = 1; }))).toMatch(/fetch-depth: 0/);
+        expect(lint(file, mutate(file, (_w, steps) => steps.splice(steps.indexOf(checkout(steps)), 1)))).toMatch(/no actions\/checkout/);
+      });
+      it("mutant: `npm ci` for the website is gone or comes after the checks", () => {
+        const ci = (steps: Record<string, any>[]) => steps.find((s) => /^npm ci/.test(String(s.run ?? "")))!;
+        expect(lint(file, mutate(file, (_w, steps) => steps.splice(steps.indexOf(ci(steps)), 1)))).toMatch(/`npm ci` in website\/ before/);
+        expect(lint(file, mutate(file, (_w, steps) => { const s = ci(steps); steps.splice(steps.indexOf(s), 1); steps.push(s); }))).toMatch(/`npm ci` in website\/ before/);
+      });
+    });
+  }
+
+  it("pages.yml: a check that runs AFTER upload-pages-artifact, or no upload step, is rejected (a failure must stop the upload)", () => {
+    const upload = (steps: Record<string, any>[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/upload-pages-artifact@"))!;
+    const late = mutate(PAGES, (_w, steps, gate) => { const g = gate("npm run check:export"); steps.splice(steps.indexOf(g), 1); steps.splice(steps.indexOf(upload(steps)) + 1, 0, g); });
+    expect(lint(PAGES, late)).toMatch(/BEFORE actions\/upload-pages-artifact/);
+    expect(lint(PAGES, mutate(PAGES, (_w, steps) => steps.splice(steps.indexOf(upload(steps)), 1)))).toMatch(/no actions\/upload-pages-artifact/);
+  });
+
+  it("pages.yml: the upload comes right after the gate, and `npm run build` (the old, hook-based gate) is not a step", () => {
+    const steps = (yaml.load(files[PAGES]) as Wf).jobs.build.steps;
+    const names = steps.map((s) => s.run ?? s.uses);
+    const last = names.findIndex((n) => n === "npm run check:export");
+    expect(String(names[last + 1])).toMatch(/^actions\/upload-pages-artifact@/);
+    expect(names).not.toContain("npm run build");
+  });
+
+  it("the linter is wired by the repo-relative path only: a bare `pages.yml` is not linted for the gate (it is, for the deploy job, as before)", () => {
+    expect(lintWebsiteGate("x.yml", files[PAGES], "build", { beforeUpload: true })).toEqual([]);
+    expect(lintWebsiteGate("x.yml", "name: x\non: push\njobs: {}\n", "build")).toEqual(["x.yml: has no job \"build\" (the website gate must run there)"]);
+  });
+
+  it("website/package.json: `build` runs the same three commands in one line, and there are no prebuild/postbuild hooks to rely on", () => {
+    const pkg = JSON.parse(readRepoFile("website/package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts.build).toBe("node scripts/check-record.mjs && next build && node scripts/check-export.mjs");
+    expect(pkg.scripts.prebuild).toBeUndefined();
+    expect(pkg.scripts.postbuild).toBeUndefined();
+    expect(pkg.scripts["check:record"]).toBe("node scripts/check-record.mjs");
+    expect(pkg.scripts["check:export"]).toBe("node scripts/check-export.mjs");
   });
 });

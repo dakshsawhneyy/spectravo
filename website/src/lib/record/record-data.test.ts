@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkRecordDir } from "../../../scripts/lib/record-check.mjs";
+import { checkRecordDir, requireHistoryFromEnv } from "../../../scripts/lib/record-check.mjs";
 import { assertRecordOk, RECORD_DATA } from "./record-data";
 import { summarize } from "./summary.mjs";
 import { ledgerLine as L, ledgerOf } from "./fixtures";
@@ -10,7 +10,7 @@ const websiteDir = path.resolve(import.meta.dirname, "../../..");
 describe("the committed report card data (what the page is built from)", () => {
   it("passes every build rule, with R4 run along the ledger's whole git history (not only against HEAD, which is the edit itself once it is committed)", () => {
     // In CI (the CI variable is set) a shallow clone or a missing repository is an error here, so a checkout without the history fails loudly.
-    const { errors } = checkRecordDir(websiteDir);
+    const { errors } = checkRecordDir(websiteDir, { requireHistory: requireHistoryFromEnv() });
     expect(errors).toEqual([]);
   });
   it("is the honest empty record until the real export has been run: no post, no date, no sample number", () => {

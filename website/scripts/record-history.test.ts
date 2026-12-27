@@ -1,11 +1,11 @@
 // S-302 F1: the ledger's "only grows" rule (R4) has to hold AFTER a change is committed, not only while it is a loose edit. These tests make a scratch git
 // repository (never this one), commit honest and dishonest ledgers into it, and run the same check the build, `npm run check:record` and CI run.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkRecordDir } from "./lib/record-check.mjs";
+import { checkRecordDir, requireHistoryFromEnv } from "./lib/record-check.mjs";
 import { ledgerHistory } from "./lib/record-files.mjs";
 import { ledgerToText, validateLedger } from "../src/lib/record/ledger-schema.mjs";
 import { ledgerLine as L, ledgerOf } from "../src/lib/record/fixtures";
@@ -239,6 +239,69 @@ describe("N1: a ledger version valid under an older rule still compares after th
   });
 });
 
+describe("N2: the history requirement is safe by default", () => {
+  const NOW = new Date("2026-12-25T00:00:00Z");
+  /** A shallow clone of a scratch repo, with the check scripts copied in so the real command can run there. */
+  function shallowSite() {
+    const s = honest();
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), "s309-shallow-"));
+    roots.push(clone);
+    const url = "file://" + fs.realpathSync.native(s.root).split(path.sep).join("/");
+    execFileSync("git", ["clone", "-q", "--depth", "1", url, clone], { stdio: "ignore" });
+    const site = path.join(clone, "website");
+    fs.cpSync(path.join(realWebsite, "scripts", "lib"), path.join(site, "scripts", "lib"), { recursive: true });
+    fs.copyFileSync(path.join(realWebsite, "scripts", "check-record.mjs"), path.join(site, "scripts", "check-record.mjs"));
+    for (const f of fs.readdirSync(path.join(realWebsite, "src", "lib", "record"))) if (/\.(mjs|json)$/.test(f)) fs.copyFileSync(path.join(realWebsite, "src", "lib", "record", f), path.join(site, "src", "lib", "record", f));
+    return site;
+  }
+  const withEnv = <T,>(env: Record<string, string | undefined>, run: () => T): T => {
+    const was: Record<string, string | undefined> = {};
+    for (const k of Object.keys(env)) { was[k] = process.env[k]; if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+    try { return run(); } finally { for (const k of Object.keys(was)) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } }
+  };
+  const cli = (site: string, env: Record<string, string>) => {
+    const clean = { ...process.env } as Record<string, string | undefined>;
+    delete clean.CI; delete clean.RECORD_HISTORY_OPTIONAL;
+    const r = spawnSync(process.execPath, [path.join(site, "scripts", "check-record.mjs")], { cwd: site, env: { ...clean, ...env } as NodeJS.ProcessEnv, encoding: "utf8" });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it("with NO option, a shallow clone is an error, whether or not the CI variable is set (the old default was `Boolean(process.env.CI)`)", () => {
+    const site = shallowSite();
+    for (const ci of [undefined, "true", ""]) {
+      const r = withEnv({ CI: ci, RECORD_HISTORY_OPTIONAL: undefined }, () => checkRecordDir(site, { now: NOW }) as { errors: string[] });
+      expect(r.errors.join("\n"), `CI=${ci}`).toMatch(/R4: .*shallow/);
+    }
+  });
+  it("with NO option, a folder outside git is an error too", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "s309-nogit-"));
+    roots.push(dir);
+    fs.cpSync(path.join(realWebsite, "src"), path.join(dir, "website", "src"), { recursive: true, filter: (p) => !p.includes("node_modules") });
+    const inside = (() => { try { execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, stdio: "ignore" }); return true; } catch { return false; } })();
+    if (inside) return;
+    const r = withEnv({ CI: undefined }, () => checkRecordDir(path.join(dir, "website"), { now: NOW }) as { errors: string[] });
+    expect(r.errors.join("\n")).toMatch(/R4: .*not inside a git repository/);
+  });
+  it("requireHistoryFromEnv: required unless a person on their own computer says otherwise; CI can never opt out", () => {
+    expect(requireHistoryFromEnv({})).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1" })).toBe(false);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "yes" })).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1", CI: "true" })).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1", CI: "1" })).toBe(true);
+  });
+  it("the real command check-record.mjs: a shallow clone exits 1 by default; the opt-out is a warning on a person's computer, and is ignored in CI", () => {
+    const site = shallowSite();
+    const plain = cli(site, {});
+    expect(plain.code).toBe(1);
+    expect(plain.out).toMatch(/shallow/);
+    expect(plain.out).toMatch(/fetch-depth: 0/);
+    const optOut = cli(site, { RECORD_HISTORY_OPTIONAL: "1" });
+    expect(optOut.code).toBe(0);
+    expect(optOut.out).toMatch(/warning: .*shallow/);
+    expect(cli(site, { RECORD_HISTORY_OPTIONAL: "1", CI: "true" }).code).toBe(1);
+  });
+});
+
 describe("F1: where the history cannot be read", () => {
   it("a shallow clone cannot be walked: with requireHistory (CI) it is an error, otherwise a warning", () => {
     const s = honest();
@@ -278,28 +341,16 @@ describe("F1: where the history cannot be read", () => {
   });
 });
 
-describe("F1: the checks sit on the deploy path, not only on a command someone has to remember", () => {
-  const repoRoot = path.resolve(realWebsite, "..");
+// S-309 N2: the three steps of the gate are pinned in the workflows by the workflow linter (root: src/repo-safety/workflows.test.ts, `lintWebsiteGate`, which reads the
+// parsed YAML). Here, the part that lives in this folder: `npm run build` runs the same three commands in ONE line, with no `prebuild`/`postbuild` hook to be skipped.
+describe("N2: the checks are not npm lifecycle hooks", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(realWebsite, "package.json"), "utf8")) as { scripts: Record<string, string> };
-  const pages = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "pages.yml"), "utf8");
-  const ci = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "ci.yml"), "utf8");
-
-  it("`npm run build` (the only step pages.yml runs) checks the ledger before and the built pages after", () => {
-    expect(pkg.scripts.prebuild).toMatch(/check-record\.mjs/);
-    expect(pkg.scripts.postbuild).toMatch(/check-export\.mjs/);
-    expect(pkg.scripts.build).toBe("next build");
-  });
-  it("pages.yml fetches the full history (R4 walks it) and builds with `npm run build`", () => {
-    expect(pages).toMatch(/fetch-depth: 0/);
-    expect(pages).toMatch(/run: npm run build/);
-  });
-  it("ci.yml has a website job with the full history that runs the tests, check:record and the build", () => {
-    const job = ci.slice(ci.indexOf("\n  website:"), ci.indexOf("\n  audit:"));
-    expect(job.length).toBeGreaterThan(100);
-    expect(job).toMatch(/fetch-depth: 0/);
-    expect(job).toMatch(/npm test/);
-    expect(job).toMatch(/npm run check:record/);
-    expect(job).toMatch(/npm run build/);
+  it("`build` is check:record, next build, check:export in one command line; there are no prebuild/postbuild scripts", () => {
+    expect(pkg.scripts.build).toBe("node scripts/check-record.mjs && next build && node scripts/check-export.mjs");
+    expect(pkg.scripts.prebuild).toBeUndefined();
+    expect(pkg.scripts.postbuild).toBeUndefined();
+    expect(pkg.scripts["check:record"]).toBe("node scripts/check-record.mjs");
+    expect(pkg.scripts["check:export"]).toBe("node scripts/check-export.mjs");
   });
 });
 

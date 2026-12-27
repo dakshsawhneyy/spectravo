@@ -85,6 +85,70 @@ function lintPagesDeployJob(job: Json): string[] {
   return problems;
 }
 
+/**
+ * S-309 N2: the report card's gate is not a pair of npm lifecycle hooks (`prebuild`/`postbuild` are skipped by `ignore-scripts`, by `--ignore-scripts`,
+ * and by anything that calls `next build` directly). It is three explicit steps of the job, in this order, each its own `run`, nothing after them that
+ * could hide a failure, and a checkout with the whole git history (R4 walks it). Read from the parsed YAML, never from the text with a pattern.
+ */
+export const WEBSITE_GATE_STEPS = ["npm run check:record", "npx next build", "npm run check:export"] as const;
+export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+export const WEBSITE_GATE_JOBS: Record<string, { job: string; beforeUpload: boolean }> = {
+  [PAGES_WORKFLOW_PATH]: { job: "build", beforeUpload: true },
+  [CI_WORKFLOW_PATH]: { job: "website", beforeUpload: false },
+};
+const GATE_ENV_FORBIDDEN = /^(?:CI|RECORD_HISTORY_OPTIONAL|NODE_OPTIONS)$|^npm_config_/i;
+
+export function lintWebsiteGate(name: string, text: string, jobName: string, { beforeUpload = false }: { beforeUpload?: boolean } = {}): string[] {
+  const problems: string[] = [];
+  const add = (msg: string) => problems.push(`${name}: ${msg}`);
+  let wf: Json;
+  try {
+    wf = asObject(yaml.load(text));
+  } catch (e) {
+    return [`${name}: does not parse as YAML (${(e as Error).message.split("\n")[0]})`];
+  }
+  const jobs = asObject(wf.jobs);
+  if (!(jobName in jobs)) return [`${name}: has no job "${jobName}" (the website gate must run there)`];
+  const job = asObject(jobs[jobName]);
+  const steps = Array.isArray(job.steps) ? (job.steps as unknown[]).map(asObject) : [];
+  const where = `job "${jobName}"`;
+  const off = (v: unknown) => v === undefined || v === false;
+
+  if (!off(job["continue-on-error"])) add(`${where} has continue-on-error (a failing check would not stop the job)`);
+  if (job.if !== undefined) add(`${where} has an \`if:\` (the job could be skipped with the checks in it)`);
+  for (const [level, env] of [["the workflow", wf.env], [where, job.env], ...steps.map((s, i) => [`step ${i + 1} of ${where}`, s.env] as const)] as const) {
+    for (const key of Object.keys(asObject(env))) if (GATE_ENV_FORBIDDEN.test(key)) add(`${level} sets \`${key}\` (it could switch the history rule or the npm scripts off)`);
+  }
+
+  const checkout = steps.find((s) => typeof s.uses === "string" && s.uses.startsWith("actions/checkout@"));
+  if (!checkout) add(`${where} has no actions/checkout step`);
+  else if (String(asObject(checkout.with)["fetch-depth"]) !== "0") add(`${where}: the checkout is not \`fetch-depth: 0\` (R4 walks the ledger's whole git history; a shallow clone cannot be compared)`);
+
+  const at = WEBSITE_GATE_STEPS.map((cmd) => {
+    const found = steps.flatMap((s, i) => (typeof s.run === "string" && s.run.trim() === cmd ? [i] : []));
+    if (found.length !== 1) add(`${where} must have exactly one step whose whole \`run:\` is \`${cmd}\` (found ${found.length}); no \`||\`, no extra flags, no lifecycle hook doing it for you`);
+    return found[0] ?? -1;
+  });
+  for (const i of at.filter((x) => x >= 0)) {
+    const s = steps[i];
+    const label = `the step \`${String(s.run).trim()}\` of ${where}`;
+    if (s["working-directory"] !== "website") add(`${label} must run with \`working-directory: website\``);
+    if (s.if !== undefined) add(`${label} has an \`if:\` (it could be skipped)`);
+    if (!off(s["continue-on-error"])) add(`${label} has continue-on-error (a failure would not stop the job)`);
+    if (s.shell !== undefined) add(`${label} sets a \`shell\` (the exit code of the command could be swallowed)`);
+  }
+  if (at.every((x) => x >= 0) && !(at[0] < at[1] && at[1] < at[2])) add(`${where}: the steps must run in this order: ${WEBSITE_GATE_STEPS.join(", then ")}`);
+  const firstGate = Math.min(...at.filter((x) => x >= 0), Infinity);
+  const install = steps.findIndex((s) => typeof s.run === "string" && /^npm ci( |$)/.test(s.run.trim()) && s["working-directory"] === "website");
+  if (install < 0 || install > firstGate) add(`${where} must run \`npm ci\` in website/ before the checks`);
+  if (beforeUpload) {
+    const upload = steps.findIndex((s) => typeof s.uses === "string" && s.uses.startsWith("actions/upload-pages-artifact@"));
+    if (upload < 0) add(`${where} has no actions/upload-pages-artifact step`);
+    else if (at.some((x) => x < 0 || x > upload)) add(`${where}: all three checks must run BEFORE actions/upload-pages-artifact (a failure must stop the upload)`);
+  }
+  return problems;
+}
+
 /** Rules that hold for EVERY workflow in the repository. `name` is the repo-relative path (`.github/workflows/ci.yml`) for the real files. */
 export function lintWorkflow(name: string, text: string): string[] {
   const problems: string[] = [];
@@ -98,6 +162,9 @@ export function lintWorkflow(name: string, text: string): string[] {
   }
   const wf = asObject(parsed);
   const triggers = triggersOf(wf);
+
+  const gate = WEBSITE_GATE_JOBS[name];
+  if (gate) problems.push(...lintWebsiteGate(name, text, gate.job, { beforeUpload: gate.beforeUpload }));
 
   if ("pull_request_target" in triggers) add("uses pull_request_target (it runs fork code with secrets and a write token)");
 

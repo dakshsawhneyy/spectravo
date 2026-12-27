@@ -65,9 +65,12 @@ jobs:
       - name: Report card data (R4 along the ledger's history, R5 to R8, R13, no raw export)
         working-directory: website
         run: npm run check:record
-      - name: Build, then check the built pages (check:export, includes R11)
+      - name: Build the site
         working-directory: website
-        run: npm run build
+        run: npx next build
+      - name: Check the built pages (check:export, includes R11)
+        working-directory: website
+        run: npm run check:export
 
   # Dependency audit (design 17.4, test 67): a high or critical advisory in a shipped dependency fails the build, unless
   # docs/security-exceptions.md holds an unexpired line for it. Fails closed if npm audit cannot run.
