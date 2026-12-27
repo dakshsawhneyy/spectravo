@@ -722,29 +722,119 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     expect(testid(h7, "follower-text")).toBe("8 daily counts in the last 7 days: 969 followers on 17 Dec, 990 on 24 Dec.");
   });
 
-  // ---- [S-305 L1] the note under an unreadable post says what the worker will really do ----
-  it("[S-305 L1] the 'unreadable' note promises 'once more tomorrow' only while the one retry is still to come; after it, it says what happens instead; with no stop armed it says the rule", async () => {
-    await fresh();
+  // ---- [S-309 L1] the note under an unreadable post, and the state line above it, say what the worker will really do (the Skeptic's four texts) ----
+  describe("[S-309 L1] the unreadable note: one page test per case", () => {
+    const HEAD = "Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. ";
+    const TEXT = {
+      retry: "It will try once more on 25 Dec.",
+      retryDue: "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).",
+      spent: "It has used its one more try, and now looks at one new post a day until it can read one.",
+      rule: "It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out.",
+    };
+    /** one connection with ONE unreadable post; the stop of the posts kind armed (or not) by the state row */
+    async function oneUnreadable(tz: string, stop: { retryAt: Date | null; version?: number } | null) {
+      await fresh(tz);
+      const c = await db.connection(ws, { createdAt: ago(100) });
+      const [a] = await posts(c, 1, () => 3);
+      await read(a, { status: "unreadable", at: ago(1) });
+      if (stop) {
+        await db.pool.query(
+          `insert into analytics_state (connection_id, workspace_id, last_ok_at, posts_unreadable_version, posts_last_outcome, posts_unreadable_retry_at) values ($1, $2, $3, $4, 'unreadable', $5)`,
+          [c.id, ws.workspaceId, ago(0, 2), stop.version ?? 1, stop.retryAt],
+        );
+      }
+      return c;
+    }
+    const unesc = (s: string | null) => (s === null ? null : s.replace(/&#x27;/g, "'"));
+    const noteOf = async () => unesc(testid(await render(), "card-notes"));
+    const lineOf = async () => unesc(testid(await render(), "card-state"));
+
+    it("case 1: the retry is still to come, its time is in the future: it names the day, in the person's zone", async () => {
+      await oneUnreadable("UTC", { retryAt: new Date("2026-12-25T10:00:00Z") });
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
+      expect(await lineOf()).toContain("It does not keep asking: it will try once more on 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
+      expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
+      // the same row seen from New York: 10:00 UTC on 25 Dec is still 25 Dec there; a retry at 02:00 UTC is 24 Dec 21:00
+      await db.pool.query("update users set timezone = 'America/New_York' where id = $1", [ws.userId]);
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
+      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1", [new Date("2026-12-25T02:00:00Z")]);
+      expect(await noteOf()).toBe(`${HEAD}It will try once more on 24 Dec.`);
+    });
+
+    it("case 2: the retry's time has passed: no day, no 'tomorrow': it waits for a post that is due (1, 7 and 28 days)", async () => {
+      await oneUnreadable("UTC", { retryAt: new Date("2026-12-23T00:00:00Z") });
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.retryDue}`);
+      expect(await lineOf()).toContain("It does not keep asking: it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), then looks at one new post a day until it can read one, or until Spectravo is updated.");
+      expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
+      // the instant itself counts as passed
+      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1", [NOW]);
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.retryDue}`);
+    });
+
+    it("case 3: the retry is spent: the daily look at one new post; the state line says the same", async () => {
+      await oneUnreadable("UTC", { retryAt: null });
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.spent}`);
+      expect(await lineOf()).toContain("It does not keep asking: it has used its one more try, and now looks at one new post a day until it can read one, or until Spectravo is updated.");
+      expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
+    });
+
+    it("case 4: no stop armed (no state row, or a stop of an OLD reader version): the per-post rule, as it is", async () => {
+      const c = await oneUnreadable("UTC", null);
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.rule}`);
+      await db.pool.query(
+        `insert into analytics_state (connection_id, workspace_id, last_ok_at, posts_unreadable_version, posts_last_outcome, posts_unreadable_retry_at) values ($1, $2, $3, 99, 'unreadable', $4)`,
+        [c.id, ws.workspaceId, ago(0, 2), new Date("2026-12-25T10:00:00Z")],
+      );
+      expect(await noteOf()).toBe(`${HEAD}${TEXT.rule}`);
+      expect(await noteOf()).not.toContain("tomorrow");
+    });
+
+    it("the follower kind has its own stop: its line is read from the followers columns, not the posts ones", async () => {
+      await fresh();
+      const c = await db.connection(ws, { createdAt: ago(100) });
+      await snap(c.id, ago(3), 100);
+      const stop = (retryAt: Date | null) => db.pool.query(
+        `insert into analytics_state (connection_id, workspace_id, last_ok_at, followers_unreadable_version, followers_last_outcome, followers_unreadable_retry_at) values ($1, $2, $3, 1, 'unreadable', $4)
+         on conflict (connection_id) do update set followers_unreadable_retry_at = excluded.followers_unreadable_retry_at`,
+        [c.id, ws.workspaceId, ago(0, 2), retryAt],
+      );
+      await stop(new Date("2026-12-25T10:00:00Z"));
+      expect(await lineOf()).toContain("when it read your follower count");
+      expect(await lineOf()).toContain("it will try once more on 25 Dec, then waits until Spectravo is updated.");
+      await stop(new Date("2026-12-23T00:00:00Z"));
+      expect(await lineOf()).toContain("it will try once more at its next round, then waits until Spectravo is updated.");
+      await stop(null);
+      expect(await lineOf()).toContain("it has used its one more try, and waits until Spectravo is updated.");
+      expect(await lineOf()).not.toContain("tomorrow");
+    });
+  });
+
+  // ---- [S-309 L7] the follower day and the post day of ONE read are the same day, west of UTC too ----
+  it("[S-309 L7] one read at 00:00 UTC: in New York the follower count and the post numbers both say the day before (9 Dec); in UTC and Kolkata both say 10 Dec", async () => {
+    await fresh("America/New_York");
     const c = await db.connection(ws, { createdAt: ago(100) });
-    const [a] = await posts(c, 1, () => 3);
-    await read(a, { status: "unreadable", at: ago(1) });
-    const note = async () => testid(await render(), "card-notes");
-    const RULE = "Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It asks again after a day, and gives up on a post after its second failed read.";
-    // no state row: nothing is armed: the rule
-    expect(await note()).toBe(RULE);
-    // the stop is armed and its one retry is still to come
-    await db.pool.query(
-      `insert into analytics_state (connection_id, workspace_id, last_ok_at, posts_unreadable_version, posts_last_outcome, posts_unreadable_retry_at) values ($1, $2, $3, 1, 'unreadable', $4)`,
-      [c.id, ws.workspaceId, ago(0, 2), new Date("2026-12-25T10:00:00Z")],
-    );
-    expect(await note()).toBe("Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It will try once more tomorrow.");
-    // the retry is spent (null): no promise of tomorrow, the daily look at one new post instead
-    await db.pool.query("update analytics_state set posts_unreadable_retry_at = null where connection_id = $1", [c.id]);
-    const spent = await note();
-    expect(spent).toBe("Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. It has used its one more try, and now looks at one new post a day until it can read one.");
-    expect(spent).not.toContain("tomorrow");
-    // a stop armed under an OLD reader version no longer holds: back to the rule
-    await db.pool.query("update analytics_state set posts_unreadable_version = 99, posts_unreadable_retry_at = $2 where connection_id = $1", [c.id, new Date("2026-12-25T10:00:00Z")]);
-    expect(await note()).toBe(RULE);
+    const [a] = await posts(c, 1, () => 20);
+    const readAt = new Date("2026-12-10T00:00:00Z"); // 00:00 UTC = 19:00 on 9 Dec in New York
+    await snap(c.id, readAt, 100); // the snapshot's UTC day is 10 Dec
+    await read(a, { slot: "d1", likes: 4, at: readAt });
+    const both = async () => {
+      const html = await render();
+      return { follower: asOfWords(html, "followers-asof"), posts: asOfWords(html, "card-asof"), tile: asOfWords(html, "tile-interactions-asof") };
+    };
+    expect(await both()).toEqual({ follower: "as of 9 Dec", posts: "Post numbers as of 9 Dec.", tile: "Post numbers as of 9 Dec." });
+    for (const tz of ["UTC", "Asia/Kolkata"]) {
+      await db.pool.query("update users set timezone = $2 where id = $1", [ws.userId, tz]);
+      expect(await both(), tz).toEqual({ follower: "as of 10 Dec", posts: "Post numbers as of 10 Dec.", tile: "Post numbers as of 10 Dec." });
+    }
+    // a read at 20:00 UTC: Kolkata is already the next day (01:30), New York is the same day (15:00); the two kinds still agree
+    const late = new Date("2026-12-11T20:00:00Z");
+    await db.pool.query("delete from account_snapshots where connection_id = $1", [c.id]);
+    await db.pool.query("delete from post_metric_snapshots where workspace_id = $1", [ws.workspaceId]);
+    await snap(c.id, late, 101);
+    await read(a, { slot: "d1", likes: 4, at: late });
+    for (const [tz, d] of [["Asia/Kolkata", "12 Dec"], ["America/New_York", "11 Dec"], ["UTC", "11 Dec"]] as const) {
+      await db.pool.query("update users set timezone = $2 where id = $1", [ws.userId, tz]);
+      expect(await both(), tz).toEqual({ follower: `as of ${d}`, posts: `Post numbers as of ${d}.`, tile: `Post numbers as of ${d}.` });
+    }
   });
 });

@@ -141,11 +141,15 @@ export function cardState(i: CardStateInput): CardState {
 export const OUTCOMES_THAT_ARE_STATES = READ_OUTCOMES.filter((o) => OUTCOME_STATE[o] !== "none" && OUTCOME_STATE[o] !== "ok");
 
 /**
- * [S-305 L1] What the note under an unreadable post may promise, read from the posts kind's own stop (design 5.3a): `retry` while the stop's one retry is still to
- * come (tomorrow), `probe` once it is spent (the worker looks at one new post a day), `rule` when no stop of THIS reader version is armed (the per-post rule of
- * design 4.2). Pure: only the state row.
+ * [S-305 L1, S-309 L1] What the note (and the state line) for unreadable posts may promise, read from ONE kind's own stop (design 5.3a) and `now`; nothing else.
+ * No stop of THIS reader version armed: `rule` (the per-post rule of design 4.2). Armed, the retry still set: `retry` while its time (`unreadableRetryAt`) is in the
+ * future, `retry_due` once it has passed (the retry then waits for a post that is due: gatePosts returns `nothing_due` first; for followers it runs at the next round).
+ * Armed, the retry spent: `probe`. `kind` is "posts" for the note under the post numbers; the state line also asks for "followers".
  */
-export function unreadableNextOf(state: ConnectionState | null): UnreadableNext {
-  if (!state || !stopHolds(state.posts)) return "rule";
-  return state.posts.unreadableRetryAt ? "retry" : "probe";
+export function unreadableNextOf(state: ConnectionState | null, now: Date, kind: "posts" | "followers" = "posts"): UnreadableNext {
+  const ks = state?.[kind];
+  if (!ks || !stopHolds(ks)) return { kind: "rule" };
+  const at = ks.unreadableRetryAt;
+  if (!at) return { kind: "probe" };
+  return at.getTime() > now.getTime() ? { kind: "retry", at } : { kind: "retry_due" };
 }

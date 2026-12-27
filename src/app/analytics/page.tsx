@@ -123,7 +123,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         ) : (
           <ul className="an-grid" data-n={cards.length === 1 ? 1 : cards.length}>
             {states.map(({ card, meta, state }) => (
-              <AccountCard key={card.connectionId} card={card} state={state} lastOkAt={meta.state?.lastOkAt ?? null} unreadableNext={unreadableNextOf(meta.state)} now={now} timeZone={timeZone} days={days} windowStartDay={windowStartDay} monthResetAt={monthResetAt} />
+              <AccountCard key={card.connectionId} card={card} state={state} lastOkAt={meta.state?.lastOkAt ?? null} unreadable={{ posts: unreadableNextOf(meta.state, now), followers: unreadableNextOf(meta.state, now, "followers") }} now={now} timeZone={timeZone} days={days} windowStartDay={windowStartDay} monthResetAt={monthResetAt} />
             ))}
           </ul>
         )}

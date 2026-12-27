@@ -36,7 +36,8 @@ export type AccountRec = {
   label: string;
   createdAt: Date;
   /** one row per UTC day, oldest first */
-  snapshots: ReadonlyArray<{ day: string; followers: number }>;
+  /** `readAt`: the moment of the read (the day above is its UTC day); the page names the day in the person's zone from it [S-309 L7] */
+  snapshots: ReadonlyArray<{ day: string; followers: number; readAt?: Date }>;
 };
 
 /** Why a post is, or is not, inside a total made from its numbers (R2): every post of the range is named, none is hidden. */
@@ -317,7 +318,7 @@ export type CardTotals = {
   interactions: InteractionsTile;
   followers: {
     /** the newest snapshot ever taken (not only in the range), with its day */
-    now: { value: number; day: string } | null;
+    now: { value: number; day: string; readAt?: Date } | null;
     /** the account's own gain inside the range; null = fewer than two snapshots */
     gain: { value: number; since: string; fromWindowStart: boolean } | null;
     /** the snapshots in the range, oldest first (the line: a day nobody counted is a gap, not a bridge) */
@@ -355,7 +356,7 @@ export function computeCards(a: TotalsInput): CardTotals[] {
         views,
         interactions,
         followers: {
-          now: last ? { value: last.followers, day: last.day } : null,
+          now: last ? { value: last.followers, day: last.day, ...(last.readAt ? { readAt: last.readAt } : {}) } : null,
           gain,
           series,
           countingSince: series.length > 0 && series[0].day > startDay ? series[0].day : null,

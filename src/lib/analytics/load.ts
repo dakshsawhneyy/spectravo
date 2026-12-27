@@ -65,15 +65,15 @@ export async function loadAnalytics(pool: Pick<Pool, "query">, workspaceId: stri
 
   // followers: every day of the last 200 and, for "followers now", each account's newest snapshot even if it is older
   const snapRows = await pool.query(
-    `select connection_id, day::text as day, followers from account_snapshots where workspace_id = $1 and day >= $2
+    `select connection_id, day::text as day, followers, read_at from account_snapshots where workspace_id = $1 and day >= $2
      union
-     (select distinct on (connection_id) connection_id, day::text, followers from account_snapshots where workspace_id = $1 order by connection_id, day desc)`,
+     (select distinct on (connection_id) connection_id, day::text, followers, read_at from account_snapshots where workspace_id = $1 order by connection_id, day desc)`,
     [workspaceId, utcDay(new Date(now.getTime() - 200 * DAY_MS))],
   );
-  const snapsBy = new Map<string, Array<{ day: string; followers: number }>>();
+  const snapsBy = new Map<string, Array<{ day: string; followers: number; readAt: Date }>>();
   for (const r of snapRows.rows) {
     const list = snapsBy.get(r.connection_id) ?? [];
-    list.push({ day: r.day, followers: Number(r.followers) });
+    list.push({ day: r.day, followers: Number(r.followers), readAt: r.read_at as Date });
     snapsBy.set(r.connection_id, list);
   }
   const accounts: AccountRec[] = conns
