@@ -54,7 +54,8 @@ describe("the state lines (design 6.2)", () => {
     const p = L(cs("unreadable", { kinds: ["posts"] })).line!;
     expect(p).toContain("Bluesky answered with something Spectravo did not understand when it read your post numbers, so it kept the old numbers and guessed nothing.");
     // no stop row handed over: no day and no 'tomorrow' is promised (S-309 L1)
-    expect(p).toContain("It does not keep asking: it looks at one new post a day until it can read one, or until Spectravo is updated.");
+    expect(p).toContain("It does not keep asking: it reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.");
+    expect(p).not.toContain("one new post a day"); // [S-311 L1b] that is the probe, not the per-post rule
     expect(p).toContain("Your follower count is still read every day. If this lasts more than a day, please report it.");
     const f = L(cs("unreadable", { kinds: ["followers"] })).line!;
     expect(f).toContain("when it read your follower count");
@@ -72,8 +73,8 @@ describe("the state lines (design 6.2)", () => {
       stateLine(cs("unreadable", { kinds }), { ...ctx("Bluesky", tz), unreadable: { posts, followers } }).line!;
     const R = { kind: "rule" } as const;
     it("posts, the retry still to come: names the day in the person's zone; the retry waits for a post that is due once its time has passed; spent: the daily look", () => {
-      expect(U(["posts"], { kind: "retry", at: AT }, R)).toContain("It does not keep asking: it will try once more on 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
-      expect(U(["posts"], { kind: "retry", at: AT }, R, "America/New_York")).toContain("it will try once more on 24 Dec, then");
+      expect(U(["posts"], { kind: "retry", at: AT }, R)).toContain("It does not keep asking: it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
+      expect(U(["posts"], { kind: "retry", at: AT }, R, "America/New_York")).toContain("not before 24 Dec, then");
       expect(U(["posts"], { kind: "retry_due" }, R)).toContain("It does not keep asking: it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), then looks at one new post a day until it can read one, or until Spectravo is updated.");
       expect(U(["posts"], { kind: "probe" }, R)).toContain("It does not keep asking: it has used its one more try, and now looks at one new post a day until it can read one, or until Spectravo is updated.");
     });
@@ -90,10 +91,10 @@ describe("the state lines (design 6.2)", () => {
       for (const p of all) for (const f of all) for (const kinds of [["posts"], ["followers"], ["posts", "followers"]] as const) expect(U([...kinds], p, f)).not.toMatch(/tomorrow/);
     });
     it("the state line and the note name the SAME facts for the posts kind (one sentence, two places)", () => {
-      for (const next of [{ kind: "retry", at: AT }, { kind: "retry_due" }, { kind: "probe" }] as UnreadableNext[]) {
+      for (const next of [{ kind: "retry", at: AT }, { kind: "retry_due" }, { kind: "probe" }, { kind: "rule" }] as UnreadableNext[]) {
         const note = unreadableNextText(next, "Asia/Kolkata").replace(/\.$/, "");
         const line = U(["posts"], next, R);
-        // the line is the note's sentence with its first letter in lower case, then (for the first two) the after-part of the posts rule
+        // the line is the note's sentence with its first letter in lower case, then (for the first two) the after-part of the posts rule; [S-311 L1b] `rule` is in the loop too
         expect(line, JSON.stringify(next)).toContain(note.charAt(0).toLowerCase() + note.slice(1));
       }
     });
@@ -144,7 +145,7 @@ describe("the state lines (design 6.2)", () => {
 describe("the notes under a state line", () => {
   const cov = (o: Partial<Coverage>): Coverage => ({ ...emptyCoverage(), ...o });
   it("each note, exactly, with the counts", () => {
-    expect(notesFor("bluesky", cov({ total: 14, unreadable: 1 }))).toEqual(["Spectravo could not read the numbers of 1 of your 14 posts, so it left that post out and did not guess. It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out."]);
+    expect(notesFor("bluesky", cov({ total: 14, unreadable: 1 }))).toEqual(["Spectravo could not read the numbers of 1 of your 14 posts, so it left that post out and did not guess. It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand."]);
     expect(notesFor("bluesky", cov({ total: 9, notReturned: 2 }))).toEqual(["Bluesky did not show 2 of your 9 posts. They were deleted, or Bluesky has not shown them yet. They are left out, not counted as 0."]);
     expect(notesFor("bluesky", cov({ total: 5, noLink: 2 }))).toEqual(["Spectravo has no link to read 2 of your 5 posts, so they are left out."]);
     expect(notesFor("bluesky", cov({ total: 5 }))).toEqual([]);
@@ -153,11 +154,11 @@ describe("the notes under a state line", () => {
     const c = cov({ total: 3, unreadable: 2 });
     const head = "Spectravo could not read the numbers of 2 of your 3 posts, so it left them out and did not guess. ";
     const AT = new Date("2026-12-25T00:00:00Z");
-    expect(notesFor("bluesky", c, { kind: "retry", at: AT }, "Asia/Kolkata")).toEqual([`${head}It will try once more on 25 Dec.`]);
-    expect(notesFor("bluesky", c, { kind: "retry", at: AT }, "America/New_York")).toEqual([`${head}It will try once more on 24 Dec.`]); // the day is the person's
+    expect(notesFor("bluesky", c, { kind: "retry", at: AT }, "Asia/Kolkata")).toEqual([`${head}It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before 25 Dec.`]);
+    expect(notesFor("bluesky", c, { kind: "retry", at: AT }, "America/New_York")).toEqual([`${head}It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before 24 Dec.`]); // the day is the person's
     expect(notesFor("bluesky", c, { kind: "retry_due" })).toEqual([`${head}It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).`]);
     expect(notesFor("bluesky", c, { kind: "probe" })).toEqual([`${head}It has used its one more try, and now looks at one new post a day until it can read one.`]);
-    expect(notesFor("bluesky", c, { kind: "rule" })).toEqual([`${head}It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out.`]);
+    expect(notesFor("bluesky", c, { kind: "rule" })).toEqual([`${head}It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.`]);
     for (const n of [{ kind: "retry_due" }, { kind: "probe" }, { kind: "rule" }] as UnreadableNext[]) expect(notesFor("bluesky", c, n)[0]).not.toContain("tomorrow");
     // the other notes do not depend on it
     expect(notesFor("bluesky", cov({ total: 5, noLink: 2 }), { kind: "probe" })).toEqual(["Spectravo has no link to read 2 of your 5 posts, so they are left out."]);

@@ -2,7 +2,7 @@
 // One Bluesky post goes out; every answer to "read this post" is one Spectravo does not understand (unreadable). The worker's own tick makes the history and the
 // page is rendered at the end of every day. What it proves: the note under the unreadable post and the state line above it are, on EVERY day, the sentence that is
 // true of the state row (an independent derivation written here, from SQL), and what a sentence promises is what the worker then does:
-//   - "will try once more on {day}": no call is made before that day;
+//   - "will try once more when one of these posts is next due to be read (...), not before {day}": no call is made before that day (the day is parsed from the PAGE text);
 //   - "will try once more when one of these posts is next due to be read (1, 7 and 28 days ...)": no call on the days between; the next call is at the next slot;
 //   - nothing says "tomorrow" on any day (S-306 walk C1: it said so on four days with zero calls).
 // Nothing reaches a real host: BLUESKY_APPVIEW_URL points at the fake. Skipped when TEST_DATABASE_URL is not set (CI sets it).
@@ -45,10 +45,10 @@ const T0 = new Date("2026-12-01T14:00:00Z"); // the post goes out
 const DAYS = 10;
 const NOTE_HEAD = "Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. ";
 const TEXT = {
-  retry: (day: string) => `It will try once more on ${day}.`,
+  retry: (day: string) => `It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before ${day}.`,
   retryDue: "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).",
   probe: "It has used its one more try, and now looks at one new post a day until it can read one.",
-  rule: "It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out.",
+  rule: "It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.",
 };
 const dayOf = (d: Date) => `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}`;
 
@@ -151,11 +151,20 @@ describe.skipIf(!url)("[S-309 L1] a ONE-post walk: what the note and the state l
         const next = callsAfter(s.at)[0];
         if (next) expect(next.getTime(), `the call after ${dayOf(s.at)}`).toBeGreaterThanOrEqual(T0.getTime() + 7 * DAY);
       }
-      const named = s.row?.at && s.row.at.getTime() > s.at.getTime() && s.note.endsWith(TEXT.retry(dayOf(s.row.at)));
-      if (named) {
+      // [S-311 L1a] "not before {day}": the day the PAGE names (read from the note, not from the row) is not after the first call that follows it, and the state line names the same day
+      const dayNamed = s.note.match(/, not before (\d{1,2}) (\w{3})\.$/);
+      if (dayNamed) {
+        const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(dayNamed[2]);
+        let year = s.at.getUTCFullYear();
+        if (mon < s.at.getUTCMonth() - 6) year += 1; // a named day after New Year
+        const namedStart = Date.UTC(year, mon, Number(dayNamed[1]));
+        expect(namedStart, `the named day on ${dayOf(s.at)} is in the future`).toBeGreaterThan(s.at.getTime() - DAY);
         const next = callsAfter(s.at)[0];
-        if (next) expect(next.getTime(), `the call after ${dayOf(s.at)} is not before the named day`).toBeGreaterThanOrEqual(s.row!.at!.getTime());
+        if (next) expect(next.getTime(), `the call after ${dayOf(s.at)} is not before the named day ${dayNamed[1]} ${dayNamed[2]}`).toBeGreaterThanOrEqual(namedStart);
+        expect(s.line, dayOf(s.at)).toContain(`not before ${dayNamed[1]} ${dayNamed[2]}, then looks at one new post a day`);
       }
+      // [S-311 L1b] a state line, when there is one, never says "one new post a day" under a note that says the per-post rule
+      if (s.line && s.note.endsWith(TEXT.rule)) expect(s.line, dayOf(s.at)).not.toContain("one new post a day");
     }
     // the retry that is "due" really does run when the post's next slot falls due, and it is the one retry: after it the row says "spent"
     const afterSlot = callAt.filter((c) => c.getTime() >= T0.getTime() + 7 * DAY);

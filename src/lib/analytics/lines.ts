@@ -63,17 +63,19 @@ const tryAt = (cs: CardState, c: StateCtx) => (cs.nextTry ? `Spectravo will try 
  * the worker does not keep: the posts kind's one retry waits for a post to be due, and after it the worker looks at one new post a day; the follower kind's retry
  * is the next round after its time, and after it nothing is asked until Spectravo is updated (read-plan.ts gateFollowers). No row to read: no day is named at all.
  */
+const POSTS_DUE = "when one of these posts is next due to be read (1, 7 and 28 days after it went out)";
 const POSTS_AFTER = "then looks at one new post a day until it can read one, or until Spectravo is updated";
+const POSTS_RULE = "it reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand";
 function postsClause(next: UnreadableNext | undefined, tz: string): string {
   switch (next?.kind) {
     case "retry":
-      return `it will try once more on ${dayInZone(next.at, tz)}, ${POSTS_AFTER}`;
+      return `it will try once more ${POSTS_DUE}, not before ${dayInZone(next.at, tz)}, ${POSTS_AFTER}`;
     case "retry_due":
-      return `it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), ${POSTS_AFTER}`;
+      return `it will try once more ${POSTS_DUE}, ${POSTS_AFTER}`;
     case "probe":
       return "it has used its one more try, and now looks at one new post a day until it can read one, or until Spectravo is updated";
     default:
-      return "it looks at one new post a day until it can read one, or until Spectravo is updated";
+      return POSTS_RULE;
   }
 }
 function followersClause(next: UnreadableNext | undefined, tz: string): string {
@@ -160,13 +162,13 @@ export type UnreadableNext = { kind: "retry"; at: Date } | { kind: "retry_due" }
 export function unreadableNextText(next: UnreadableNext, timeZone: string): string {
   switch (next.kind) {
     case "retry":
-      return `It will try once more on ${dayInZone(next.at, timeZone)}.`;
+      return `It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before ${dayInZone(next.at, timeZone)}.`;
     case "retry_due":
       return "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).";
     case "probe":
       return "It has used its one more try, and now looks at one new post a day until it can read one.";
     case "rule":
-      return "It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out.";
+      return "It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.";
   }
 }
 

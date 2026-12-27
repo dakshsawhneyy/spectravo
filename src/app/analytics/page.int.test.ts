@@ -725,11 +725,12 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
   // ---- [S-309 L1] the note under an unreadable post, and the state line above it, say what the worker will really do (the Skeptic's four texts) ----
   describe("[S-309 L1] the unreadable note: one page test per case", () => {
     const HEAD = "Spectravo could not read the numbers of 1 of your 1 post, so it left that post out and did not guess. ";
+    const RETRY_PART = "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out)";
     const TEXT = {
-      retry: "It will try once more on 25 Dec.",
-      retryDue: "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).",
+      retry: `${RETRY_PART}, not before 25 Dec.`,
+      retryDue: `${RETRY_PART}.`,
       spent: "It has used its one more try, and now looks at one new post a day until it can read one.",
-      rule: "It asks once more a day later, then again at the post's next read, 7 and 28 days after it went out.",
+      rule: "It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.",
     };
     /** one connection with ONE unreadable post; the stop of the posts kind armed (or not) by the state row */
     async function oneUnreadable(tz: string, stop: { retryAt: Date | null; version?: number } | null) {
@@ -752,13 +753,13 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     it("case 1: the retry is still to come, its time is in the future: it names the day, in the person's zone", async () => {
       const c = await oneUnreadable("UTC", { retryAt: new Date("2026-12-25T10:00:00Z") });
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
-      expect(await lineOf()).toContain("It does not keep asking: it will try once more on 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
+      expect(await lineOf()).toContain("It does not keep asking: it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
       expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
       // the same row seen from New York: 10:00 UTC on 25 Dec is still 25 Dec there; a retry at 02:00 UTC is 24 Dec 21:00
       await db.pool.query("update users set timezone = 'America/New_York' where id = $1", [ws.userId]);
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
       await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1 where connection_id = $2", [new Date("2026-12-25T02:00:00Z"), c.id]);
-      expect(await noteOf()).toBe(`${HEAD}It will try once more on 24 Dec.`);
+      expect(await noteOf()).toBe(`${HEAD}${RETRY_PART}, not before 24 Dec.`);
     });
 
     it("case 2: the retry's time has passed: no day, no 'tomorrow': it waits for a post that is due (1, 7 and 28 days)", async () => {
@@ -787,6 +788,21 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
       );
       expect(await noteOf()).toBe(`${HEAD}${TEXT.rule}`);
       expect(await noteOf()).not.toContain("tomorrow");
+    });
+
+    it("[S-311 L1c] a post past its 28-day read (the Skeptic's C2 shape): the 28-day read and its re-ask both failed, nothing more is asked: the note says what the worker does with every post, and never a 'next read' or 'one new post a day'", async () => {
+      await fresh();
+      const c = await db.connection(ws, { createdAt: ago(100) });
+      const [old, young] = await posts(c, 2, (i) => (i === 0 ? 29.5 : 3)); // 29.5 days old: inside the page's 30-day range, past its 28-day read
+      await read(old, { slot: "d1", status: "unreadable", at: ago(28.5) }); // every read of this post was unreadable (a good read would count the post)
+      await read(old, { slot: "d7", status: "unreadable", at: ago(22.5) });
+      await read(old, { slot: "d28", status: "unreadable", at: ago(1.5) }); // its last read failed ...
+      await read(old, { slot: "d28", status: "unreadable", at: ago(0.5) }); // ... and so did the re-ask a day later: after this there is no next read
+      await read(young, { slot: "d1", likes: 1, at: ago(2) });
+      const note = await noteOf();
+      expect(note).toBe(`Spectravo could not read the numbers of 1 of your 2 posts, so it left that post out and did not guess. ${TEXT.rule}`);
+      expect(note).not.toMatch(/next read|one new post a day|tomorrow/);
+      expect(await lineOf() ?? "").not.toMatch(/one new post a day|tomorrow/);
     });
 
     it("the follower kind has its own stop: its line is read from the followers columns, not the posts ones", async () => {
