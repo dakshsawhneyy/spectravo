@@ -119,6 +119,11 @@ export function lintWebsiteGate(name: string, text: string, jobName: string, { b
   for (const [level, env] of [["the workflow", wf.env], [where, job.env], ...steps.map((s, i) => [`step ${i + 1} of ${where}`, s.env] as const)] as const) {
     for (const key of Object.keys(asObject(env))) if (GATE_ENV_FORBIDDEN.test(key)) add(`${level} sets \`${key}\` (it could switch the history rule or the npm scripts off)`);
   }
+  // [S-311 N2-lint] GitHub runs every `run:` of a job through `defaults.run.shell` ("true {0}" turns each check into a command that exits 0). A step-level `shell` is refused
+  // below; the same word one level up (the gate job, or the whole workflow) is refused here.
+  const defaultShell = (d: unknown) => asObject(asObject(d).run).shell;
+  if (defaultShell(wf.defaults) !== undefined) add("the workflow sets `defaults.run.shell` (every `run:` step of the gate job would run through it, and the exit code of a check could be swallowed)");
+  if (defaultShell(job.defaults) !== undefined) add(`${where} sets \`defaults.run.shell\` (every \`run:\` step of the job would run through it, and the exit code of a check could be swallowed)`);
 
   const checkout = steps.find((s) => typeof s.uses === "string" && s.uses.startsWith("actions/checkout@"));
   if (!checkout) add(`${where} has no actions/checkout step`);

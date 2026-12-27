@@ -35,7 +35,7 @@ jobs:
             exit 1
           fi
 
-  # The website's own gates (S-302 F1). The site is published from website/ by pages.yml, whose `npm run build` runs check:record and check:export too; this job
+  # The website's own gates (S-302 F1). The site is published from website/ by pages.yml, which runs check:record, next build and check:export as three explicit steps too; this job
   # runs them (and the tests) on every pull request, BEFORE anything is merged. Full history (fetch-depth 0): the report card's R4 walks the ledger's git history.
   website:
     runs-on: ubuntu-latest

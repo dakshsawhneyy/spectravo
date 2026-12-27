@@ -471,7 +471,7 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
   const files = { [PAGES]: readRepoFile(PAGES), [CI]: readRepoFile(CI) };
   const SPEC = { [PAGES]: { job: "build", beforeUpload: true }, [CI]: { job: "website", beforeUpload: false } };
   type Step = { run?: string; uses?: string; if?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; "working-directory"?: string; "continue-on-error"?: unknown; [k: string]: unknown };
-  type Wf = { env?: Record<string, unknown>; jobs: Record<string, { steps: Step[]; [k: string]: unknown }> };
+  type Wf = { env?: Record<string, unknown>; defaults?: unknown; jobs: Record<string, { steps: Step[]; [k: string]: unknown }> };
   /** Parse the real file, change it, write it back as YAML: a mutant of the real workflow, not of a string. */
   const mutate = (file: keyof typeof files, change: (wf: Wf, steps: Step[], gate: (cmd: string) => Step) => void): string => {
     const wf = yaml.load(files[file]) as Wf;
@@ -529,6 +529,20 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
         const job = SPEC[file].job;
         expect(lint(file, mutate(file, (w) => { w.jobs[job]["continue-on-error"] = true; }))).toMatch(/continue-on-error/);
         expect(lint(file, mutate(file, (w) => { w.jobs[job].if = "github.event_name == 'never'"; }))).toMatch(/`if:`/);
+      });
+      it("[S-311 N2-lint] mutant: a `defaults.run.shell` on the gate job or at workflow level is refused by the gate linter itself (GitHub runs every `run:` through it: `true {0}` makes the three checks exit 0)", () => {
+        const { job, beforeUpload } = SPEC[file];
+        const gateLint = (text: string) => lintWebsiteGate(file, text, job, { beforeUpload }).join("\n");
+        for (const shell of ["true {0}", "bash {0}", "pwsh"]) {
+          const onJob = mutate(file, (w) => { w.jobs[job].defaults = { run: { shell } }; });
+          expect(gateLint(onJob), `job ${shell}`).toMatch(new RegExp(`job "${job}" sets .defaults\\.run\\.shell.`));
+          expect(lint(file, onJob), `job ${shell} through lintWorkflow`).toMatch(/defaults\.run\.shell/);
+          const onWorkflow = mutate(file, (w) => { w.defaults = { run: { shell } }; });
+          expect(gateLint(onWorkflow), `workflow ${shell}`).toMatch(/the workflow sets .defaults\.run\.shell./);
+          expect(lint(file, onWorkflow), `workflow ${shell} through lintWorkflow`).not.toBe("");
+        }
+        // only the shell is refused: a default working directory is not this rule's business
+        expect(gateLint(mutate(file, (w) => { w.jobs[job].defaults = { run: { "working-directory": "website" } }; }))).not.toMatch(/defaults\.run\.shell/);
       });
       it("mutant: an env value switches the npm scripts or the history rule off (workflow, job or step level; any case)", () => {
         const job = SPEC[file].job;
