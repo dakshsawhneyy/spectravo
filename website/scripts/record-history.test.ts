@@ -168,7 +168,7 @@ describe("F1: R4 walks the ledger's own history, so it holds after a commit", ()
 
 // S-309 N1: R4 compares every historical step on the R4 fields only. A version that was valid when it was committed must never become a version that
 // "cannot be compared" because the schema got stricter later: a commit cannot be changed, so such a deploy would stay red until history was rewritten.
-describe("N1: a ledger version valid under an older rule still compares after the schema tightens", () => {
+describe("N1: a ledger version valid under an older rule still compares after the schema tightens", { timeout: 60_000 }, () => {
   // The pre-S-307 writer produced exactly this: "still not sure" next to the outcome "sent". The current schema refuses it (S-302 F2).
   const oldX = L({ ref: "99999999999a", day: "2026-12-02", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", tries: 2, path: ["unsure", "ok"] });
   const fixedX = { ...oldX, unsureEnding: "found_live" };
@@ -241,6 +241,23 @@ describe("N1: a ledger version valid under an older rule still compares after th
     expect(r.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
     expect(r.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
     expect(r.errors.join("\n")).toMatch(/tries is not a whole number/);
+    // S-312 A5c: a number written as TEXT is not a whole number either. JavaScript compares "9" < "10" as text,
+    // so 10 -> "10" -> "9" -> 9 would shrink the attempt record from 10 to 9 without one error if "10" were read as 10.
+    const t = scratch();
+    const E = L({ ref: "eeeeeeeeeeee", day: "2026-12-03", outcome: "sent", tries: 10, path: Array(10).fill("ok") });
+    t.write(ledgerAt([A, E], T1));
+    t.commit("first export: tries 10");
+    for (const [i, [v, at]] of ([["10", T2], ["9", "2026-12-20T10:00:00.000Z"]] as const).entries()) {
+      const m = ledgerAt([A, E], at);
+      fs.writeFileSync(path.join(t.data, "record-ledger.json"), JSON.stringify({ ...m, lines: m.lines.map((l: { ref: string }) => (l.ref === E.ref ? { ...l, tries: v } : l)) }, null, 2) + "\n");
+      t.commit(`hand edit ${i + 1}: tries is the text "${v}"`);
+    }
+    t.write(ledgerAt([A, { ...E, tries: 9 }], T3));
+    t.commit("tries 9 (a number again)");
+    const rt = t.check();
+    expect(rt.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
+    expect(rt.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
+    expect(rt.errors.join("\n")).toMatch(/tries is not a whole number/);
     // and the honest chain with the same shape (2, 2, 2) passes
     const ok = scratch();
     for (const [i, t] of [T1, T2, T3].entries()) { ok.write(ledgerAt([A, D], t)); ok.commit(`export ${i + 1}`); }
