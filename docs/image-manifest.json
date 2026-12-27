@@ -54,6 +54,10 @@
       "sha256": "cce719bfacc3441cb830af1318d46ab6309f6079c8326b171f2d11df3e7f1834",
       "signoff": "Skeptic S-123 2026-12-09"
     },
+    "src/app/sv/art/scene-calendar.webp": {
+      "sha256": "906133ce58bf38875eab9f6e4ee9d0875feaba2f77707c40c91cc3f867286928",
+      "signoff": "Builder S-299 2026-12-24 (looked at it: a sleeping lavender buddy on a desk calendar, no text, no mark; the same file as work/design/analytics-v1/assets/scenes/scene-calendar.webp that Daksh saw in the approved mockup; Skeptic to look again)"
+    },
     "website/public/art/buddy-failed.webp": {
       "sha256": "45883d5541f45e9cf240829b63dcb54409d4b917266f4051ac0e949cf61d13ae",
       "signoff": "Skeptic S-123 2026-12-09 (same bytes as src/app/sv/art/buddy-failed.webp, signed there; carried over by Builder S-210, not a new look)"

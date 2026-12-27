@@ -13,6 +13,7 @@ import { bootOrExit } from "@/lib/boot-check";
 import { getPool } from "@/lib/db";
 import { HELLO_QUEUE, PUBLISH_QUEUE, createBoss, type HelloJobData, type PublishJobData } from "@/lib/queue";
 import { sweepExpiredStates } from "@/lib/oauth/state-store";
+import { ANALYTICS_EVERY_MS, runAnalytics, stopAnalytics } from "@/worker/jobs/analytics";
 import { handleHello } from "@/worker/jobs/hello";
 import { HEALTH_EVERY_MS, runHealth } from "@/worker/jobs/health";
 import { handlePublish } from "@/worker/jobs/publish";
@@ -95,11 +96,14 @@ async function main() {
   const oauthSweeper = every("forgetting expired connects", OAUTH_SWEEP_EVERY_MS, () => sweepExpiredStates(getPool()));
   // M5a A3: a login that has reached its end date pauses its posts (not lost), and a post paused for over 7 days becomes Missed.
   const health = every("checking login health", HEALTH_EVERY_MS, () => runHealth());
+  // S-299: the Analytics numbers. Every 15 minutes a cheap database check; a platform is called only when a read is due (Bluesky, public, free).
+  const analytics = every("reading analytics", ANALYTICS_EVERY_MS, () => runAnalytics());
   resolver.start();
   sweeper.start();
   alerter.start();
   oauthSweeper.start();
   health.start();
+  analytics.start();
 
   async function heartbeat() {
     try {
@@ -125,6 +129,9 @@ async function main() {
     alerter.stop();
     oauthSweeper.stop();
     health.stop();
+    // S-299: the analytics loop stops asking BEFORE we wait for it: the call in flight finishes (provider timeout 12 s), no new call starts.
+    stopAnalytics();
+    analytics.stop();
     // Drain = how long we wait for the job in progress. Order of the clocks:
     // provider HTTP timeout (12 s, src/lib/provider-http.ts) < this 20 s <
     // Docker's stop_grace_period (30 s, docker-compose.yml).
@@ -134,7 +141,7 @@ async function main() {
     // The sweeper publishes through the same code, so its in-flight round gets the same drain.
     const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
     await Promise.race([
-      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle(), health.idle()]),
+      Promise.all([boss.stop({ graceful: true, timeout: 20_000 }), resolver.idle(), sweeper.idle(), alerter.idle(), health.idle(), analytics.idle()]),
       sleep(22_000),
     ]);
     await Promise.race([getPool().end(), sleep(2_000)]);
@@ -142,6 +149,13 @@ async function main() {
   }
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));
+  // [S-305 L4] Test seam: a worker that a TEST started with an IPC channel (src/test-support/worker-process.ts) can be asked to run this same shutdown, because
+  // Windows has no SIGTERM. Only when NODE_ENV is "test" AND a parent holds the channel; a worker in Docker has neither.
+  if (process.env.NODE_ENV === "test" && typeof process.send === "function") {
+    process.on("message", (m) => {
+      if (m === "spectravo:shutdown") void shutdown("a message from the test that started it");
+    });
+  }
 }
 
 main().catch((err) => {

@@ -322,4 +322,50 @@ describe("reserveCall: the retry is spent by the CALL (5.3a step 4)", () => {
     expect(reserveCall(armed, "posts", "normal")).toBe(armed);
     expect(kindOf(reserveCall(armed, "followers", "retry"), "followers")).toEqual(emptyKindState());
   });
+
+  // [S-292 N2] the worker contract (S-291 report 4a) says the FOLLOWER retry is spent at reservation too. Mutant N5 (`reserveCall` leaves the follower
+  // retry alone) survived the full suite: nothing armed the follower kind and then reserved. Here it is armed, reserved, and the answer is a timeout.
+  describe("[S-292 N2] the FOLLOWER retry is spent at reservation", () => {
+    const armedF = apply(emptyState(), fol("unreadable"), fol("unreadable", at(10, 9, 25)));
+    it("armed followers state: the stop and its retry date are there", () => {
+      expect(armedF.followers).toMatchObject({ unreadableVersion: READER_VERSION, unreadableRetryAt: at(11, 9, 25) });
+    });
+    it("reserveCall(.., followers, retry) clears the FOLLOWER retry date at once, keeps the stop, and leaves the posts kind alone", () => {
+      const r = reserveCall(armedF, "followers", "retry");
+      expect(r.followers.unreadableRetryAt).toBeNull();
+      expect(r.followers.unreadableVersion).toBe(READER_VERSION);
+      expect(r.posts).toEqual(armedF.posts);
+    });
+    it("[S-292 N1] a transient answer (timeout, 5xx, 429) or a next-midnight answer (403, an account state) on THE follower retry RE-ARMS it for 24 h later", () => {
+      for (const o of ["unreachable", "server_error", "rate_limited", "no_token", "rejected", "account_not_found"] as ReadOutcome[]) {
+        const reserved = reserveCall(armedF, "followers", "retry");
+        const s = applyAnswer(reserved, fol(o, at(11, 9, 25), { callType: "retry", httpStatus: o === "unreachable" ? null : 429 }));
+        expect(s.followers.unreadableRetryAt, o).toEqual(at(12, 9, 25));
+        expect(s.followers.unreadableVersion, o).toBe(READER_VERSION);
+      }
+    });
+    it("[S-292 N1] only on the RETRY: a normal follower call (no stop) never writes a retry date, and the POSTS kind does not re-arm (its daily probe is its way back)", () => {
+      expect(applyAnswer(emptyState(), fol("unreachable")).followers.unreadableRetryAt).toBeNull();
+      const postsArmed = apply(emptyState(), post("unreadable"), post("unreadable", at(10, 9, 25)));
+      const retried = applyAnswer(reserveCall(postsArmed, "posts", "retry"), post("unreachable", at(11, 9, 25), { callType: "retry" }));
+      expect(retried.posts.unreadableRetryAt).toBeNull();
+    });
+    it("[S-292 N1] an UNREADABLE answer on the retry still spends it for good (the same answer would come again), and an ok clears the stop", () => {
+      const reserved = reserveCall(armedF, "followers", "retry");
+      expect(applyAnswer(reserved, fol("unreadable", at(11, 9, 25), { callType: "retry" })).followers.unreadableRetryAt).toBeNull();
+      const ok = applyAnswer(reserved, fol("ok", at(11, 9, 25), { callType: "retry" }));
+      expect(ok.followers).toMatchObject({ unreadableVersion: null, unreadableRetryAt: null, unreadableStreak: 0 });
+    });
+    it("a crash between the reservation and the answer leaves NO retry: the reserved state is what the next tick reads", () => {
+      expect(reserveCall(armedF, "followers", "retry").followers.unreadableRetryAt).toBeNull();
+      // a probe or a normal call never spends it, for this kind too
+      expect(reserveCall(armedF, "followers", "normal")).toBe(armedF);
+    });
+    it("the state right after the reservation (before any answer) holds the stop with NO retry date", () => {
+      const reserved = reserveCall(armedF, "followers", "retry");
+      // no answer was applied: this is the state a restarted worker reads
+      expect(stopHolds(reserved.followers)).toBe(true);
+      expect(reserved.followers.unreadableRetryAt).toBeNull();
+    });
+  });
 });

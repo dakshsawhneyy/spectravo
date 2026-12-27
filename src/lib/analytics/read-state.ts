@@ -190,6 +190,15 @@ export function applyAnswer(before: ConnectionState, a: Answer): ConnectionState
     }
   }
 
+  // [S-292 N1] THE follower retry is spent at reservation, so one transient failure on it (a timeout, a 5xx, a 429, `no_token`) or a next-midnight answer
+  // (a 403, an account state) would leave `retry_at` null and end follower reading until READER_VERSION changes: the profile was fine again 15 minutes
+  // later in the Skeptic's walk, and 0 of 30 days got a count. The Orchestrator's recommendation (Skeptic S-292, option b; Daksh may overrule): such an
+  // answer on the retry puts it back for 24 h later. At most one follower call a day, and still crash-safe: the reservation has already spent THIS one.
+  // An `unreadable` answer is not re-armed (the same request would be answered the same way), and the posts kind has its daily probe instead.
+  if (a.kind === "followers" && a.callType === "retry" && (handling === "ladder" || handling === "next_midnight") && stopHolds(ks)) {
+    ks.unreadableRetryAt = new Date(now.getTime() + UNREADABLE_RETRY_MS);
+  }
+
   // any call made WHILE credits_empty holds: an HTTP answer that is not 402 clears the stop; a timeout or a reset keeps it and tries again in 6 h.
   // [S-284 L2] A stop this very call just wrote (login_rejected) is never undone by this rule: the new stop wins.
   if (before.stopReason === "credits_empty" && a.outcome !== "credits_empty" && handling !== "stop") {

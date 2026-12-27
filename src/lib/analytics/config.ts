@@ -37,3 +37,32 @@ export const GETPOSTS_MAX_URIS = 25;
 export const GETPOSTS_MAX_CALLS_PER_TICK = 12;
 /** An answer bigger than this is not an answer Spectravo understands (a post list of 25 is a few hundred KB at most). */
 export const MAX_ANSWER_BYTES = 2_000_000;
+
+/**
+ * The caps (design 3.3), in whole micro-dollars (X's price per post returned is $0.005 = 5,000). Our own accounting window is the UTC calendar month. Posts and
+ * followers have a cap each, so a busy post month can never stop the follower history (it cannot be back-filled). Day caps stop a loop bug from burning a month
+ * in a day. [S-299] Bluesky reads cost nothing and have no cap; these numbers are used by a reader that spends money (X, Part 2) and by the cap tests.
+ */
+export const READ_CAPS: Record<"posts" | "followers", { monthMicroUsd: number; dayCalls: number }> = {
+  posts: { monthMicroUsd: 1_150_000, dayCalls: 60 },
+  followers: { monthMicroUsd: 350_000, dayCalls: 3 },
+};
+/** The two caps added up, as the page's cost line says it ($1.50). */
+export const TOTAL_MONTH_CAP_MICRO_USD = READ_CAPS.posts.monthMicroUsd + READ_CAPS.followers.monthMicroUsd;
+
+/** A tick makes about this many platform calls in all, over every connection (design 5.4); what is not reached waits for the next tick. */
+export const CALLS_PER_TICK = 20;
+/** The worker looks every 15 minutes (design 5.1): a cheap database check, a platform is called only when a read is due. */
+export const ANALYTICS_EVERY_MS = 15 * MIN;
+
+/** Followers gained (design 1.2, Q18): accounts whose own counting periods differ by more than this many days get no sum, only each account's gain and period. */
+export const FOLLOWER_SPREAD_DAYS = 7;
+/** A post's numbers settle for this long after it went out: younger posts are left out of Views and Interactions and are named (design 1.2, R2). */
+export const MIN_POST_AGE_MS = DAY;
+
+/**
+ * Which networks' numbers THIS build reads (the worker's readers, src/worker/jobs/analytics.ts, must be exactly these: a test says so) and which networks give a
+ * view number at all (X; Bluesky gives none, design 2.1). The page uses both to say "not given" or "not read yet" instead of a number. Part 2 adds "x" to the first.
+ */
+export const READ_PLATFORMS: readonly string[] = ["bluesky"];
+export const VIEW_PLATFORMS: readonly string[] = ["x"];

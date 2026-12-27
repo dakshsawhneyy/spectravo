@@ -214,6 +214,47 @@ describe("the reader against FakeBluesky over real HTTP", () => {
     expect(decoy.requests).toEqual([]); // BLUESKY_SERVICE_URL (the PDS) is never used for a read
   });
 
+  // [S-299, design 5.4] the worker's stop flag is checked BEFORE every platform call, so a queue of calls can never outlast the 20 s drain. The reservation
+  // was made already, so the FIRST call of a read is always made (the call in flight finishes); no call after it starts once the flag is up.
+  describe("a stop flag between the calls (worker shutdown)", () => {
+    it("the flag goes up after the first of two calls: that call finished, the second is never sent, its addresses are `notReached`, no row for them", async () => {
+      const list = seed(30);
+      let up = false;
+      fake.publicHook = () => {
+        up = true; // the flag goes up while the first call is in flight
+        return undefined;
+      };
+      const r = await readBlueskyPosts({ did: DID, addresses: list, shouldStop: () => up });
+      expect(r.calls).toHaveLength(1);
+      expect(fake.publicRequests("getPosts")).toHaveLength(1);
+      expect(r.rows.filter((x) => x.status === "read")).toHaveLength(25);
+      expect(r.notReached).toEqual(list.slice(25));
+      expect(r.stoppedBy).toBeNull();
+    });
+    it("the flag is already up before the FIRST call: that first call is still made (the reservation was committed), none after it", async () => {
+      const list = seed(30);
+      const r = await readBlueskyPosts({ did: DID, addresses: list, shouldStop: () => true });
+      expect(r.calls).toHaveLength(1);
+      expect(r.notReached).toHaveLength(5);
+    });
+    it("no flag: both calls are made (the option changes nothing by itself)", async () => {
+      const r = await readBlueskyPosts({ did: DID, addresses: seed(30), shouldStop: () => false });
+      expect(r.calls).toHaveLength(2);
+      expect(r.notReached).toEqual([]);
+    });
+    it("a halving 400 also stops between its calls: the left half was asked, the right half is not reached", async () => {
+      const list = seed(4);
+      let up = false;
+      fake.publicHook = () => {
+        up = true;
+        return { status: 400, body: { error: "InvalidRequest", message: "bad" }, route: "getPosts" };
+      };
+      const r = await readBlueskyPosts({ did: DID, addresses: list, shouldStop: () => up });
+      expect(r.calls).toHaveLength(1); // the 400 of the whole batch; the halves were never asked
+      expect(r.notReached).toEqual(list);
+    });
+  });
+
   it("a post the host does not return is not_returned; its neighbours are read; the answer is ok", async () => {
     const [a, b] = seed(2);
     const gone = uri("gone");
