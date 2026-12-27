@@ -278,7 +278,9 @@ describe("the docs pages (S-276)", () => {
     expect(() => checkExport(dir, { ...base, docs: { ...DOCS_OPTS, avoidWords: [] } })).toThrow(/opts\.docs/);
     expect(() => checkExport(dir, { ...base, docs: { ...DOCS_OPTS, forbiddenClaims: [] } })).toThrow(/opts\.docs/);
   });
-  it("the real command reads the real docs lists: a good site exits 0; an unlisted link, '10 minutes' and OAuth each exit 1; a missing page exits 1", () => {
+  // five or six real `check-export` runs, each of which also walks the ledger's git history (about 1 s each on Windows, S-318: a few more git calls than before):
+  // over the default 5 s, so it has its own limit, as the N1 block in record-history.test.ts has (S-314)
+  it("the real command reads the real docs lists: a good site exits 0; an unlisted link, '10 minutes' and OAuth each exit 1; a missing page exits 1", { timeout: 60_000 }, () => {
     const real = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src", "lib", "docs", "verified-links.json"), "utf8")).sources[0].url as string;
     const status = (opts: Parameters<typeof site>[0]) => {
       const dir = site(opts);

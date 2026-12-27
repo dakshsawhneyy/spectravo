@@ -54,14 +54,17 @@ export function checkRecord({ ledger, incidents, tags, checks, banned, headLedge
   }
   // R4: the ledger only grows. Every version in the history is compared with the next one, and the newest with the file on disk: an edit that was
   // committed is still compared with the commit before it (comparing only with git HEAD checks nothing once the edit IS git HEAD).
-  const steps = history ?? (headLedger ? [{ label: "git HEAD", ledger: headLedger }] : []);
+  // A version marked `side` (S-318 N5) is a commit from a merged branch, or one pushed off the first-parent line: it is not a neighbour of anything (a branch's
+  // own commits are not a rollback), it only adds to what the outcome walk remembers.
+  const all = history ?? (headLedger ? [{ label: "git HEAD", ledger: headLedger }] : []);
+  const steps = all.filter((v) => !v.side);
   const changes = outcomeChangesOf(incidents);
   steps.forEach((step, i) => {
     const next = steps[i + 1] ?? { label: "the file on disk", ledger };
     for (const p of growProblems(step.ledger, next.ledger, changes, step.label)) errors.push(history ? `${p} [${step.label} -> ${next.label}]` : p);
   });
   // S-313 N4: and the OUTCOME is judged along the whole walk, not only between neighbours (refused -> cancelled -> sent passes every neighbouring step).
-  for (const p of outcomeWalkProblems([...steps, { label: "the file on disk", ledger }], changes)) errors.push(history ? `${p.text} [${p.from} -> ${p.to}]` : p.text);
+  for (const p of outcomeWalkProblems([...all, { label: "the file on disk", ledger }], changes)) errors.push(history ? `${p.text} [${p.from} -> ${p.to}]` : p.text);
   return { errors, warnings };
 }
 
@@ -131,31 +134,53 @@ export function growProblems(before, after, changes = [], was = "git HEAD") {
 }
 
 /**
- * R4, the outcome rule along the whole history (S-313 N4). growProblems sees two neighbouring versions, so a failure could become a success in two commits:
- * refused -> cancelled (allowed on its own) -> sent (allowed on its own). Here each post carries the failures it ever had (a failure outcome in any earlier
- * version, also the ones before a cancel) along the walk, and a step that arrives at a good outcome from something that is neither good nor a failure needs the
+ * R4, the outcome rule along the whole history (S-313 N4, S-318 N5). growProblems sees two neighbouring versions, so a failure could become a success in two
+ * commits: refused -> cancelled (allowed on its own) -> sent (allowed on its own). Here each post carries the failures it ever had along the walk (a failure outcome
+ * in any earlier version, also the ones before a cancel), and a step that arrives at a good outcome from something that is neither good nor a failure needs the
  * same typed reason a direct step needs: a row from one of those failures to this outcome. (A step straight from a failure to a good outcome is growProblems'
  * own finding; a step out of removed_by_me is its "a removed post came back".) A version R4 cannot read is skipped here: growProblems reports it on its own turn.
  * Older versions are read on the R4 fields only, as in growProblems (S-309 N1).
- * @param {{ label: string, ledger: any }[]} versions oldest first, the file on disk last
+ *
+ * The walk is a list in which every commit comes after the commits it was built on. A version with `side: true` is a commit that reached main only through a
+ * merged branch, or off the first-parent line (S-318 N5): it adds the failures it holds to the post's memory and nothing else (it is judged where the branch joins
+ * the main line, never on its own). Two more cases need the reason, because the main line then reaches a good outcome knowing a failure it never saw as a step:
+ * the post's first main-line version is already good, and the main line says good while a merged branch brings in a failure it had not seen before.
+ * @param {{ label: string, ledger: any, side?: boolean }[]} versions oldest first (ancestors first), the file on disk last
  * @returns {{ text: string, from: string, to: string }[]}
  */
 export function outcomeWalkProblems(versions, changes = []) {
   const problems = [];
-  /** @type {Map<string, { failures: string[], outcome: string, label: string }>} */
-  const seen = new Map();
+  /** the failures each post ever had, in any version walked so far (side versions included) */
+  const memory = new Map();
+  /** the failures a merged branch brought in since the last main-line version */
+  const fromBranches = new Set();
+  /** where each post stood in the last main-line version that held it */
+  const last = new Map();
   for (const v of versions) {
     if (comparableProblems(v.ledger).length) continue;
-    for (const l of v.ledger.lines) {
-      const was = seen.get(l.ref);
-      if (was && was.failures.length && !BAD.has(was.outcome) && !GOOD.has(was.outcome) && was.outcome !== "removed_by_me" && GOOD.has(l.outcome)) {
-        const typed = was.failures.some((f) => changes.some((c) => c && c.ref === l.ref && c.from === f && c.to === l.outcome && typeof c.reason === "string" && c.reason.trim().length >= 10));
-        if (!typed) problems.push({ text: `R4: post ${l.ref}: outcome went from ${was.failures[0]} to ${l.outcome}, through ${was.outcome}, with no typed reason in an incident entry`, from: was.label, to: v.label });
+    if (v.side) {
+      for (const l of v.ledger.lines) {
+        const failures = memory.get(l.ref) ?? [];
+        if (BAD.has(l.outcome) && !failures.includes(l.outcome)) {
+          memory.set(l.ref, [...failures, l.outcome]);
+          fromBranches.add(l.ref);
+        }
       }
-      const failures = [...(was?.failures ?? [])];
-      if (BAD.has(l.outcome) && !failures.includes(l.outcome)) failures.push(l.outcome);
-      seen.set(l.ref, { failures, outcome: l.outcome, label: v.label });
+      continue;
     }
+    for (const l of v.ledger.lines) {
+      const was = last.get(l.ref);
+      const failures = memory.get(l.ref) ?? [];
+      const inBetween = was && !BAD.has(was.outcome) && !GOOD.has(was.outcome) && was.outcome !== "removed_by_me";
+      const throughBranch = failures.length && GOOD.has(l.outcome) && (!was || (GOOD.has(was.outcome) && fromBranches.has(l.ref)));
+      if (failures.length && GOOD.has(l.outcome) && (inBetween || throughBranch)) {
+        const typed = failures.some((f) => changes.some((c) => c && c.ref === l.ref && c.from === f && c.to === l.outcome && typeof c.reason === "string" && c.reason.trim().length >= 10));
+        if (!typed) problems.push({ text: `R4: post ${l.ref}: outcome went from ${failures[0]} to ${l.outcome}, through ${inBetween ? was.outcome : "a merged branch"}, with no typed reason in an incident entry`, from: was?.label ?? "a merged branch", to: v.label });
+      }
+      if (BAD.has(l.outcome) && !failures.includes(l.outcome)) memory.set(l.ref, [...failures, l.outcome]);
+      last.set(l.ref, { outcome: l.outcome, label: v.label });
+    }
+    fromBranches.clear();
   }
   return problems;
 }

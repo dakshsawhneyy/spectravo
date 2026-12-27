@@ -514,3 +514,193 @@ describe("N4: a failure cannot become a success through an in-between outcome", 
     expect(s.check().errors.join("\n")).not.toMatch(/cannot be compared/);
   });
 });
+
+// S-318 N5: R4 used to read the first-parent line only, so a failure recorded only on a merged side branch (or pushed off the first-parent line by a "foxtrot"
+// merge) never reached the failure memory, and the post could go to "sent" with no written reason. The failure memory now reads every version that reached HEAD;
+// the neighbour comparison still follows the first parent, so a branch's own commits are not a rollback. Real scratch repositories, real merges.
+describe("N5: a failure recorded on a merged branch, or off the first-parent line, still counts", { timeout: 90_000 }, () => {
+  const R4 = (s: { check: () => { errors: string[] } }) => s.check().errors.filter((e) => e.startsWith("R4"));
+  const XREF = "eeeeeeeeeeee";
+  const X = L({ ref: XREF, day: "2026-12-04", outcome: "not_posted_platform_said_so", everFailed: true, tries: 1, path: ["refused"] });
+  const XW = { ...X, outcome: "waiting", everFailed: false, tries: 0, path: [] as string[] };
+  const xAs = (outcome: string) => ({ ...X, outcome, ...(outcome === "sent" ? { path: ["ok"] } : {}) });
+  const SENT_ASOF = "2026-12-26T10:00:00.000Z";
+  const inc = { entries: [ENTRY([B.ref, XREF])] };
+  const incWithReason = (from: string) => ({ entries: [ENTRY([B.ref, XREF], { outcomeChanges: [{ ref: XREF, from, to: "sent", reason: "I pressed Post it now and it went out" }] })] });
+  const base = () => honest();
+  /** one ledger commit on the current branch */
+  const put = (s: ReturnType<typeof scratch>, lines: any[], message: string, asOf = T3, incidents: unknown = inc) => { s.write(ledgerAt(lines, asOf), incidents); s.commit(message); };
+  const ABC = [A, B, C];
+
+  it("P7c: refused, then cancelled on a side branch merged with --no-ff, then sent on main with no reason, is refused (it passed before)", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    put(s, [...ABC, xAs("cancelled")], "side: cancelled");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    expect(R4(s)).toEqual([]); // so far nothing has been turned into a success
+    put(s, [...ABC, xAs("sent")], "send it", SENT_ASOF);
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/R4: post eeeeeeeeeeee: outcome went from not_posted_platform_said_so to sent, through cancelled, with no typed reason in an incident entry/);
+  });
+
+  it("P7c': the written-reason route still opens it, and only for the right pair", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    put(s, [...ABC, xAs("cancelled")], "side: cancelled");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    put(s, [...ABC, xAs("sent")], "send it, and say why", SENT_ASOF, incWithReason("cancelled"));
+    expect(R4(s).join("\n")).toMatch(/through cancelled, with no typed reason/);
+    put(s, [...ABC, xAs("sent")], "say why, rightly", SENT_ASOF, incWithReason("not_posted_platform_said_so"));
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("P7e (foxtrot): refused and cancelled on main, then main is fast-forwarded to a merge made on another branch, then sent: refused (it passed before)", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "other");
+    fs.writeFileSync(path.join(s.root, "note.txt"), "an unrelated commit\n");
+    s.commit("other: a note, the ledger is untouched");
+    s.git("checkout", "-q", "main");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "main: refused");
+    put(s, [...ABC, xAs("cancelled")], "main: cancelled");
+    s.git("checkout", "-q", "other");
+    s.git("merge", "-q", "--no-edit", "main"); // the merge's FIRST parent is `other`: main's own two commits are now off the first-parent line
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--ff-only", "other");
+    const firstParent = s.git("log", "--first-parent", "--format=%s", "--", "website/src/data/record-ledger.json").trim().split("\n");
+    expect(firstParent.some((m) => m.includes("main: refused"))).toBe(false); // the shape this test is about: the refusal is NOT on the first-parent line
+    expect(R4(s)).toEqual([]);
+    put(s, [...ABC, xAs("sent")], "send it", SENT_ASOF);
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/outcome went from not_posted_platform_said_so to sent, through cancelled, with no typed reason/);
+  });
+
+  it("P7f: the one-step version: refused -> sent in two commits inside a side branch, merged with --no-ff, is refused, once (it passed on main before)", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    put(s, [...ABC, xAs("sent")], "side: sent");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/R4: post eeeeeeeeeeee: outcome went from not_posted_platform_said_so to sent, through a merged branch, with no typed reason in an incident entry/);
+    put(s, [...ABC, xAs("sent")], "a later, harmless commit", SENT_ASOF);
+    expect(R4(s)).toHaveLength(1); // still one, not one per later commit
+  });
+
+  it("P7g: the honest shape: a refusal on a side branch, merged, then sent on main with a typed row, is green", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    put(s, [...ABC, xAs("sent")], "send it, and say why", SENT_ASOF, incWithReason("not_posted_platform_said_so"));
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("P7d: refused on the side branch and sent on main right after the merge is still refused, once, with the old wording (no double report)", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    put(s, [...ABC, xAs("sent")], "send it", SENT_ASOF);
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/outcome changed from not_posted_platform_said_so to sent with no typed reason/);
+  });
+
+  it("a side branch that never failed is no false alarm: waiting, then cancelled on the branch, merged, then sent", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, { ...XW }], "side: waiting");
+    put(s, [...ABC, { ...XW, outcome: "cancelled" }], "side: cancelled");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    put(s, [...ABC, { ...XW, outcome: "sent", tries: 1, path: ["ok"] }], "send it", SENT_ASOF);
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("a failure that arrives from a merge that leaves main's file untouched is still seen: main says sent, a side branch (cut earlier) says refused", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    s.git("checkout", "-q", "main");
+    put(s, [...ABC, { ...XW }], "main: waiting");
+    put(s, [...ABC, { ...XW, outcome: "sent", tries: 1, path: ["ok"] }], "main: sent");
+    try { s.git("merge", "-q", "--no-ff", "side", "-m", "merge side"); } catch { /* the two branches both added the line: resolve it in favour of main */ }
+    s.write(ledgerAt([...ABC, { ...XW, outcome: "sent", tries: 1, path: ["ok"] }], T3), inc);
+    s.git("add", "-A");
+    s.git("commit", "-q", "-m", "merge side, main's version wins");
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/outcome went from not_posted_platform_said_so to sent, through a merged branch, with no typed reason/);
+  });
+
+  it("a side branch that was never merged is not part of the history (only what reached HEAD counts)", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "never-merged");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "unmerged: refused");
+    s.git("checkout", "-q", "main");
+    put(s, [...ABC, { ...XW }], "main: waiting");
+    put(s, [...ABC, { ...XW, outcome: "cancelled" }], "main: cancelled");
+    put(s, [...ABC, { ...XW, outcome: "sent", tries: 1, path: ["ok"] }], "main: sent", SENT_ASOF);
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("ledgerHistory marks the versions that are only on a merged branch, and keeps the main-line ones as before", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    put(s, [...ABC, xAs("cancelled")], "side: cancelled");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    const h = ledgerHistory(s.data) as { available: boolean; versions: { sha: string; side: boolean; ledger: any }[]; problems: string[] };
+    expect(h.problems).toEqual([]);
+    expect(h.versions.map((v) => [v.side, v.ledger.lines.length])).toEqual([
+      [false, 2], // first export
+      [false, 3], // second export
+      [true, 4], // side: refused
+      [true, 4], // side: cancelled
+      [false, 4], // the merge: one step on the main line
+    ]);
+    expect(h.versions.slice(2).map((v) => v.ledger.lines.at(-1).outcome)).toEqual(["not_posted_platform_said_so", "cancelled", "cancelled"]);
+  });
+
+  it("the walk's note says how many versions came from merged branches", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, xAs("not_posted_platform_said_so")], "side: refused");
+    put(s, [...ABC, xAs("cancelled")], "side: cancelled");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    const notes = s.check().notes.join("\n");
+    expect(notes).toMatch(/R4 compared along the ledger's history: 3 commits \(and read 2 more on merged branches, for what each post went through\), then the file on disk/);
+    expect(notes).not.toMatch(/4 commits/);
+  });
+
+  it("a broken ledger commit INSIDE a merged branch (fixed by the next commit there) is not a main-line problem, but one on the main line still is", () => {
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), "{ this is not json");
+    s.commit("side: a broken file");
+    put(s, [...ABC, { ...XW }], "side: fixed");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    const h = ledgerHistory(s.data) as { problems: string[]; versions: { side: boolean }[] };
+    expect(h.problems).toEqual([]);
+    expect(h.versions.filter((v) => v.side)).toHaveLength(1); // the broken one has nothing to remember, so it is skipped
+    expect(R4(s)).toEqual([]);
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), "{ this is not json");
+    s.commit("main: a broken file");
+    s.write(ledgerAt([...ABC, { ...XW }], T3), inc);
+    s.commit("main: fixed");
+    expect(s.check().errors.join("\n")).toMatch(/is missing or not valid JSON/);
+  });
+});

@@ -40,8 +40,10 @@ export function checkRecordDir(websiteDir, { git = realGit, now = new Date(), re
       else extraWarnings.push(`${why}: run \`git fetch --unshallow\` before a release`);
     }
     extraErrors.push(...h.problems.map((p) => `R4: ${p}`));
-    history = h.versions.map((v) => ({ label: `commit ${v.sha.slice(0, 7)}`, ledger: v.ledger }));
-    notes.push(`R4 compared along the ledger's history: ${history.length} commit${history.length === 1 ? "" : "s"}, then the file on disk`);
+    history = h.versions.map((v) => ({ label: `commit ${v.sha.slice(0, 7)}`, ledger: v.ledger, side: v.side }));
+    const mainCount = history.filter((v) => !v.side).length;
+    const sideCount = history.length - mainCount;
+    notes.push(`R4 compared along the ledger's history: ${mainCount} commit${mainCount === 1 ? "" : "s"}${sideCount ? ` (and read ${sideCount} more on merged branches, for what each post went through)` : ""}, then the file on disk`);
   }
 
   const { errors, warnings } = checkRecord({ ledger: files.ledger, incidents: files.incidents, tags: files.tags, checks: files.checks, banned: compileBanned(files.banned), history, now });
