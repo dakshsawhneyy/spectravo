@@ -168,7 +168,7 @@ describe("F1: R4 walks the ledger's own history, so it holds after a commit", ()
 
 // S-309 N1: R4 compares every historical step on the R4 fields only. A version that was valid when it was committed must never become a version that
 // "cannot be compared" because the schema got stricter later: a commit cannot be changed, so such a deploy would stay red until history was rewritten.
-describe("N1: a ledger version valid under an older rule still compares after the schema tightens", () => {
+describe("N1: a ledger version valid under an older rule still compares after the schema tightens", { timeout: 60_000 }, () => {
   // The pre-S-307 writer produced exactly this: "still not sure" next to the outcome "sent". The current schema refuses it (S-302 F2).
   const oldX = L({ ref: "99999999999a", day: "2026-12-02", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", tries: 2, path: ["unsure", "ok"] });
   const fixedX = { ...oldX, unsureEnding: "found_live" };
@@ -241,6 +241,23 @@ describe("N1: a ledger version valid under an older rule still compares after th
     expect(r.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
     expect(r.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
     expect(r.errors.join("\n")).toMatch(/tries is not a whole number/);
+    // S-312 A5c: a number written as TEXT is not a whole number either. JavaScript compares "9" < "10" as text,
+    // so 10 -> "10" -> "9" -> 9 would shrink the attempt record from 10 to 9 without one error if "10" were read as 10.
+    const t = scratch();
+    const E = L({ ref: "eeeeeeeeeeee", day: "2026-12-03", outcome: "sent", tries: 10, path: Array(10).fill("ok") });
+    t.write(ledgerAt([A, E], T1));
+    t.commit("first export: tries 10");
+    for (const [i, [v, at]] of ([["10", T2], ["9", "2026-12-20T10:00:00.000Z"]] as const).entries()) {
+      const m = ledgerAt([A, E], at);
+      fs.writeFileSync(path.join(t.data, "record-ledger.json"), JSON.stringify({ ...m, lines: m.lines.map((l: { ref: string }) => (l.ref === E.ref ? { ...l, tries: v } : l)) }, null, 2) + "\n");
+      t.commit(`hand edit ${i + 1}: tries is the text "${v}"`);
+    }
+    t.write(ledgerAt([A, { ...E, tries: 9 }], T3));
+    t.commit("tries 9 (a number again)");
+    const rt = t.check();
+    expect(rt.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
+    expect(rt.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
+    expect(rt.errors.join("\n")).toMatch(/tries is not a whole number/);
     // and the honest chain with the same shape (2, 2, 2) passes
     const ok = scratch();
     for (const [i, t] of [T1, T2, T3].entries()) { ok.write(ledgerAt([A, D], t)); ok.commit(`export ${i + 1}`); }
@@ -391,5 +408,109 @@ describe("F1: a merge of two branches that both added lines is not a rollback", 
     const merged = JSON.parse(fs.readFileSync(path.join(s.data, "record-ledger.json"), "utf8"));
     expect(merged.lines.length).toBe(5);
     expect(s.check().errors).toEqual([]);
+  });
+});
+
+// S-313 N4: R4 used to compare only neighbouring versions, so refused -> cancelled -> sent (two commits, no written reason) passed, and the page says R4 refuses
+// "a failure turned into a success without a written reason". R4 now carries "was this post ever refused / not seen / missed" along the WHOLE walk.
+describe("N4: a failure cannot become a success through an in-between outcome", { timeout: 60_000 }, () => {
+  const R4 = (s: { check: () => { errors: string[] } }) => s.check().errors.filter((e) => e.startsWith("R4"));
+  const sentB = { ...B, outcome: "sent", path: ["ok"] };
+  const reasonFor = (from: string) => ({ entries: [ENTRY([B.ref], { outcomeChanges: [{ ref: B.ref, from, to: "sent", reason: "I pressed Post it now and it went out" }] })] });
+
+  it("H4f: refused, then cancelled in one commit, then sent in the next, with no written reason, is refused (it passed before)", () => {
+    const s = honest();
+    s.write(ledgerAt([A, { ...B, outcome: "cancelled" }, C], T3), s.inc);
+    s.commit("cancel it");
+    expect(R4(s)).toEqual([]); // the first step alone is allowed: a refused post may be cancelled
+    s.write(ledgerAt([A, sentB, C], "2026-12-26T10:00:00.000Z"), s.inc);
+    s.commit("send it");
+    const errs = R4(s);
+    expect(errs.join("\n")).toMatch(/R4: post bbbbbbbbbbbb: outcome went from not_posted_platform_said_so to sent, through cancelled, with no typed reason in an incident entry/);
+    expect(errs).toHaveLength(1);
+  });
+
+  it("H4e: the in-between outcome may be one no closed list knows (zzz): still refused", () => {
+    const s = honest();
+    s.write(ledgerAt([A, { ...B, outcome: "zzz" }, C], T3), s.inc);
+    s.commit("something odd");
+    s.write(ledgerAt([A, sentB, C], "2026-12-26T10:00:00.000Z"), s.inc);
+    s.commit("send it");
+    expect(R4(s).join("\n")).toMatch(/R4: post bbbbbbbbbbbb: outcome went from not_posted_platform_said_so to sent, through zzz, with no typed reason/);
+  });
+
+  it("several in-between commits do not hide it, and it is reported once", () => {
+    const s = honest();
+    for (const [i, o] of ["cancelled", "waiting", "cancelled"].entries()) {
+      s.write(ledgerAt([A, { ...B, outcome: o }, C], `2026-12-2${4 + i}T10:00:00.000Z`), s.inc);
+      s.commit(`step ${i}`);
+    }
+    s.write(ledgerAt([A, sentB, C], "2026-12-28T10:00:00.000Z"), s.inc);
+    s.commit("send it");
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/not_posted_platform_said_so to sent, through cancelled/);
+  });
+
+  it("the written-reason route stays: a typed row from the original failure to sent lets the chain pass", () => {
+    const s = honest();
+    s.write(ledgerAt([A, { ...B, outcome: "cancelled" }, C], T3), s.inc);
+    s.commit("cancel it");
+    s.write(ledgerAt([A, sentB, C], "2026-12-26T10:00:00.000Z"), reasonFor("not_posted_platform_said_so"));
+    s.commit("send it, and say why");
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("a typed row for a different pair does not open the chain (from must be the failure the post had)", () => {
+    const s = honest();
+    s.write(ledgerAt([A, { ...B, outcome: "cancelled" }, C], T3), s.inc);
+    s.commit("cancel it");
+    s.write(ledgerAt([A, sentB, C], "2026-12-26T10:00:00.000Z"), reasonFor("cancelled"));
+    s.commit("send it");
+    expect(R4(s).join("\n")).toMatch(/through cancelled, with no typed reason/);
+  });
+
+  it("the direct one-commit step (H4g) is still reported exactly once, with the old wording", () => {
+    const s = honest();
+    s.write(ledgerAt([A, sentB, C], T3), s.inc);
+    s.commit("it was fine");
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/outcome changed from not_posted_platform_said_so to sent with no typed reason/);
+  });
+
+  it("a post that never failed may go waiting -> cancelled -> sent without a reason (no false alarm)", () => {
+    const s = scratch();
+    const W = { ...C, outcome: "waiting", everFailed: false, tries: 0, path: [] as string[] };
+    s.write(ledgerAt([A, W], T1));
+    s.commit("first");
+    s.write(ledgerAt([A, { ...W, outcome: "cancelled" }], T2));
+    s.commit("cancelled");
+    s.write(ledgerAt([A, { ...W, outcome: "sent", tries: 1, path: ["ok"] }], T3));
+    s.commit("sent");
+    expect(R4(s)).toEqual([]);
+  });
+
+  it("sent -> cancelled after a failure that was written up still needs its own row (the old rule, kept)", () => {
+    const s = honest();
+    s.write(ledgerAt([A, sentB, C], T3), reasonFor("not_posted_platform_said_so"));
+    s.commit("sent, with a reason");
+    s.write(ledgerAt([A, { ...sentB, outcome: "cancelled" }, C], "2026-12-26T10:00:00.000Z"), reasonFor("not_posted_platform_said_so"));
+    s.commit("cancelled");
+    // sent -> cancelled leaves a good outcome: that step needs its own row, as it always did
+    expect(R4(s).join("\n")).toMatch(/outcome changed from sent to cancelled with no typed reason/);
+  });
+
+  it("N1 still holds: an in-between version the current schema refuses is compared on the R4 fields, and the chain is still seen", () => {
+    const s = scratch();
+    const oldB = { ...B, everUnsure: true, unsureEnding: "still_unsure", outcome: "not_posted_platform_said_so" };
+    s.write(ledgerAt([A, oldB], T1), { entries: [ENTRY([B.ref])] });
+    s.commit("first export, older code");
+    s.write(ledgerAt([A, { ...oldB, outcome: "cancelled" }], T2), { entries: [ENTRY([B.ref])] });
+    s.commit("cancelled");
+    s.write(ledgerAt([A, { ...oldB, outcome: "sent", unsureEnding: "found_live", path: ["ok"] }], T3), { entries: [ENTRY([B.ref])] });
+    s.commit("sent");
+    expect(R4(s).join("\n")).toMatch(/through cancelled, with no typed reason/);
+    expect(s.check().errors.join("\n")).not.toMatch(/cannot be compared/);
   });
 });

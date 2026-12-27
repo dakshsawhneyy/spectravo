@@ -60,6 +60,8 @@ export function checkRecord({ ledger, incidents, tags, checks, banned, headLedge
     const next = steps[i + 1] ?? { label: "the file on disk", ledger };
     for (const p of growProblems(step.ledger, next.ledger, changes, step.label)) errors.push(history ? `${p} [${step.label} -> ${next.label}]` : p);
   });
+  // S-313 N4: and the OUTCOME is judged along the whole walk, not only between neighbours (refused -> cancelled -> sent passes every neighbouring step).
+  for (const p of outcomeWalkProblems([...steps, { label: "the file on disk", ledger }], changes)) errors.push(history ? `${p.text} [${p.from} -> ${p.to}]` : p.text);
   return { errors, warnings };
 }
 
@@ -123,6 +125,36 @@ export function growProblems(before, after, changes = [], was = "git HEAD") {
       const typed = changes.some((c) => c && c.ref === b.ref && c.from === b.outcome && c.to === a.outcome && typeof c.reason === "string" && c.reason.trim().length >= 10);
       if ((turnsGood || leavesGood) && !typed) problems.push(`R4: post ${b.ref}: outcome changed from ${b.outcome} to ${a.outcome} with no typed reason in an incident entry`);
       if (b.outcome === "removed_by_me") problems.push(`R4: post ${b.ref}: a removed post came back`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * R4, the outcome rule along the whole history (S-313 N4). growProblems sees two neighbouring versions, so a failure could become a success in two commits:
+ * refused -> cancelled (allowed on its own) -> sent (allowed on its own). Here each post carries the failures it ever had (a failure outcome in any earlier
+ * version, also the ones before a cancel) along the walk, and a step that arrives at a good outcome from something that is neither good nor a failure needs the
+ * same typed reason a direct step needs: a row from one of those failures to this outcome. (A step straight from a failure to a good outcome is growProblems'
+ * own finding; a step out of removed_by_me is its "a removed post came back".) A version R4 cannot read is skipped here: growProblems reports it on its own turn.
+ * Older versions are read on the R4 fields only, as in growProblems (S-309 N1).
+ * @param {{ label: string, ledger: any }[]} versions oldest first, the file on disk last
+ * @returns {{ text: string, from: string, to: string }[]}
+ */
+export function outcomeWalkProblems(versions, changes = []) {
+  const problems = [];
+  /** @type {Map<string, { failures: string[], outcome: string, label: string }>} */
+  const seen = new Map();
+  for (const v of versions) {
+    if (comparableProblems(v.ledger).length) continue;
+    for (const l of v.ledger.lines) {
+      const was = seen.get(l.ref);
+      if (was && was.failures.length && !BAD.has(was.outcome) && !GOOD.has(was.outcome) && was.outcome !== "removed_by_me" && GOOD.has(l.outcome)) {
+        const typed = was.failures.some((f) => changes.some((c) => c && c.ref === l.ref && c.from === f && c.to === l.outcome && typeof c.reason === "string" && c.reason.trim().length >= 10));
+        if (!typed) problems.push({ text: `R4: post ${l.ref}: outcome went from ${was.failures[0]} to ${l.outcome}, through ${was.outcome}, with no typed reason in an incident entry`, from: was.label, to: v.label });
+      }
+      const failures = [...(was?.failures ?? [])];
+      if (BAD.has(l.outcome) && !failures.includes(l.outcome)) failures.push(l.outcome);
+      seen.set(l.ref, { failures, outcome: l.outcome, label: v.label });
     }
   }
   return problems;

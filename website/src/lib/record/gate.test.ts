@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRecord, comparableProblems, floorStatus, growProblems, RECORD_FLOOR } from "./gate.mjs";
+import { checkRecord, comparableProblems, floorStatus, growProblems, outcomeWalkProblems, RECORD_FLOOR } from "./gate.mjs";
 import { latestChecks, needsWriteUp, severityFloor, validateChecks, validateIncidents, validateTags } from "./incidents.mjs";
 import { compileBanned, findBanned, stringsIn } from "./banned.mjs";
 import bannedFile from "./banned.json";
@@ -387,5 +387,58 @@ describe("S-307 F5: R4 survivors Z3 and Z8, and the page cannot contradict itsel
     const l = L({ outcome: "sent", everUnsure: true, unsureEnding: "still_unsure" });
     const r = run(data([l], [entry({ refs: [l.ref], severity: "High" })]));
     expect(r.errors.join("\n")).toMatch(/still_unsure only goes with the outcome unsure_now/);
+  });
+});
+
+describe("S-313 N4: the outcome rule is judged along the whole walk (the unit tests; the committed-history ones are in scripts/record-history.test.ts)", () => {
+  const ref = "bbbbbbbbbbbb";
+  const at = (outcome: string, extra: Record<string, unknown> = {}) => ledgerOf([L({ ref, outcome, ...extra })]);
+  const failed = { everFailed: true, tries: 1, path: ["refused"] };
+  const walk = (outcomes: string[], changes: any[] = []) => outcomeWalkProblems(outcomes.map((o, i) => ({ label: `v${i}`, ledger: at(o, failed) })), changes);
+  const row = (from: string, to: string, reason = "I pressed Post it now and it went out") => ({ ref, from, to, reason });
+
+  it("refused -> cancelled -> sent is one finding, naming the failure, the in-between outcome and the two versions", () => {
+    const p = walk(["not_posted_platform_said_so", "cancelled", "sent"]);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ from: "v1", to: "v2" });
+    expect(p[0].text).toBe(`R4: post ${ref}: outcome went from not_posted_platform_said_so to sent, through cancelled, with no typed reason in an incident entry`);
+  });
+  it("every kind of failure counts (not seen, missed), and sent_confirmed_by_me is a success too", () => {
+    for (const bad of ["not_posted_platform_said_so", "not_seen_may_be_live", "missed"]) for (const good of ["sent", "sent_confirmed_by_me"]) expect(walk([bad, "cancelled", good]), `${bad} ${good}`).toHaveLength(1);
+  });
+  it("an outcome no list knows in between does not hide it", () => expect(walk(["missed", "zzz", "sent"])).toHaveLength(1));
+  it("a failure that came in the MIDDLE counts too: waiting -> missed -> cancelled -> sent", () => expect(walk(["waiting", "missed", "cancelled", "sent"])).toHaveLength(1));
+  it("the direct step is left to growProblems (no double report); so is a way out through removed_by_me", () => {
+    expect(walk(["missed", "sent"])).toEqual([]);
+    expect(walk(["missed", "removed_by_me", "sent"])).toEqual([]);
+    expect(walk(["missed", "sent", "sent"])).toEqual([]); // reported once, at the step, not again at every later version
+  });
+  it("the typed row must run from a failure the post had to the outcome it reached", () => {
+    expect(walk(["missed", "cancelled", "sent"], [row("missed", "sent")])).toEqual([]);
+    expect(walk(["missed", "cancelled", "sent"], [row("cancelled", "sent")])).toHaveLength(1);
+    expect(walk(["missed", "cancelled", "sent"], [row("missed", "sent_confirmed_by_me")])).toHaveLength(1);
+    expect(walk(["missed", "cancelled", "sent"], [row("missed", "sent", "short")])).toHaveLength(1);
+    expect(walk(["missed", "cancelled", "sent"], [{ ...row("missed", "sent"), ref: "cccccccccccc" }])).toHaveLength(1);
+  });
+  it("a post that never failed is not touched", () => {
+    const clean = ["waiting", "cancelled", "sent"].map((o, i) => ({ label: `v${i}`, ledger: at(o) }));
+    expect(outcomeWalkProblems(clean)).toEqual([]);
+  });
+  it("a version R4 cannot read is skipped here (growProblems reports it), and an older shape is read on the R4 fields only", () => {
+    const unreadable = { label: "v1", ledger: { lines: "no" } };
+    const v = (o: string, i: number, extra = {}) => ({ label: `v${i}`, ledger: at(o, { ...failed, ...extra }) });
+    expect(outcomeWalkProblems([v("missed", 0), unreadable, v("sent", 2)])).toEqual([]);
+    const wrongTries = { label: "v1", ledger: at("cancelled", { ...failed, tries: "many" as never }) };
+    expect(outcomeWalkProblems([v("missed", 0), wrongTries, v("sent", 2)])).toEqual([]);
+    expect(outcomeWalkProblems([v("missed", 0, { everUnsure: true, unsureEnding: "still_unsure" }), v("cancelled", 1), v("sent", 2)])).toHaveLength(1);
+  });
+  it("it is wired into checkRecord: the history fails with the version labels, and a typed row in the incident file lets it pass", () => {
+    const step = (label: string, o: string) => ({ label, ledger: at(o, failed) });
+    const history = [step("commit 1", "not_posted_platform_said_so"), step("commit 2", "cancelled")];
+    const lines = [L({ ref, outcome: "sent", ...failed })];
+    const refused = run(data(lines, [entry({ refs: [ref] })]), { history });
+    expect(refused.errors.join("\n")).toMatch(/R4: post bbbbbbbbbbbb: outcome went from not_posted_platform_said_so to sent, through cancelled, with no typed reason in an incident entry \[commit 2 -> the file on disk\]/);
+    const written = run(data(lines, [entry({ refs: [ref], outcomeChanges: [row("not_posted_platform_said_so", "sent")] })]), { history });
+    expect(written.errors.filter((e: string) => e.startsWith("R4"))).toEqual([]);
   });
 });
