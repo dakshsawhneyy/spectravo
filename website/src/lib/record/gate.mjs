@@ -63,14 +63,49 @@ export function checkRecord({ ledger, incidents, tags, checks, banned, headLedge
   return { errors, warnings };
 }
 
-/** R4 against an earlier copy of the ledger: every ref stays, flags stay true, records do not shrink, outcomes follow the rules. */
+/**
+ * What R4 needs from ONE version of the ledger, and nothing more (S-309 N1). A version in the git history was valid under the rules of its day; the current
+ * full schema (validateLedger) may be stricter, and a commit cannot be changed, so judging an old version by today's rules would turn every later schema
+ * change into a deploy that stays red until history is rewritten. R4 compares ref, platform, firstSeen, flags, outcome, tries, the attempt path,
+ * doubleCandidate, asOf and the two evidence days. A field an older version never had counts as "not set" (a flag: false; doubleCandidate: null).
+ * The file on disk is still held to the FULL schema, by checkRecord, before R4 runs. Messages name a field and a line number, never a value.
+ * @returns {string[]} what makes this version impossible to compare (empty = comparable)
+ */
+export function comparableProblems(ledger) {
+  if (!ledger || typeof ledger !== "object" || Array.isArray(ledger)) return ["it is not an object"];
+  const problems = [];
+  if (ledger.asOf != null && typeof ledger.asOf !== "string") problems.push("asOf is not text");
+  for (const f of ["unsureEvidenceFrom", "missedEvidenceFrom"]) if (ledger[f] != null && typeof ledger[f] !== "string") problems.push(`${f} is not text`);
+  if (!Array.isArray(ledger.lines)) return [...problems, "lines is not a list"];
+  ledger.lines.forEach((l, i) => {
+    const at = `line ${i + 1}`;
+    if (!l || typeof l !== "object" || Array.isArray(l)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    for (const f of ["ref", "platform", "firstSeen", "outcome"]) if (typeof l[f] !== "string" || !l[f]) problems.push(`${at}: ${f} is missing`);
+    if (!Number.isInteger(l.tries) || l.tries < 0) problems.push(`${at}: tries is not a whole number`);
+    if (!Array.isArray(l.path)) problems.push(`${at}: path is not a list`);
+    if (l.doubleCandidate != null && typeof l.doubleCandidate !== "string") problems.push(`${at}: doubleCandidate is not text`);
+    for (const f of FLAG_FIELDS) if (l[f] != null && typeof l[f] !== "boolean") problems.push(`${at}: ${f} is not true or false`);
+  });
+  return problems;
+}
+
+/**
+ * R4 against an earlier copy of the ledger: every ref stays, flags stay true, records do not shrink, outcomes follow the rules.
+ * `before` is judged on the R4 fields only (comparableProblems), never on the current schema (S-309 N1). `after` is the next version: when it is itself an
+ * older version in the history, it is reported on its own turn as a `before`, so here it is only guarded against a shape that would crash the comparison.
+ */
 export function growProblems(before, after, changes = [], was = "git HEAD") {
   const problems = [];
-  if (validateLedger(before).length) return [`R4: the ledger in ${was} is not valid, so it cannot be compared`];
+  const bad = comparableProblems(before);
+  if (bad.length) return [`R4: the ledger in ${was} has no usable shape for the comparison (${bad.slice(0, 3).join("; ")}), so it cannot be compared`];
+  if (comparableProblems(after).length) return [];
   const now = new Map(after.lines.map((l) => [l.ref, l]));
   if (after.lines.length < before.lines.length) problems.push(`R4: the ledger has ${after.lines.length} lines, ${was} has ${before.lines.length}`);
-  if (before.asOf !== null && (after.asOf === null || after.asOf < before.asOf)) problems.push("R4: asOf went back in time");
-  for (const f of ["unsureEvidenceFrom", "missedEvidenceFrom"]) if (before[f] !== null && after[f] !== before[f]) problems.push(`R4: ${f} was ${before[f]} in ${was} and is never moved`);
+  if (before.asOf != null && (after.asOf == null || after.asOf < before.asOf)) problems.push("R4: asOf went back in time");
+  for (const f of ["unsureEvidenceFrom", "missedEvidenceFrom"]) if (before[f] != null && (after[f] ?? null) !== before[f]) problems.push(`R4: ${f} was ${before[f]} in ${was} and is never moved`);
   for (const b of before.lines) {
     const a = now.get(b.ref);
     if (!a) {
@@ -81,7 +116,7 @@ export function growProblems(before, after, changes = [], was = "git HEAD") {
     if (a.firstSeen !== b.firstSeen) problems.push(`R4: post ${b.ref} changed firstSeen`);
     for (const f of FLAG_FIELDS) if (b[f] && !a[f]) problems.push(`R4: post ${b.ref}: ${f} was true and is now false (flags are sticky)`);
     if (a.tries < b.tries || a.path.length < b.path.length) problems.push(`R4: post ${b.ref}: its attempt record shrank`);
-    if (b.doubleCandidate !== null && a.doubleCandidate !== b.doubleCandidate) problems.push(`R4: post ${b.ref}: doubleCandidate was set and was changed`);
+    if ((b.doubleCandidate ?? null) !== null && (a.doubleCandidate ?? null) !== b.doubleCandidate) problems.push(`R4: post ${b.ref}: doubleCandidate was set and was changed`);
     if (b.outcome !== a.outcome) {
       const turnsGood = BAD.has(b.outcome) && GOOD.has(a.outcome);
       const leavesGood = GOOD.has(b.outcome) && a.outcome !== "removed_by_me" && !GOOD.has(a.outcome);

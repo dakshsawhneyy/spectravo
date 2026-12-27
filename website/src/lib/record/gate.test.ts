@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRecord, floorStatus, growProblems, RECORD_FLOOR } from "./gate.mjs";
+import { checkRecord, comparableProblems, floorStatus, growProblems, RECORD_FLOOR } from "./gate.mjs";
 import { latestChecks, needsWriteUp, severityFloor, validateChecks, validateIncidents, validateTags } from "./incidents.mjs";
 import { compileBanned, findBanned, stringsIn } from "./banned.mjs";
 import bannedFile from "./banned.json";
@@ -195,6 +195,32 @@ describe("R5 and R13", () => {
   });
   it("a ledger that breaks the schema stops before anything else is judged", () => {
     expect(run({ ...data([L()]), ledger: { lines: [] } }).errors[0]).toMatch(/^ledger:/);
+  });
+});
+
+describe("R4 judges an EARLIER version on the R4 fields only (S-309 N1)", () => {
+  const a = L({ ref: "aaaaaaaaaaaa" });
+  it("a version the current schema refuses but R4 can read is compared, not rejected", () => {
+    const old = ledgerOf([{ ...a, outcome: "sent", everUnsure: true, unsureEnding: "still_unsure" }]);
+    expect(comparableProblems(old)).toEqual([]);
+    expect(growProblems(old, ledgerOf([{ ...a, everUnsure: true, unsureEnding: "found_live" }]))).toEqual([]);
+    expect(growProblems(old, ledgerOf([a])).join()).toMatch(/everUnsure was true and is now false/);
+    expect(growProblems(old, ledgerOf([]))[0]).toMatch(/gone from the ledger|has 0 lines/);
+  });
+  it("a field an older version never had counts as not set: no flag, no doubleCandidate, no evidence day", () => {
+    const { goneFromApp: _g, lookedNotSeen: _n, doubleCandidate: _d, ...bare } = a;
+    const old = { ledgerVersion: 1, asOf: "2026-12-24T10:00:00.000Z", lines: [bare] };
+    expect(comparableProblems(old)).toEqual([]);
+    expect(growProblems(old, ledgerOf([a]))).toEqual([]);
+  });
+  it("a version R4 cannot read says so, by field and line number, and never prints a value", () => {
+    const bad = ledgerOf([{ ...a, ref: 12345 as never, tries: "many" as never }]);
+    const p = growProblems(bad, ledgerOf([a]));
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/cannot be compared/);
+    expect(p[0]).toMatch(/line 1: ref is missing/);
+    expect(p[0]).not.toMatch(/12345|many/);
+    for (const x of [null, [], "x", { lines: "no" }]) expect(growProblems(x, ledgerOf([a]))[0], JSON.stringify(x)).toMatch(/cannot be compared/);
   });
 });
 

@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { checkRecordDir } from "./lib/record-check.mjs";
 import { ledgerHistory } from "./lib/record-files.mjs";
-import { ledgerToText } from "../src/lib/record/ledger-schema.mjs";
+import { ledgerToText, validateLedger } from "../src/lib/record/ledger-schema.mjs";
 import { ledgerLine as L, ledgerOf } from "../src/lib/record/fixtures";
 
 const realWebsite = path.resolve(import.meta.dirname, "..");
@@ -163,6 +163,79 @@ describe("F1: R4 walks the ledger's own history, so it holds after a commit", ()
     s.write(ledgerAt([A, B, C], T3), s.inc);
     s.commit("put it back");
     expect(s.check().errors.join("\n")).toMatch(/is missing or not valid JSON/);
+  });
+});
+
+// S-309 N1: R4 compares every historical step on the R4 fields only. A version that was valid when it was committed must never become a version that
+// "cannot be compared" because the schema got stricter later: a commit cannot be changed, so such a deploy would stay red until history was rewritten.
+describe("N1: a ledger version valid under an older rule still compares after the schema tightens", () => {
+  // The pre-S-307 writer produced exactly this: "still not sure" next to the outcome "sent". The current schema refuses it (S-302 F2).
+  const oldX = L({ ref: "99999999999a", day: "2026-12-02", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", tries: 2, path: ["unsure", "ok"] });
+  const fixedX = { ...oldX, unsureEnding: "found_live" };
+  const incFor = (x: { ref: string }) => ({ entries: [ENTRY([x.ref])] });
+
+  it("is invalid under the CURRENT schema (so this test is really about an older rule)", () => {
+    expect(validateLedger(ledgerAt([A, oldX], T1)).join()).toMatch(/still_unsure only goes with/);
+  });
+
+  it("the version committed under the old rule, then the hand-fixed one: check:record passes (it said 'is not valid, so it cannot be compared' before)", () => {
+    const s = scratch();
+    s.write(ledgerAt([A, oldX], T1), incFor(oldX));
+    s.commit("first export, written by the older code");
+    s.write(ledgerAt([A, fixedX], T2), incFor(oldX));
+    s.commit("hand-fixed to the current rule");
+    const r = s.check();
+    expect(r.errors).toEqual([]);
+    expect(r.notes.join("\
+")).toMatch(/2 commits/);
+  });
+
+  it("an older version without fields the schema added later (here `goneFromApp`, `lastSeen`, a flag) still compares", () => {
+    const s = scratch();
+    const strip = (l: Record<string, unknown>) => { const { goneFromApp: _g, lastSeen: _l, lookedNotSeen: _n, ...rest } = l; return rest; };
+    s.write(ledgerAt([A, B], T1), { entries: [ENTRY([B.ref])] });
+    // rewrite the first commit with the stripped lines (written by hand: the writer would refuse to write an invalid ledger)
+    const old = ledgerAt([A, B], T1);
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ...old, lines: old.lines.map(strip) }, null, 2) + "\
+");
+    s.commit("first export, older field list");
+    s.write(ledgerAt([A, B, C], T2), { entries: [ENTRY([B.ref])] });
+    s.commit("second export");
+    expect(s.check().errors).toEqual([]);
+  });
+
+  it("it still catches a dishonest step between two versions that the current schema would refuse", () => {
+    const s = scratch();
+    s.write(ledgerAt([A, oldX], T1), incFor(oldX));
+    s.commit("first export, older code");
+    s.write(ledgerAt([A], T2), { entries: [] }); // the unsure post's line deleted
+    s.commit("tidy");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: post 99999999999a is in .* and gone from the ledger/);
+  });
+
+  it("a flag cleared on a line of an older, otherwise-invalid version is still caught", () => {
+    const s = scratch();
+    const f = L({ ref: "dddddddddddd", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", everFailed: true });
+    s.write(ledgerAt([f], T1), { entries: [ENTRY([f.ref])] });
+    s.commit("first export, older code");
+    s.write(ledgerAt([{ ...f, unsureEnding: "found_live", everFailed: false }], T2), { entries: [ENTRY([f.ref])] });
+    s.commit("cleaned up");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: post dddddddddddd: everFailed was true and is now false/);
+  });
+
+  it("a version that has no R4 data at all (lines is not a list) is still reported: nothing can be compared with it", () => {
+    const s = scratch();
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ledgerVersion: 1, asOf: T1, unsureEvidenceFrom: null, missedEvidenceFrom: null, lines: "none" }) + "\
+");
+    fs.writeFileSync(path.join(s.data, "incidents.json"), JSON.stringify({ entries: [] }) + "\
+");
+    s.commit("garbage");
+    s.write(ledgerAt([A], T2));
+    s.commit("fine again");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: .* cannot be compared/);
   });
 });
 
