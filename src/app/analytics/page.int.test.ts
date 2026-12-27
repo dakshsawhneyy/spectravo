@@ -750,24 +750,24 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     const lineOf = async () => unesc(testid(await render(), "card-state"));
 
     it("case 1: the retry is still to come, its time is in the future: it names the day, in the person's zone", async () => {
-      await oneUnreadable("UTC", { retryAt: new Date("2026-12-25T10:00:00Z") });
+      const c = await oneUnreadable("UTC", { retryAt: new Date("2026-12-25T10:00:00Z") });
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
       expect(await lineOf()).toContain("It does not keep asking: it will try once more on 25 Dec, then looks at one new post a day until it can read one, or until Spectravo is updated.");
       expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
       // the same row seen from New York: 10:00 UTC on 25 Dec is still 25 Dec there; a retry at 02:00 UTC is 24 Dec 21:00
       await db.pool.query("update users set timezone = 'America/New_York' where id = $1", [ws.userId]);
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retry}`);
-      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1", [new Date("2026-12-25T02:00:00Z")]);
+      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1 where connection_id = $2", [new Date("2026-12-25T02:00:00Z"), c.id]);
       expect(await noteOf()).toBe(`${HEAD}It will try once more on 24 Dec.`);
     });
 
     it("case 2: the retry's time has passed: no day, no 'tomorrow': it waits for a post that is due (1, 7 and 28 days)", async () => {
-      await oneUnreadable("UTC", { retryAt: new Date("2026-12-23T00:00:00Z") });
+      const c = await oneUnreadable("UTC", { retryAt: new Date("2026-12-23T00:00:00Z") });
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retryDue}`);
       expect(await lineOf()).toContain("It does not keep asking: it will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), then looks at one new post a day until it can read one, or until Spectravo is updated.");
       expect(`${await noteOf()} ${await lineOf()}`).not.toContain("tomorrow");
       // the instant itself counts as passed
-      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1", [NOW]);
+      await db.pool.query("update analytics_state set posts_unreadable_retry_at = $1 where connection_id = $2", [NOW, c.id]);
       expect(await noteOf()).toBe(`${HEAD}${TEXT.retryDue}`);
     });
 
