@@ -382,12 +382,19 @@ describe.skipIf(!url)("the Analytics page, from real rows (Postgres)", () => {
     const [v] = await posts(c, 1, () => 2);
     await read(v, { likes: 3 });
     await snap(c.id, ago(1), 5);
+    // [S-316] What a write leaves behind in the ROWS, not in Postgres' statistics counters: per table, how many rows there are and the newest transaction id
+    // that wrote a row version (`xmin`). Every insert and every update makes a new row version stamped with a new, higher id, so the newest id moves; a delete
+    // changes the count. The old version of this test also summed `n_tup_ins + n_tup_upd + n_tup_del` from pg_stat_user_tables, but those counters are
+    // reported by each database connection on its own schedule (up to a second late, and `pg_stat_force_next_flush()` only forces the connection that calls
+    // it), so the test's own setup writes, made on other pooled connections, could land BETWEEN the two readings (+104 on `w`, rows equal): a flaky red.
+    const TABLES = ["posts", "post_variants", "post_metric_snapshots", "account_snapshots", "analytics_reads", "analytics_state", "connections", "users", "sessions"];
     const count = async () => {
-      const r = await db.pool.query(
-        `select (select count(*) from posts) p, (select count(*) from post_variants) v, (select count(*) from post_metric_snapshots) s, (select count(*) from account_snapshots) a,
-                (select count(*) from analytics_reads) r, (select count(*) from analytics_state) st, (select count(*) from connections) c, (select count(*) from users) u,
-                (select count(*) from sessions) se, (select coalesce(sum(n_tup_upd + n_tup_ins + n_tup_del), 0) from pg_stat_user_tables where relname in ('connections','analytics_state','users')) w`);
-      return JSON.stringify(r.rows[0]);
+      const seen: Record<string, { rows: string; newest_xid: string }> = {};
+      for (const t of TABLES) {
+        const r = await db.pool.query(`select count(*)::text as rows, coalesce(max(xmin::text::bigint), 0)::text as newest_xid from ${t}`);
+        seen[t] = r.rows[0];
+      }
+      return JSON.stringify(seen);
     };
     const before = await count();
     for (const q of [{}, { range: "7" }, { range: "90", net: "bluesky" }, { net: "x" }]) await render(q);
