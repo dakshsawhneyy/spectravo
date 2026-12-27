@@ -225,6 +225,28 @@ describe("N1: a ledger version valid under an older rule still compares after th
 ")).toMatch(/R4: post dddddddddddd: everFailed was true and is now false/);
   });
 
+  it("[S-311 N1-test] the attempt record cannot shrink through an in-between version that is not a whole number: tries 2, then \"many\", then 0 is refused (exit 1)", () => {
+    const D = L({ ref: "dddddddddddd", day: "2026-12-02", outcome: "sent", tries: 2, path: ["ok", "ok"] });
+    const s = scratch();
+    s.write(ledgerAt([A, D], T1));
+    s.commit("first export: tries 2");
+    // the in-between commit is written by hand: the recorder would refuse to write `tries: "many"`
+    const mid = ledgerAt([A, D], T2);
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ...mid, lines: mid.lines.map((l: { ref: string }) => (l.ref === D.ref ? { ...l, tries: "many" } : l)) }, null, 2) + "\n");
+    s.commit("hand edit: tries is not a number");
+    s.write(ledgerAt([A, { ...D, tries: 0 }], T3));
+    s.commit("tries 0 (valid on its own, on the disk)");
+    expect(validateLedger(ledgerAt([A, { ...D, tries: 0 }], T3))).toEqual([]);
+    const r = s.check();
+    expect(r.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
+    expect(r.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
+    expect(r.errors.join("\n")).toMatch(/tries is not a whole number/);
+    // and the honest chain with the same shape (2, 2, 2) passes
+    const ok = scratch();
+    for (const [i, t] of [T1, T2, T3].entries()) { ok.write(ledgerAt([A, D], t)); ok.commit(`export ${i + 1}`); }
+    expect(ok.check().errors).toEqual([]);
+  });
+
   it("a version that has no R4 data at all (lines is not a list) is still reported: nothing can be compared with it", () => {
     const s = scratch();
     fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ledgerVersion: 1, asOf: T1, unsureEvidenceFrom: null, missedEvidenceFrom: null, lines: "none" }) + "\
