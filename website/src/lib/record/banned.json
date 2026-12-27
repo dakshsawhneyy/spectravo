@@ -1,0 +1,31 @@
+{
+  "_comment": "Phrases the report card must never say (scope section 8, R8). Each is a regular expression, matched case-insensitively against every sentence the page shows and every hand-written incident text. The check runs in npm test (the data) and in check:export (the built page). Add a phrase here when a new claim would be false.",
+  "banned": [
+    {"id":"never-fails","pattern":"\\bnever\\s+fail","why":"We publish failures; the point is that we show them."},
+    {"id":"zero-downtime","pattern":"\\bzero[\\s-]+downtime|\\bno\\s+downtime","why":"Not a measurement we have."},
+    {"id":"hundred-percent","pattern":"100\\s*%|\\bhundred\\s+percent","why":"Whole numbers with the denominator, never a percentage (R2)."},
+    {"id":"any-percent","pattern":"%|\\bpercent(age)?\\b|\\bper\\s?cent\\b","why":"Small numbers make a percentage look more exact than it is."},
+    {"id":"uptime-rate","pattern":"\\buptime\\b|\\b(success|failure|error|miss|hit)\\s+rate\\b|\\bsla\\b","why":"No uptime, no rate."},
+    {"id":"reliable","pattern":"\\breliab\\w*|\\bdependab\\w*|\\btrustworth\\w*","why":"A bare adjective that grades us (reliable, reliably, reliability, trustworthy)."},
+    {"id":"never-double","pattern":"\\bnever\\s+(double[\\s-]?post|duplicat|post(s|ed)?\\s+twice)","why":"Zero found is not zero possible."},
+    {"id":"cannot-double","pattern":"\\b(cannot|can't|impossible\\s+to)\\s+(double[\\s-]?post|duplicat)","why":"The design makes a double post unlikely on Bluesky; it is not a count."},
+    {"id":"verified-live","pattern":"\\bverified\\s+live|\\bconfirmed\\s+live\\s+by\\s+spectravo","why":"LinkedIn cannot be read back; X is not tested. Only \"Live, as the platform answered\" or \"confirmed by me\"."},
+    {"id":"live-page","pattern":"\\blive\\s+(page|record|report|numbers?|data|count|figures?|feed|dashboard|stats)\\b|\\breal[\\s-]?time\\b|\\bup[\\s-]to[\\s-]the[\\s-]minute\\b|\\bupdated\\s+live\\b|\\bauto(matically)?[\\s-]updat|\\bupdated?\\s+automatically|\\bupdates?\\s+itself|\\bself[\\s-]updat","why":"The page is updated by hand on a date. Say \"last updated\"."},
+    {"id":"every-incident","pattern":"\\bevery\\s+incident(?!\\s+we\\s+know\\s+about)|\\ball\\s+(the\\s+)?incidents\\b|\\bno\\s+incidents\\b","why":"Only \"every incident we know about\"."},
+    {"id":"every-post-reviewed","pattern":"\\bevery\\s+(post|merge|change)\\s+(is|was|has\\s+been|gets)\\s+(reviewed|checked)","why":"Decision record 22 Dec: \"every merge had a Skeptic review\" is false."},
+    {"id":"tells-you","pattern":"\\b(and\\s+)?tells\\s+you\\b|\\bwill\\s+tell\\s+you\\b|\\blooks,\\s+and\\s+tells","why":"The page does not measure alerts, and on LinkedIn nobody looks."},
+    {"id":"since-launch","pattern":"\\bsince\\s+(the\\s+)?(we\\s+)?(launch\\w*|went\\s+live|go(ing)?\\s+live)","why":"There is no launch. Use \"since <record start date>\"."},
+    {"id":"grading-words","pattern":"\\brock[\\s-]?solid\\b|\\btrusted\\s+by\\b|\\bindustry[\\s-]leading\\b|\\bbattle[\\s-]tested\\b|\\bbest[\\s-]in[\\s-]class\\b|\\bworld[\\s-]class\\b","why":"Adjectives that grade us."},
+    {"id":"comparison","pattern":"\\bunlike\\s+(other|most)\\b|\\bbetter\\s+than\\b|\\bcompared\\s+(to|with)\\b|\\bcompetitors?\\b|\\bhootsuite\\b|\\bbuffer\\b|\\blater\\.com\\b|\\btypefully\\b","why":"No comparison with another tool's record."},
+    {"id":"other-people","pattern":"\\busers?\\b|\\bcustomers?\\b|\\bsubscribers?\\b|\\bteams?\\b|\\bthousands?\\b","why":"The page is one installation (Daksh's own). Users and stars live in metrics.md."},
+    {"id":"unbuilt","pattern":"\\banalytics\\b|\\bhosted\\b|\\bmcp\\b|\\bthreads\\b|\\binstagram\\b|\\btiktok\\b|\\byoutube\\b|\\bai\\s+writer\\b","why":"Outside v1, or not built: no claim about it on this page."},
+    {"id":"no-double-claim","pattern":"\\b(no|zero|0|not\\s+a\\s+single|without\\s+(a|any))\\s+(double[\\s-]?post\\w*|duplicat\\w*)|\\bduplicate[\\s-]free|\\b(won['’]?t|will\\s+not|does\\s*n['’]?t|do\\s*n['’]?t|does\\s+not|do\\s+not)\\s+(ever\\s+)?(double[\\s-]?post|duplicat)","why":"Zero found is not zero possible: say \"none found in N\", with the look and its number of posts."},
+    {"id":"flawless","pattern":"\\bflawless\\w*|\\bperfect(ly)?\\b|\\berror[\\s-]?free|\\bfault[\\s-]?free|\\bbullet[\\s-]?proof|\\bfool[\\s-]?proof|\\bwithout\\s+(a\\s+)?(single\\s+)?(failure|error|fault)","why":"A grade, not a count. The record shows its failures."},
+    {"id":"zero-failures","pattern":"\\b(no|zero|0|not\\s+a\\s+single)\\s+(failures?|errors?|failed\\s+(posts?|tries|attempts?)|missed\\s+posts?|misses)\\b","why":"A small record cannot show that nothing fails. Give the number and the denominator."},
+    {"id":"everything-went-out","pattern":"\\b(every|each|all(\\s+\\d+)?)\\s+(single\\s+)?(platform\\s+)?posts?\\s+(went|go|goes|was\\s+sent|were\\s+sent|got\\s+(sent|out)|arrived|made\\s+it)","why":"Not true while a post can fail, miss or be unsure. Say how many of how many."},
+    {"id":"complete-record","pattern":"\\b(a\\s+|the\\s+)?(complete|full|whole)\\s+(and\\s+\\w+\\s+)?(record|history|picture)\\b|\\bnothing\\s+(is\\s+|was\\s+|has\\s+been\\s+)?(hidden|omitted|held\\s+back)\\b|\\bnothing\\s+to\\s+hide","why":"The page says what it cannot see (my database, the app being down). It is not complete."},
+    {"id":"promise","pattern":"\\b(we|i)\\s+(promise|pledge|swear)\\b|\\bpromise\\s+(that|you|it)\\b","why":"A record is not a promise."},
+    {"id":"just-works","pattern":"\\bjust\\s+works\\b|\\bworks\\s+every\\s+time|\\bon[\\s-]time\\s+every\\s+time","why":"Grades us, and a post can be late."},
+    {"id":"always-never","pattern":"\\balways\\b|\\bnever\\b|\\bguarantee","why":"'always', 'never' and 'guarantee' promise more than a small record can show (and 'never sent late' is false: a post up to 15 minutes late after a reconnect is sent)."}
+  ]
+}
