@@ -470,9 +470,10 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
   const CI = ".github/workflows/ci.yml";
   const files = { [PAGES]: readRepoFile(PAGES), [CI]: readRepoFile(CI) };
   const SPEC = { [PAGES]: { job: "build", beforeUpload: true }, [CI]: { job: "website", beforeUpload: false } };
-  type Wf = { env?: Record<string, unknown>; jobs: Record<string, { steps: Record<string, any>[]; [k: string]: unknown }> };
+  type Step = { run?: string; uses?: string; if?: string; shell?: string; env?: Record<string, unknown>; with?: Record<string, unknown>; "working-directory"?: string; "continue-on-error"?: unknown; [k: string]: unknown };
+  type Wf = { env?: Record<string, unknown>; jobs: Record<string, { steps: Step[]; [k: string]: unknown }> };
   /** Parse the real file, change it, write it back as YAML: a mutant of the real workflow, not of a string. */
-  const mutate = (file: keyof typeof files, change: (wf: Wf, steps: Record<string, any>[], gate: (cmd: string) => Record<string, any>) => void): string => {
+  const mutate = (file: keyof typeof files, change: (wf: Wf, steps: Step[], gate: (cmd: string) => Step) => void): string => {
     const wf = yaml.load(files[file]) as Wf;
     const steps = wf.jobs[SPEC[file].job].steps;
     const gate = (cmd: string) => {
@@ -500,7 +501,7 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
         });
         it(`mutant: \`${cmd}\` can never fail (|| true, || exit 0, a flag, a second command)`, () => {
           for (const tail of [" || true", " || exit 0", " --ignore-scripts", "; echo done", " | cat"]) {
-            expect(lint(file, mutate(file, (_w, _s, gate) => { const g = gate(cmd); g.run = g.run.trim() + tail; })), tail).toMatch(/exactly one step whose whole `run:` is/);
+            expect(lint(file, mutate(file, (_w, _s, gate) => { const g = gate(cmd); g.run = String(g.run).trim() + tail; })), tail).toMatch(/exactly one step whose whole `run:` is/);
           }
         });
         it(`mutant: \`${cmd}\` has continue-on-error, an \`if:\`, a shell or no working directory`, () => {
@@ -540,13 +541,13 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
         expect(lint(file, mutate(file, (w) => { w.jobs[job].env = { ...((w.jobs[job].env as object) ?? {}), SITE_BASE_PATH: "/spectravo" }; }))).toBe("");
       });
       it("mutant: the checkout is shallow or not there (R4 walks the whole history)", () => {
-        const checkout = (steps: Record<string, any>[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"))!;
-        expect(lint(file, mutate(file, (_w, steps) => { delete checkout(steps).with["fetch-depth"]; }))).toMatch(/fetch-depth: 0/);
-        expect(lint(file, mutate(file, (_w, steps) => { checkout(steps).with["fetch-depth"] = 1; }))).toMatch(/fetch-depth: 0/);
+        const checkout = (steps: Step[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"))!;
+        expect(lint(file, mutate(file, (_w, steps) => { delete checkout(steps).with!["fetch-depth"]; }))).toMatch(/fetch-depth: 0/);
+        expect(lint(file, mutate(file, (_w, steps) => { checkout(steps).with!["fetch-depth"] = 1; }))).toMatch(/fetch-depth: 0/);
         expect(lint(file, mutate(file, (_w, steps) => steps.splice(steps.indexOf(checkout(steps)), 1)))).toMatch(/no actions\/checkout/);
       });
       it("mutant: `npm ci` for the website is gone or comes after the checks", () => {
-        const ci = (steps: Record<string, any>[]) => steps.find((s) => /^npm ci/.test(String(s.run ?? "")))!;
+        const ci = (steps: Step[]) => steps.find((s) => /^npm ci/.test(String(s.run ?? "")))!;
         expect(lint(file, mutate(file, (_w, steps) => steps.splice(steps.indexOf(ci(steps)), 1)))).toMatch(/`npm ci` in website\/ before/);
         expect(lint(file, mutate(file, (_w, steps) => { const s = ci(steps); steps.splice(steps.indexOf(s), 1); steps.push(s); }))).toMatch(/`npm ci` in website\/ before/);
       });
@@ -554,7 +555,7 @@ describe("S-309 N2: the website gate is three explicit steps, pinned by the work
   }
 
   it("pages.yml: a check that runs AFTER upload-pages-artifact, or no upload step, is rejected (a failure must stop the upload)", () => {
-    const upload = (steps: Record<string, any>[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/upload-pages-artifact@"))!;
+    const upload = (steps: Step[]) => steps.find((s) => String(s.uses ?? "").startsWith("actions/upload-pages-artifact@"))!;
     const late = mutate(PAGES, (_w, steps, gate) => { const g = gate("npm run check:export"); steps.splice(steps.indexOf(g), 1); steps.splice(steps.indexOf(upload(steps)) + 1, 0, g); });
     expect(lint(PAGES, late)).toMatch(/BEFORE actions\/upload-pages-artifact/);
     expect(lint(PAGES, mutate(PAGES, (_w, steps) => steps.splice(steps.indexOf(upload(steps)), 1)))).toMatch(/no actions\/upload-pages-artifact/);

@@ -192,7 +192,7 @@ describe("N1: a ledger version valid under an older rule still compares after th
 
   it("an older version without fields the schema added later (here `goneFromApp`, `lastSeen`, a flag) still compares", () => {
     const s = scratch();
-    const strip = (l: Record<string, unknown>) => { const { goneFromApp: _g, lastSeen: _l, lookedNotSeen: _n, ...rest } = l; return rest; };
+    const strip = (l: Record<string, unknown>) => Object.fromEntries(Object.entries(l).filter(([k]) => !["goneFromApp", "lastSeen", "lookedNotSeen"].includes(k)));
     s.write(ledgerAt([A, B], T1), { entries: [ENTRY([B.ref])] });
     // rewrite the first commit with the stripped lines (written by hand: the writer would refuse to write an invalid ledger)
     const old = ledgerAt([A, B], T1);

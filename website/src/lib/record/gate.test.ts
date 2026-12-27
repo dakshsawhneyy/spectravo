@@ -208,7 +208,7 @@ describe("R4 judges an EARLIER version on the R4 fields only (S-309 N1)", () => 
     expect(growProblems(old, ledgerOf([]))[0]).toMatch(/gone from the ledger|has 0 lines/);
   });
   it("a field an older version never had counts as not set: no flag, no doubleCandidate, no evidence day", () => {
-    const { goneFromApp: _g, lookedNotSeen: _n, doubleCandidate: _d, ...bare } = a;
+    const bare = Object.fromEntries(Object.entries(a).filter(([k]) => !["goneFromApp", "lookedNotSeen", "doubleCandidate"].includes(k)));
     const old = { ledgerVersion: 1, asOf: "2026-12-24T10:00:00.000Z", lines: [bare] };
     expect(comparableProblems(old)).toEqual([]);
     expect(growProblems(old, ledgerOf([a]))).toEqual([]);
