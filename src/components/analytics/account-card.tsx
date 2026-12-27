@@ -2,7 +2,7 @@
 // words under it), then Posts / Views / Interactions for that account with the same coverage lines as the tiles. No number is shown that a network did not give.
 import type { CardState } from "@/lib/analytics/card-state";
 import type { UnreadableNext } from "@/lib/analytics/lines";
-import { agoText, asOfLines, coverageText, followerSeriesText, followersLine, interactionsTileLines, nameOf, notesFor, stateLine, viewsTileLines, dayText } from "@/lib/analytics/lines";
+import { agoText, asOfLines, coverageText, dayInZone, followerSeriesText, followersLine, interactionsTileLines, nameOf, notesFor, stateLine, viewsTileLines, dayText } from "@/lib/analytics/lines";
 import type { CardTotals, RangeDays } from "@/lib/analytics/totals";
 import { utcDay } from "@/lib/analytics/utc";
 
@@ -41,17 +41,19 @@ export function FollowerLine({ series, windowStartDay, days, countingSince }: { 
   );
 }
 
-export function AccountCard({ card, state, lastOkAt, unreadableNext, now, timeZone, days, windowStartDay, monthResetAt }: { card: CardTotals; state: CardState; lastOkAt: Date | null; unreadableNext: UnreadableNext; now: Date; timeZone: string; days: RangeDays; windowStartDay: string; monthResetAt: Date }) {
+export function AccountCard({ card, state, lastOkAt, unreadable, now, timeZone, days, windowStartDay, monthResetAt }: { card: CardTotals; state: CardState; lastOkAt: Date | null; unreadable: { posts: UnreadableNext; followers: UnreadableNext }; now: Date; timeZone: string; days: RangeDays; windowStartDay: string; monthResetAt: Date }) {
   const today = utcDay(now);
   const name = nameOf(card.platform);
-  const line = stateLine(state, { name, timeZone, now, monthResetAt });
+  const line = stateLine(state, { name, timeZone, now, monthResetAt, unreadable });
   const f = followersLine(card.followers, days);
   const v = viewsTileLines(card.views);
   const i = interactionsTileLines(card.interactions);
-  const notes = notesFor(card.platform, card.coverage, unreadableNext);
+  const notes = notesFor(card.platform, card.coverage, unreadable.posts, timeZone);
   const dates = asOfLines(card.asOf, name, timeZone);
-  // [S-305 M1] a follower count that is not from today's UTC day says which day it is from
-  const fromDay = card.followers.now && card.followers.now.day < today ? card.followers.now.day : null;
+  // [S-305 M1] a follower count that is not from today's UTC day says which day it is from. [S-309 L7] The day is written like the dates of the posts: the day of the READ
+  // in the person's zone (a 00:00 UTC read is the day before in New York), never the snapshot's UTC day. A snapshot with no read time keeps its UTC day.
+  const followerNow = card.followers.now;
+  const fromDay = followerNow && followerNow.day < today ? (followerNow.readAt ? dayInZone(followerNow.readAt, timeZone) : dayText(followerNow.day)) : null;
   const gainTone = card.followers.gain ? (card.followers.gain.value > 0 ? "up" : card.followers.gain.value < 0 ? "down" : "flat") : "flat";
   const quiet = state.word === "ok" || state.word === "no_first_read" || state.word === "not_read";
   return (
@@ -70,7 +72,7 @@ export function AccountCard({ card, state, lastOkAt, unreadableNext, now, timeZo
         <div className="an-fol">
           {f.big !== null ? <b data-testid="followers-now">{f.big}</b> : null}
           {f.big !== null ? <span className="u">followers</span> : null}
-          {f.big !== null && fromDay ? <span className="u" data-testid="followers-asof">as of {dayText(fromDay)}</span> : null}
+          {f.big !== null && fromDay ? <span className="u" data-testid="followers-asof">as of {fromDay}</span> : null}
           {f.gain ? <span className={`gain ${gainTone}`} data-testid="followers-gain">{f.gain}</span> : null}
           {f.ng ? <span className="ng">{f.ng}</span> : null}
         </div>

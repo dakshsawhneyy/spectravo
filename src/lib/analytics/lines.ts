@@ -46,16 +46,63 @@ export const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "\u2212" : ""}${nu
 
 // ---- the state line of a card (6.2) -----------------------------------------------------------------------------------------------------
 
-export type StateCtx = { name: string; timeZone: string; now: Date; /** 00:00 UTC on the 1st of next month: when a reached monthly cap lets reading start again */ monthResetAt: Date };
+export type StateCtx = {
+  name: string;
+  timeZone: string;
+  now: Date;
+  /** 00:00 UTC on the 1st of next month: when a reached monthly cap lets reading start again */
+  monthResetAt: Date;
+  /** [S-309 L1] what the worker will really do next for each kind's stop, read from the state row (unreadableNextOf); the `unreadable` line says the same as the note under it */
+  unreadable?: { posts: UnreadableNext; followers: UnreadableNext };
+};
 
 const tryAt = (cs: CardState, c: StateCtx) => (cs.nextTry ? `Spectravo will try again at ${whenText(cs.nextTry, c.timeZone)}.` : "Spectravo looks again at its next round (every 15 minutes).");
 
+/**
+ * [S-309 L1] What the `unreadable` STATE line may promise for each kind's stop. Same facts as the note under an unreadable post (UNREADABLE_NEXT), never a `tomorrow`
+ * the worker does not keep: the posts kind's one retry waits for a post to be due, and after it the worker looks at one new post a day; the follower kind's retry
+ * is the next round after its time, and after it nothing is asked until Spectravo is updated (read-plan.ts gateFollowers). No row to read: no day is named at all.
+ */
+const POSTS_DUE = "when one of these posts is next due to be read (1, 7 and 28 days after it went out)";
+const POSTS_AFTER = "then looks at one new post a day until it can read one, or until Spectravo is updated";
+const POSTS_RULE = "it reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand";
+function postsClause(next: UnreadableNext | undefined, tz: string): string {
+  switch (next?.kind) {
+    case "retry":
+      return `it will try once more ${POSTS_DUE}, not before ${dayInZone(next.at, tz)}, ${POSTS_AFTER}`;
+    case "retry_due":
+      return `it will try once more ${POSTS_DUE}, ${POSTS_AFTER}`;
+    case "probe":
+      return "it has used its one more try, and now looks at one new post a day until it can read one, or until Spectravo is updated";
+    default:
+      return POSTS_RULE;
+  }
+}
+function followersClause(next: UnreadableNext | undefined, tz: string): string {
+  switch (next?.kind) {
+    case "retry":
+      return `it will try once more on ${dayInZone(next.at, tz)}, then waits until Spectravo is updated`;
+    case "retry_due":
+      return "it will try once more at its next round, then waits until Spectravo is updated";
+    case "probe":
+      return "it has used its one more try, and waits until Spectravo is updated";
+    default:
+      return "it waits until Spectravo is updated";
+  }
+}
+
 /** the kinds the `unreadable` line is about, in words */
-function unreadableLine(cs: CardState, name: string): string {
+function unreadableLine(cs: CardState, c: StateCtx): string {
+  const name = c.name;
   const both = cs.kinds.length > 1;
-  const what = both ? "your post numbers and your follower count" : cs.kinds[0] === "followers" ? "your follower count" : "your post numbers";
-  const other = both ? "" : cs.kinds[0] === "followers" ? " Your post numbers are still read." : " Your follower count is still read every day.";
-  const tail = cs.kinds[0] === "followers" && !both ? "it tries once more tomorrow, then waits until Spectravo is updated" : "it tries once more tomorrow, then looks at one new post a day until it can read one, or until Spectravo is updated";
+  const followersOnly = cs.kinds[0] === "followers" && !both;
+  const what = both ? "your post numbers and your follower count" : followersOnly ? "your follower count" : "your post numbers";
+  const other = both ? "" : followersOnly ? " Your post numbers are still read." : " Your follower count is still read every day.";
+  const tail = both
+    ? `${postsClause(c.unreadable?.posts, c.timeZone)}; for your follower count, ${followersClause(c.unreadable?.followers, c.timeZone)}`
+    : followersOnly
+      ? followersClause(c.unreadable?.followers, c.timeZone)
+      : postsClause(c.unreadable?.posts, c.timeZone);
   return `${name} answered with something Spectravo did not understand when it read ${what}, so it kept the old numbers and guessed nothing. It does not keep asking: ${tail}.${other} If this lasts more than a day, please report it.`;
 }
 
@@ -80,7 +127,7 @@ export function stateLine(cs: CardState, c: StateCtx): { pill: string | null; li
     case "no_token":
       return { pill: "Trying again", line: `Spectravo could not get a fresh ${n} login just now and will try again at ${cs.nextTry ? whenText(cs.nextTry, c.timeZone) : "its next round"}.` };
     case "unreadable":
-      return { pill: "Needs a look", line: unreadableLine(cs, n) };
+      return { pill: "Needs a look", line: unreadableLine(cs, c) };
     case "rejected": {
       const code = cs.httpStatus === null ? "" : ` (code ${cs.httpStatus})`;
       if (n === "X" && cs.httpStatus === 403) return { pill: "Needs a look", line: `X refused the request${code}. Spectravo kept the old numbers. Check the app's permissions in the X developer console.` };
@@ -104,21 +151,32 @@ export function stateLine(cs: CardState, c: StateCtx): { pill: string | null; li
 }
 
 /**
- * [S-305 L1] What happens next to posts that could not be read, in words that are TRUE of the worker now: "tomorrow" only while the stop's one retry is still to
- * come; after it the worker looks at one new post a day; with no stop armed it is the per-post rule of design 4.2 (asked again after 24 h, closed by the second failure).
+ * [S-305 L1, S-309 L1] What happens next to posts that could not be read, in words that are TRUE of the worker now. A pure function of the posts kind's state row
+ * and `now` (card-state.ts unreadableNextOf):
+ * - `retry`: the stop's one retry is still to come and its time (`at`) has not come: the day is named, in the person's zone;
+ * - `retry_due`: its time has passed, but the retry only runs when a post is due (read-plan.ts gatePosts: `nothing_due` comes before the retry), 1, 7 and 28 days after a post went out;
+ * - `probe`: the retry is spent: the worker looks at one new post a day;
+ * - `rule`: no stop armed: the per-post rule (design 4.2: a slot is asked again a day later, and is read again at the post's next slot).
  */
-export type UnreadableNext = "retry" | "probe" | "rule";
-const UNREADABLE_NEXT: Record<UnreadableNext, string> = {
-  retry: "It will try once more tomorrow.",
-  probe: "It has used its one more try, and now looks at one new post a day until it can read one.",
-  rule: "It asks again after a day, and gives up on a post after its second failed read.",
-};
+export type UnreadableNext = { kind: "retry"; at: Date } | { kind: "retry_due" } | { kind: "probe" } | { kind: "rule" };
+export function unreadableNextText(next: UnreadableNext, timeZone: string): string {
+  switch (next.kind) {
+    case "retry":
+      return `It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out), not before ${dayInZone(next.at, timeZone)}.`;
+    case "retry_due":
+      return "It will try once more when one of these posts is next due to be read (1, 7 and 28 days after it went out).";
+    case "probe":
+      return "It has used its one more try, and now looks at one new post a day until it can read one.";
+    case "rule":
+      return "It reads each post 1, 7 and 28 days after it went out, and asks once more a day after a read it could not understand.";
+  }
+}
 
 /** Notes under the state line, each only when true, in this order, at most three (6.3): the rest are under \"details\". */
-export function notesFor(platform: string, cov: Coverage, unreadableNext: UnreadableNext = "rule"): string[] {
+export function notesFor(platform: string, cov: Coverage, unreadableNext: UnreadableNext = { kind: "rule" }, timeZone = "UTC"): string[] {
   const n = nameOf(platform);
   const out: string[] = [];
-  if (cov.unreadable > 0) out.push(`Spectravo could not read the numbers of ${num(cov.unreadable)} of your ${plural(cov.total, "post")}, so it left ${cov.unreadable === 1 ? "that post" : "them"} out and did not guess. ${UNREADABLE_NEXT[unreadableNext]}`);
+  if (cov.unreadable > 0) out.push(`Spectravo could not read the numbers of ${num(cov.unreadable)} of your ${plural(cov.total, "post")}, so it left ${cov.unreadable === 1 ? "that post" : "them"} out and did not guess. ${unreadableNextText(unreadableNext, timeZone)}`);
   if (cov.notReturned > 0) {
     out.push(
       `${n} did not show ${num(cov.notReturned)} of your ${plural(cov.total, "post")}. They were deleted, or ${n} has not shown them yet. They are left out, not counted as 0.`,

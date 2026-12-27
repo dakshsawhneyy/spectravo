@@ -183,14 +183,23 @@ export function checkRecordPage(outDir, opts) {
   for (const l of sent) if (!html.includes(`href="${l.replace(/&/g, "&amp;")}"`)) errors.push(`${f}: the ledger's link to a sent post is not on the page`);
 
   // ---- R11: the floor
+  // S-309 N3: an address can be written many ways (`report-card/`, `./report-card/`, `http://` or `//host/...`, a doubled slash, dot segments, a file name).
+  // So each href is resolved the way a browser does, against the address of the page it sits on, and only then host and path are compared.
   if (!opts.floorMet) {
-    const here = opts.path;
-    const targets = new Set([here, here.replace(/\/$/, ""), `${here}index.html`].map((t) => `${basePath}${t}`));
+    const site = new URL(`${opts.origin}${basePath}/`);
+    const norm = (p) => {
+      let d = p;
+      try { d = decodeURIComponent(p); } catch { /* an address that does not decode is compared as written */ }
+      return d.replace(/\/{2,}/g, "/").replace(/\/index\.html$/, "/").replace(/([^/])$/, "$1/");
+    };
+    const want = norm(`${basePath}${opts.path}`);
     for (const other of walk(outDir).map((p) => posix(path.relative(outDir, p))).filter((p) => p.endsWith(".html") && p !== rel)) {
       const body = fs.readFileSync(path.join(outDir, other), "utf8");
+      const pageUrl = new URL(other.replace(/(^|\/)index\.html$/, "$1"), site);
       for (const m of body.matchAll(/\shref="([^"]*)"/gi)) {
-        const href = decode(m[1]).replace(opts.origin, "").replace(/[?#].*$/, "");
-        if (targets.has(href)) errors.push(`${other}: links to the report card while the ledger is below the floor (R11: ${e.boxes.sent} sent posts so far; the floor is set in src/lib/record/gate.mjs)`);
+        let url;
+        try { url = new URL(decode(m[1]).trim(), pageUrl); } catch { continue; } // not an address a browser could follow
+        if (url.host === site.host && norm(url.pathname) === want) errors.push(`${other}: links to the report card while the ledger is below the floor (R11: ${e.boxes.sent} sent posts so far; the floor is set in src/lib/record/gate.mjs)`);
       }
     }
   }

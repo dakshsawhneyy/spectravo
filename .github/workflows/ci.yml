@@ -35,7 +35,7 @@ jobs:
             exit 1
           fi
 
-  # The website's own gates (S-302 F1). The site is published from website/ by pages.yml, whose `npm run build` runs check:record and check:export too; this job
+  # The website's own gates (S-302 F1). The site is published from website/ by pages.yml, which runs check:record, next build and check:export as three explicit steps too; this job
   # runs them (and the tests) on every pull request, BEFORE anything is merged. Full history (fetch-depth 0): the report card's R4 walks the ledger's git history.
   website:
     runs-on: ubuntu-latest
@@ -65,9 +65,12 @@ jobs:
       - name: Report card data (R4 along the ledger's history, R5 to R8, R13, no raw export)
         working-directory: website
         run: npm run check:record
-      - name: Build, then check the built pages (check:export, includes R11)
+      - name: Build the site
         working-directory: website
-        run: npm run build
+        run: npx next build
+      - name: Check the built pages (check:export, includes R11)
+        working-directory: website
+        run: npm run check:export
 
   # Dependency audit (design 17.4, test 67): a high or critical advisory in a shipped dependency fails the build, unless
   # docs/security-exceptions.md holds an unexpired line for it. Fails closed if npm audit cannot run.

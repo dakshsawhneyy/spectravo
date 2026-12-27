@@ -21,7 +21,7 @@ const page = recordPageHtml;
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
-function check(d: RecordData, over: PageOver = {}, opt: { homeLinks?: string; floorMet?: boolean; expectLedger?: RecordData; noPage?: boolean } = {}) {
+function check(d: RecordData, over: PageOver = {}, opt: { homeLinks?: string; floorMet?: boolean; expectLedger?: RecordData; noPage?: boolean; pages?: Record<string, string> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "record-export-"));
   dirs.push(dir);
   if (!opt.noPage) {
@@ -29,6 +29,10 @@ function check(d: RecordData, over: PageOver = {}, opt: { homeLinks?: string; fl
     fs.writeFileSync(path.join(dir, "report-card", "index.html"), page(d, over));
   }
   fs.writeFileSync(path.join(dir, "index.html"), `<html lang="en"><body><h1>Home</h1>${opt.homeLinks ?? ""}</body></html>`);
+  for (const [name, html] of Object.entries(opt.pages ?? {})) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), html);
+  }
   const ledger = (opt.expectLedger ?? d).ledger;
   return checkRecordPage(dir, {
     path: "/report-card/",
@@ -101,6 +105,40 @@ describe("R11: no link to the page below the floor", () => {
   it("is fine without a link, and a link is fine once the floor is met", () => {
     expect(check(FULL()).errors).toEqual([]);
     expect(check(FULL(), {}, { homeLinks: link, floorMet: true }).errors).toEqual([]);
+  });
+
+  // S-309 N3: every way a browser can write the same address. Each href is resolved against the address of the page it sits on, then host and path are compared.
+  const SHAPES: [string, string][] = [
+    ["a relative path, `report-card/`", "report-card/"],
+    ["a dot-relative path, `./report-card/`", "./report-card/"],
+    ["the page's own address in http:// form", "http://example.github.io/spectravo/report-card/"],
+    ["a protocol-relative address, `//host/...`", "//example.github.io/spectravo/report-card/"],
+    ["a doubled slash in the path", "/spectravo//report-card/"],
+    ["a doubled slash after the host", `${ORIGIN}/spectravo//report-card/`],
+    ["a dot segment inside the path", "/spectravo/./report-card/"],
+    ["a dot-dot segment that comes back", "/spectravo/docs/../report-card/"],
+    ["the host in capitals", "https://EXAMPLE.github.io/spectravo/report-card/"],
+    ["the explicit default port", "https://example.github.io:443/spectravo/report-card/"],
+    ["a percent-encoded letter", "/spectravo/%72eport-card/"],
+    ["the index.html file name", "report-card/index.html"],
+    ["a backslash", "/spectravo\\report-card/"],
+    ["no trailing slash and a query", "./report-card?x=1"],
+  ];
+  for (const [what, href] of SHAPES) {
+    it(`N3: ${what} is a link to the report card (below the floor it fails)`, () => {
+      expect(check(FULL(), {}, { homeLinks: `<a href="${href}">x</a>` }).errors.join(), href).toMatch(/index\.html: links to the report card while the ledger is below the floor/);
+    });
+  }
+  it("N3: a relative link is resolved from the page it sits on: `../report-card/` from /spectravo/docs/ is the report card, `report-card/` from there is not", () => {
+    const docs = (href: string) => check(FULL(), {}, { pages: { "docs/index.html": `<html lang="en"><body><a href="${href}">x</a></body></html>` } }).errors.join();
+    expect(docs("../report-card/")).toMatch(/docs\/index\.html: links to the report card while the ledger is below the floor/);
+    expect(docs("report-card/")).toBe("");
+    expect(docs("../../report-card/")).toBe(""); // /report-card/ with no base path: some other address
+  });
+  it("N3: other addresses are not links to this page (another host, another path, another scheme, a name that only starts the same)", () => {
+    for (const href of ["https://other.example/spectravo/report-card/", "//other.example/spectravo/report-card/", "/spectravo/report-cards/", "/spectravo/report-card-old/", "/report-card/", "/spectravo/docs/report-card/", "mailto:a@b.example", "javascript:void(0)", "http://", "https://", "#report-card", ""]) {
+      expect(check(FULL(), {}, { homeLinks: `<a href="${href}">x</a>` }).errors, href).toEqual([]);
+    }
   });
 });
 

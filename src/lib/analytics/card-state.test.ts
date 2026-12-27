@@ -162,24 +162,36 @@ describe("late, first read and the time a line names", () => {
   });
 });
 
-// ---- [S-305 L1] which sentence the unreadable-post note gets: read from the state row, nothing else ----
-describe("[S-305 L1] unreadableNextOf: the posts kind's own stop decides what the note may promise", () => {
+// ---- [S-305 L1, S-309 L1] which sentence the unreadable-post note gets: read from the state row and `now`, nothing else ----
+describe("[S-309 L1] unreadableNextOf: one kind's own stop and the clock decide what the note may promise", () => {
   const H2 = 3_600_000;
-  const armed = (retry: Date | null, version: number | null = READER_VERSION): ConnectionState => st((s) => { s.posts.unreadableVersion = version; s.posts.unreadableRetryAt = retry; });
+  const armed = (retry: Date | null, version: number | null = READER_VERSION, kind: "posts" | "followers" = "posts"): ConnectionState => st((s) => { s[kind].unreadableVersion = version; s[kind].unreadableRetryAt = retry; });
+  const future = new Date(NOW.getTime() + 20 * H2);
   it("no state row, or no stop armed: the rule", () => {
-    expect(unreadableNextOf(null)).toBe("rule");
-    expect(unreadableNextOf(st())).toBe("rule");
+    expect(unreadableNextOf(null, NOW)).toEqual({ kind: "rule" });
+    expect(unreadableNextOf(st(), NOW)).toEqual({ kind: "rule" });
   });
-  it("a stop of THIS reader version with its retry still set: 'retry'; with the retry spent: 'probe'", () => {
-    expect(unreadableNextOf(armed(new Date(NOW.getTime() + 20 * H2)))).toBe("retry");
-    expect(unreadableNextOf(armed(null))).toBe("probe");
+  it("a stop of THIS reader version, its retry set and still in the future: `retry`, with the time", () => {
+    expect(unreadableNextOf(armed(future), NOW)).toEqual({ kind: "retry", at: future });
+  });
+  it("[S-309 L1] the retry's time has PASSED (the worker only runs it when a post is due): `retry_due`, not 'tomorrow'; the instant itself counts as passed", () => {
+    expect(unreadableNextOf(armed(new Date(NOW.getTime() - 1)), NOW)).toEqual({ kind: "retry_due" });
+    expect(unreadableNextOf(armed(NOW), NOW)).toEqual({ kind: "retry_due" });
+    expect(unreadableNextOf(armed(new Date(NOW.getTime() - 3 * 24 * H2)), NOW)).toEqual({ kind: "retry_due" });
+    expect(unreadableNextOf(armed(new Date(NOW.getTime() + 1)), NOW)).toEqual({ kind: "retry", at: new Date(NOW.getTime() + 1) });
+  });
+  it("the retry spent: `probe`", () => {
+    expect(unreadableNextOf(armed(null), NOW)).toEqual({ kind: "probe" });
   });
   it("a stop armed by an OLD reader version no longer holds: the rule, whether or not it has a retry", () => {
-    expect(unreadableNextOf(armed(new Date(NOW.getTime() + H2), READER_VERSION + 1))).toBe("rule");
-    expect(unreadableNextOf(armed(null, READER_VERSION + 1))).toBe("rule");
+    expect(unreadableNextOf(armed(future, READER_VERSION + 1), NOW)).toEqual({ kind: "rule" });
+    expect(unreadableNextOf(armed(null, READER_VERSION + 1), NOW)).toEqual({ kind: "rule" });
   });
-  it("only the POSTS kind counts: a follower stop says nothing about posts", () => {
-    const s = st((x) => { x.followers.unreadableVersion = READER_VERSION; x.followers.unreadableRetryAt = new Date(NOW.getTime() + H2); });
-    expect(unreadableNextOf(s)).toBe("rule");
+  it("by default only the POSTS kind counts: a follower stop says nothing about posts; ask for the followers kind and the posts stop says nothing", () => {
+    const f = armed(future, READER_VERSION, "followers");
+    expect(unreadableNextOf(f, NOW)).toEqual({ kind: "rule" });
+    expect(unreadableNextOf(f, NOW, "followers")).toEqual({ kind: "retry", at: future });
+    expect(unreadableNextOf(armed(null, READER_VERSION, "followers"), NOW, "followers")).toEqual({ kind: "probe" });
+    expect(unreadableNextOf(armed(future), NOW, "followers")).toEqual({ kind: "rule" });
   });
 });

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { checkExport } from "./lib/export-check.mjs";
 import { docsExpectedPaths } from "./lib/docs-paths.mjs";
 import { checkRecordPage } from "./lib/record-export-check.mjs";
-import { checkRecordDir } from "./lib/record-check.mjs";
+import { checkRecordDir, requireHistoryFromEnv } from "./lib/record-check.mjs";
 import { floorStatus } from "../src/lib/record/gate.mjs";
 import { BOXES, summarize } from "../src/lib/record/summary.mjs";
 import { PLATFORMS as RECORD_PLATFORMS } from "../src/lib/record/ledger-schema.mjs";
@@ -30,7 +30,7 @@ const docs = {
 const { errors, notes, stats } = checkExport(outDir, { basePath: basePath ? `/${basePath}` : "", origin: (process.env.SITE_ORIGIN ?? "https://dakshsawhneyy.github.io").replace(/\/+$/, ""), allowedExternal, forbiddenClaims, avoidWords, docs });
 // the report card (S-301): its data files against their own rules, then the built page against the ledger
 const websiteDir = path.join(here, "..");
-const data = checkRecordDir(websiteDir);
+const data = checkRecordDir(websiteDir, { requireHistory: requireHistoryFromEnv() });
 const ledger = readJson("src", "data", "record-ledger.json");
 const recordPage = checkRecordPage(outDir, {
   path: "/report-card/",

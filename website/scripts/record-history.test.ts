@@ -1,13 +1,13 @@
 // S-302 F1: the ledger's "only grows" rule (R4) has to hold AFTER a change is committed, not only while it is a loose edit. These tests make a scratch git
 // repository (never this one), commit honest and dishonest ledgers into it, and run the same check the build, `npm run check:record` and CI run.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { checkRecordDir } from "./lib/record-check.mjs";
+import { checkRecordDir, requireHistoryFromEnv } from "./lib/record-check.mjs";
 import { ledgerHistory } from "./lib/record-files.mjs";
-import { ledgerToText } from "../src/lib/record/ledger-schema.mjs";
+import { ledgerToText, validateLedger } from "../src/lib/record/ledger-schema.mjs";
 import { ledgerLine as L, ledgerOf } from "../src/lib/record/fixtures";
 
 const realWebsite = path.resolve(import.meta.dirname, "..");
@@ -166,6 +166,164 @@ describe("F1: R4 walks the ledger's own history, so it holds after a commit", ()
   });
 });
 
+// S-309 N1: R4 compares every historical step on the R4 fields only. A version that was valid when it was committed must never become a version that
+// "cannot be compared" because the schema got stricter later: a commit cannot be changed, so such a deploy would stay red until history was rewritten.
+describe("N1: a ledger version valid under an older rule still compares after the schema tightens", () => {
+  // The pre-S-307 writer produced exactly this: "still not sure" next to the outcome "sent". The current schema refuses it (S-302 F2).
+  const oldX = L({ ref: "99999999999a", day: "2026-12-02", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", tries: 2, path: ["unsure", "ok"] });
+  const fixedX = { ...oldX, unsureEnding: "found_live" };
+  const incFor = (x: { ref: string }) => ({ entries: [ENTRY([x.ref])] });
+
+  it("is invalid under the CURRENT schema (so this test is really about an older rule)", () => {
+    expect(validateLedger(ledgerAt([A, oldX], T1)).join()).toMatch(/still_unsure only goes with/);
+  });
+
+  it("the version committed under the old rule, then the hand-fixed one: check:record passes (it said 'is not valid, so it cannot be compared' before)", () => {
+    const s = scratch();
+    s.write(ledgerAt([A, oldX], T1), incFor(oldX));
+    s.commit("first export, written by the older code");
+    s.write(ledgerAt([A, fixedX], T2), incFor(oldX));
+    s.commit("hand-fixed to the current rule");
+    const r = s.check();
+    expect(r.errors).toEqual([]);
+    expect(r.notes.join("\
+")).toMatch(/2 commits/);
+  });
+
+  it("an older version without fields the schema added later (here `goneFromApp`, `lastSeen`, a flag) still compares", () => {
+    const s = scratch();
+    const strip = (l: Record<string, unknown>) => Object.fromEntries(Object.entries(l).filter(([k]) => !["goneFromApp", "lastSeen", "lookedNotSeen"].includes(k)));
+    s.write(ledgerAt([A, B], T1), { entries: [ENTRY([B.ref])] });
+    // rewrite the first commit with the stripped lines (written by hand: the writer would refuse to write an invalid ledger)
+    const old = ledgerAt([A, B], T1);
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ...old, lines: old.lines.map(strip) }, null, 2) + "\
+");
+    s.commit("first export, older field list");
+    s.write(ledgerAt([A, B, C], T2), { entries: [ENTRY([B.ref])] });
+    s.commit("second export");
+    expect(s.check().errors).toEqual([]);
+  });
+
+  it("it still catches a dishonest step between two versions that the current schema would refuse", () => {
+    const s = scratch();
+    s.write(ledgerAt([A, oldX], T1), incFor(oldX));
+    s.commit("first export, older code");
+    s.write(ledgerAt([A], T2), { entries: [] }); // the unsure post's line deleted
+    s.commit("tidy");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: post 99999999999a is in .* and gone from the ledger/);
+  });
+
+  it("a flag cleared on a line of an older, otherwise-invalid version is still caught", () => {
+    const s = scratch();
+    const f = L({ ref: "dddddddddddd", outcome: "sent", everUnsure: true, unsureEnding: "still_unsure", everFailed: true });
+    s.write(ledgerAt([f], T1), { entries: [ENTRY([f.ref])] });
+    s.commit("first export, older code");
+    s.write(ledgerAt([{ ...f, unsureEnding: "found_live", everFailed: false }], T2), { entries: [ENTRY([f.ref])] });
+    s.commit("cleaned up");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: post dddddddddddd: everFailed was true and is now false/);
+  });
+
+  it("[S-311 N1-test] the attempt record cannot shrink through an in-between version that is not a whole number: tries 2, then \"many\", then 0 is refused (exit 1)", () => {
+    const D = L({ ref: "dddddddddddd", day: "2026-12-02", outcome: "sent", tries: 2, path: ["ok", "ok"] });
+    const s = scratch();
+    s.write(ledgerAt([A, D], T1));
+    s.commit("first export: tries 2");
+    // the in-between commit is written by hand: the recorder would refuse to write `tries: "many"`
+    const mid = ledgerAt([A, D], T2);
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ...mid, lines: mid.lines.map((l: { ref: string }) => (l.ref === D.ref ? { ...l, tries: "many" } : l)) }, null, 2) + "\n");
+    s.commit("hand edit: tries is not a number");
+    s.write(ledgerAt([A, { ...D, tries: 0 }], T3));
+    s.commit("tries 0 (valid on its own, on the disk)");
+    expect(validateLedger(ledgerAt([A, { ...D, tries: 0 }], T3))).toEqual([]);
+    const r = s.check();
+    expect(r.errors.length, "check:record exits 1 when there is any error").toBeGreaterThan(0);
+    expect(r.errors.join("\n")).toMatch(/R4: .* cannot be compared/);
+    expect(r.errors.join("\n")).toMatch(/tries is not a whole number/);
+    // and the honest chain with the same shape (2, 2, 2) passes
+    const ok = scratch();
+    for (const [i, t] of [T1, T2, T3].entries()) { ok.write(ledgerAt([A, D], t)); ok.commit(`export ${i + 1}`); }
+    expect(ok.check().errors).toEqual([]);
+  });
+
+  it("a version that has no R4 data at all (lines is not a list) is still reported: nothing can be compared with it", () => {
+    const s = scratch();
+    fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify({ ledgerVersion: 1, asOf: T1, unsureEvidenceFrom: null, missedEvidenceFrom: null, lines: "none" }) + "\
+");
+    fs.writeFileSync(path.join(s.data, "incidents.json"), JSON.stringify({ entries: [] }) + "\
+");
+    s.commit("garbage");
+    s.write(ledgerAt([A], T2));
+    s.commit("fine again");
+    expect(s.check().errors.join("\
+")).toMatch(/R4: .* cannot be compared/);
+  });
+});
+
+describe("N2: the history requirement is safe by default", () => {
+  const NOW = new Date("2026-12-25T00:00:00Z");
+  /** A shallow clone of a scratch repo, with the check scripts copied in so the real command can run there. */
+  function shallowSite() {
+    const s = honest();
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), "s309-shallow-"));
+    roots.push(clone);
+    const url = "file://" + fs.realpathSync.native(s.root).split(path.sep).join("/");
+    execFileSync("git", ["clone", "-q", "--depth", "1", url, clone], { stdio: "ignore" });
+    const site = path.join(clone, "website");
+    fs.cpSync(path.join(realWebsite, "scripts", "lib"), path.join(site, "scripts", "lib"), { recursive: true });
+    fs.copyFileSync(path.join(realWebsite, "scripts", "check-record.mjs"), path.join(site, "scripts", "check-record.mjs"));
+    for (const f of fs.readdirSync(path.join(realWebsite, "src", "lib", "record"))) if (/\.(mjs|json)$/.test(f)) fs.copyFileSync(path.join(realWebsite, "src", "lib", "record", f), path.join(site, "src", "lib", "record", f));
+    return site;
+  }
+  const withEnv = <T,>(env: Record<string, string | undefined>, run: () => T): T => {
+    const was: Record<string, string | undefined> = {};
+    for (const k of Object.keys(env)) { was[k] = process.env[k]; if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
+    try { return run(); } finally { for (const k of Object.keys(was)) { if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; } }
+  };
+  const cli = (site: string, env: Record<string, string>) => {
+    const clean = { ...process.env } as Record<string, string | undefined>;
+    delete clean.CI; delete clean.RECORD_HISTORY_OPTIONAL;
+    const r = spawnSync(process.execPath, [path.join(site, "scripts", "check-record.mjs")], { cwd: site, env: { ...clean, ...env } as NodeJS.ProcessEnv, encoding: "utf8" });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it("with NO option, a shallow clone is an error, whether or not the CI variable is set (the old default was `Boolean(process.env.CI)`)", () => {
+    const site = shallowSite();
+    for (const ci of [undefined, "true", ""]) {
+      const r = withEnv({ CI: ci, RECORD_HISTORY_OPTIONAL: undefined }, () => checkRecordDir(site, { now: NOW }) as { errors: string[] });
+      expect(r.errors.join("\n"), `CI=${ci}`).toMatch(/R4: .*shallow/);
+    }
+  });
+  it("with NO option, a folder outside git is an error too", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "s309-nogit-"));
+    roots.push(dir);
+    fs.cpSync(path.join(realWebsite, "src"), path.join(dir, "website", "src"), { recursive: true, filter: (p) => !p.includes("node_modules") });
+    const inside = (() => { try { execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dir, stdio: "ignore" }); return true; } catch { return false; } })();
+    if (inside) return;
+    const r = withEnv({ CI: undefined }, () => checkRecordDir(path.join(dir, "website"), { now: NOW }) as { errors: string[] });
+    expect(r.errors.join("\n")).toMatch(/R4: .*not inside a git repository/);
+  });
+  it("requireHistoryFromEnv: required unless a person on their own computer says otherwise; CI can never opt out", () => {
+    expect(requireHistoryFromEnv({})).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1" })).toBe(false);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "yes" })).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1", CI: "true" })).toBe(true);
+    expect(requireHistoryFromEnv({ RECORD_HISTORY_OPTIONAL: "1", CI: "1" })).toBe(true);
+  });
+  it("the real command check-record.mjs: a shallow clone exits 1 by default; the opt-out is a warning on a person's computer, and is ignored in CI", () => {
+    const site = shallowSite();
+    const plain = cli(site, {});
+    expect(plain.code).toBe(1);
+    expect(plain.out).toMatch(/shallow/);
+    expect(plain.out).toMatch(/fetch-depth: 0/);
+    const optOut = cli(site, { RECORD_HISTORY_OPTIONAL: "1" });
+    expect(optOut.code).toBe(0);
+    expect(optOut.out).toMatch(/warning: .*shallow/);
+    expect(cli(site, { RECORD_HISTORY_OPTIONAL: "1", CI: "true" }).code).toBe(1);
+  });
+});
+
 describe("F1: where the history cannot be read", () => {
   it("a shallow clone cannot be walked: with requireHistory (CI) it is an error, otherwise a warning", () => {
     const s = honest();
@@ -205,28 +363,16 @@ describe("F1: where the history cannot be read", () => {
   });
 });
 
-describe("F1: the checks sit on the deploy path, not only on a command someone has to remember", () => {
-  const repoRoot = path.resolve(realWebsite, "..");
+// S-309 N2: the three steps of the gate are pinned in the workflows by the workflow linter (root: src/repo-safety/workflows.test.ts, `lintWebsiteGate`, which reads the
+// parsed YAML). Here, the part that lives in this folder: `npm run build` runs the same three commands in ONE line, with no `prebuild`/`postbuild` hook to be skipped.
+describe("N2: the checks are not npm lifecycle hooks", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(realWebsite, "package.json"), "utf8")) as { scripts: Record<string, string> };
-  const pages = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "pages.yml"), "utf8");
-  const ci = fs.readFileSync(path.join(repoRoot, ".github", "workflows", "ci.yml"), "utf8");
-
-  it("`npm run build` (the only step pages.yml runs) checks the ledger before and the built pages after", () => {
-    expect(pkg.scripts.prebuild).toMatch(/check-record\.mjs/);
-    expect(pkg.scripts.postbuild).toMatch(/check-export\.mjs/);
-    expect(pkg.scripts.build).toBe("next build");
-  });
-  it("pages.yml fetches the full history (R4 walks it) and builds with `npm run build`", () => {
-    expect(pages).toMatch(/fetch-depth: 0/);
-    expect(pages).toMatch(/run: npm run build/);
-  });
-  it("ci.yml has a website job with the full history that runs the tests, check:record and the build", () => {
-    const job = ci.slice(ci.indexOf("\n  website:"), ci.indexOf("\n  audit:"));
-    expect(job.length).toBeGreaterThan(100);
-    expect(job).toMatch(/fetch-depth: 0/);
-    expect(job).toMatch(/npm test/);
-    expect(job).toMatch(/npm run check:record/);
-    expect(job).toMatch(/npm run build/);
+  it("`build` is check:record, next build, check:export in one command line; there are no prebuild/postbuild scripts", () => {
+    expect(pkg.scripts.build).toBe("node scripts/check-record.mjs && next build && node scripts/check-export.mjs");
+    expect(pkg.scripts.prebuild).toBeUndefined();
+    expect(pkg.scripts.postbuild).toBeUndefined();
+    expect(pkg.scripts["check:record"]).toBe("node scripts/check-record.mjs");
+    expect(pkg.scripts["check:export"]).toBe("node scripts/check-export.mjs");
   });
 });
 
