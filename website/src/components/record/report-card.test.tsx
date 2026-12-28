@@ -318,6 +318,12 @@ describe("S-307 F3: no sentence says more than the data knows", () => {
     expect(method).not.toMatch(/a script and a build check refuse/);
     expect(method).toMatch(/before each release/);
   });
+  it("(f) S-320 N6: it does not say every saved version is compared; it says which rules read the main line and which read every commit that reached main", () => {
+    expect(method).not.toMatch(/compare every saved version/);
+    expect(method).toMatch(/compare the saved versions of the ledger along the main line of history, each with the next, and refuse a deleted line, a flag turned off or an attempt record that got shorter/);
+    expect(method).toMatch(/A failure turned into a success without a written reason is refused on every saved version that reached main, merged branches included/);
+    expect(method).toMatch(/The first three are not checked inside a merged branch/);
+  });
 });
 
 describe("S-307 F5: the numbers under the boxes and in the double-post lines are the right ones (S-302 mutants W2 and W3)", () => {

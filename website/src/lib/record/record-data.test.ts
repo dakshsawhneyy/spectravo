@@ -8,7 +8,7 @@ import { ledgerLine as L, ledgerOf } from "./fixtures";
 const websiteDir = path.resolve(import.meta.dirname, "../../..");
 
 describe("the committed report card data (what the page is built from)", () => {
-  it("passes every build rule, with R4 run along the ledger's whole git history (not only against HEAD, which is the edit itself once it is committed)", () => {
+  it("passes every build rule, with R4 run along the main line of the ledger's git history (not only against HEAD, which is the edit itself once it is committed)", () => {
     // In CI (the CI variable is set) a shallow clone or a missing repository is an error here, so a checkout without the history fails loudly.
     const { errors } = checkRecordDir(websiteDir, { requireHistory: requireHistoryFromEnv() });
     expect(errors).toEqual([]);

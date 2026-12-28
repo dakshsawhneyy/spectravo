@@ -703,4 +703,105 @@ describe("N5: a failure recorded on a merged branch, or off the first-parent lin
     s.commit("main: fixed");
     expect(s.check().errors.join("\n")).toMatch(/is missing or not valid JSON/);
   });
+
+  // S-320 T1 (Skeptic S-319): five shapes that no test above pinned. Each one exists because a deliberate small change to the code (a "mutant") still passed every
+  // test and made check:record wrong: a double report (P8g6), a false alarm (P8e2), a crash (P8i7), a false "rollback" (P8n3), and a lost refusal (P8l1).
+  const Xo = (outcome: string, over: Record<string, unknown> = {}) => ({ ...X, outcome, ...(outcome === "sent" ? { path: ["refused", "ok"], tries: 2 } : {}), ...over });
+  const DREF = L({ ref: "dddddddddddd", day: "2026-12-05" });
+  const plain = { entries: [ENTRY([B.ref])] }; // the incident file of the honest base: no entry names the post that P8i7 and P8n3 add
+  const WAITING_THEN_SENT = { ...XW, outcome: "sent", tries: 1, path: ["ok"] };
+  /** a merge whose result is main's own files (every conflict settled in favour of main), optionally with a hand-written ledger */
+  const mergeKeepingMain = (s: ReturnType<typeof scratch>, branch: string, lines?: any[]) => {
+    s.git("merge", "-q", "--no-ff", "--no-commit", "-s", "ours", branch);
+    if (lines) s.write(ledgerAt(lines, T3), inc);
+    s.commit(`merge ${branch}, main's file wins`);
+  };
+
+  it("P8g6: main refused, a side branch brings a DIFFERENT failure (missed), the merge keeps main's file, then refused -> sent directly: one report, not two", () => {
+    const s = base();
+    put(s, [...ABC, Xo("not_posted_platform_said_so")], "main: refused");
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, Xo("missed", { everMissed: true })], "side: missed");
+    s.git("checkout", "-q", "main");
+    mergeKeepingMain(s, "side");
+    put(s, [...ABC, Xo("sent", { everMissed: true })], "main: sent, no reason", SENT_ASOF);
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/R4: post eeeeeeeeeeee: outcome changed from not_posted_platform_said_so to sent with no typed reason in an incident entry/);
+  });
+
+  it("P8e1-e3: main refused, a parallel branch missed (the main line never saw it): a written row from EITHER failure clears the step, none does not", () => {
+    const shape = (incidents: unknown) => {
+      const s = base();
+      s.git("checkout", "-q", "-b", "side"); // cut before the post exists
+      s.git("checkout", "-q", "main");
+      put(s, [...ABC, Xo("not_posted_platform_said_so")], "main: refused");
+      put(s, [...ABC, Xo("cancelled")], "main: cancelled");
+      s.git("checkout", "-q", "side");
+      put(s, [...ABC, Xo("missed", { everMissed: true })], "side: missed");
+      put(s, [...ABC, Xo("cancelled", { everMissed: true })], "side: cancelled");
+      s.git("checkout", "-q", "main");
+      mergeKeepingMain(s, "side", [...ABC, Xo("cancelled", { everMissed: true })]);
+      put(s, [...ABC, Xo("sent", { everMissed: true })], "main: sent", SENT_ASOF, incidents);
+      return s;
+    };
+    expect(R4(shape(inc))).toHaveLength(1); // no row: refused
+    expect(R4(shape(incWithReason("missed")))).toEqual([]); // the row from the failure only the parallel branch had (P8e2: a false alarm if it is forgotten)
+    expect(R4(shape(incWithReason("not_posted_platform_said_so")))).toEqual([]); // the row from the main line's own failure
+  });
+
+  it("P8i7: a side branch whose version is valid JSON but has no usable shape (lines an object, a null line, the file a list) and is fixed before the merge: no crash, no report", () => {
+    const shapes: [string, unknown][] = [
+      ["lines is an object", { ...ledgerAt(ABC, T3), lines: {} }],
+      ["a line is null", { ...ledgerAt(ABC, T3), lines: [null, ...ABC] }],
+      ["the file is a list", []],
+    ];
+    for (const [name, doc] of shapes) {
+      const s = base();
+      s.git("checkout", "-q", "-b", "side");
+      fs.writeFileSync(path.join(s.data, "record-ledger.json"), JSON.stringify(doc) + "\n");
+      s.commit(`side: ${name}`);
+      put(s, ABC, "side: fixed", T3, plain);
+      s.git("checkout", "-q", "main");
+      s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+      put(s, [...ABC, DREF], "main: a new post", T3, plain);
+      let errs: string[] = [];
+      expect(() => { errs = s.check().errors; }, name).not.toThrow();
+      expect(errs, name).toEqual([]);
+    }
+  });
+
+  it("P8n3: the ledger file renamed away and back inside a side branch is not a rollback; the same two commits on the main line are", () => {
+    const away = (s: ReturnType<typeof scratch>) => { s.git("mv", "website/src/data/record-ledger.json", "website/src/data/moved-away.json"); s.commit("the ledger renamed away"); };
+    const back = (s: ReturnType<typeof scratch>, asOf: string) => { s.git("mv", "website/src/data/moved-away.json", "website/src/data/record-ledger.json"); s.write(ledgerAt(ABC, asOf), plain); s.commit("and back"); };
+    const s = base();
+    s.git("checkout", "-q", "-b", "side");
+    away(s);
+    back(s, T3);
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    put(s, [...ABC, DREF], "main: a new post", T3, plain);
+    expect(s.check().errors).toEqual([]);
+    const m = base(); // control: the same two commits on the main line
+    away(m);
+    back(m, T3);
+    expect(m.check().errors.join("\n")).toMatch(/is missing or not valid JSON \(a deleted ledger is a rollback\)/);
+  });
+
+  it("P8l1: a refusal on a side branch that is reverted there still counts, though the merge changes nothing on the main line (only --full-history lists it)", () => {
+    const s = base();
+    put(s, [...ABC, { ...XW }], "main: waiting");
+    s.git("checkout", "-q", "-b", "side");
+    put(s, [...ABC, Xo("not_posted_platform_said_so")], "side: refused");
+    s.git("revert", "--no-edit", "HEAD");
+    s.git("checkout", "-q", "main");
+    s.git("merge", "-q", "--no-ff", "side", "-m", "merge side");
+    expect(R4(s)).toEqual([]); // the merge brought in the ledger as main already had it
+    put(s, [...ABC, WAITING_THEN_SENT], "main: sent, no reason", SENT_ASOF);
+    const errs = R4(s);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/R4: post eeeeeeeeeeee: outcome went from not_posted_platform_said_so to sent, through waiting, with no typed reason in an incident entry/);
+    put(s, [...ABC, WAITING_THEN_SENT], "main: sent, and say why", SENT_ASOF, incWithReason("not_posted_platform_said_so"));
+    expect(R4(s)).toEqual([]);
+  });
 });

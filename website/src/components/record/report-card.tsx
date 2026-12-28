@@ -359,7 +359,7 @@ function Method({ data }: { data: RecordData }) {
           <a className="link" href={repoFile("website/src/lib/record/classify.mjs")} target="_blank" rel="noopener noreferrer">counting rules</a>. Git keeps every change. A link stays in git history even if I later delete the post.
         </li>
         <li>
-          What you cannot check: my database. The ledger only grows: before each release, a script and the build compare every saved version of the ledger with the next and refuse a deleted line, a flag turned off, or a failure turned into a success without a written reason. They cannot tell a made-up line from a real one; only a recount from the export can. A check also looks for a raw export in the project folder before each commit; it detects a mistake, it does not prevent every one.
+          What you cannot check: my database. The ledger only grows: before each release, a script and the build compare the saved versions of the ledger along the main line of history, each with the next, and refuse a deleted line, a flag turned off or an attempt record that got shorter. A failure turned into a success without a written reason is refused on every saved version that reached main, merged branches included. The first three are not checked inside a merged branch: a line added and deleted there before the merge is not seen. They cannot tell a made-up line from a real one; only a recount from the export can. A check also looks for a raw export in the project folder before each commit; it detects a mistake, it does not prevent every one.
         </li>
       </ol>
       <p className="mt-3 max-w-[44rem] text-[14px] leading-relaxed text-muted" data-record-evidence-from>
