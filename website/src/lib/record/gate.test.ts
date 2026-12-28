@@ -442,3 +442,97 @@ describe("S-313 N4: the outcome rule is judged along the whole walk (the unit te
     expect(written.errors.filter((e: string) => e.startsWith("R4"))).toEqual([]);
   });
 });
+
+// S-318 N5: the failure memory also reads every version that reached main through a merged branch (not only the first-parent line). A version with `side: true` is
+// such a version: it is never compared with a neighbour (a branch's own commits are not a rollback), it only adds to what the post is known to have gone through.
+describe("S-318 N5: a failure recorded only on a merged branch still counts (the unit tests; the real merge shapes are in scripts/record-history.test.ts)", () => {
+  const ref = "bbbbbbbbbbbb";
+  const REFUSED = "not_posted_platform_said_so";
+  const at = (outcome: string, r = ref) => ledgerOf([L({ ref: r, outcome })]);
+  const main = (outcome: string, label = `main ${outcome}`) => ({ label, ledger: at(outcome) });
+  const side = (outcome: string, label = `side ${outcome}`) => ({ label, ledger: at(outcome), side: true });
+  const row = (from: string, to: string, reason = "I pressed Post it now and it went out") => ({ ref, from, to, reason });
+
+  it("N5a: refused -> cancelled on a side branch, then cancelled -> sent on the main line, is one finding (the main line alone never saw the refusal)", () => {
+    const p = outcomeWalkProblems([side(REFUSED), side("cancelled"), main("cancelled"), main("sent")]);
+    expect(p).toHaveLength(1);
+    expect(p[0].text).toBe(`R4: post ${ref}: outcome went from ${REFUSED} to sent, through cancelled, with no typed reason in an incident entry`);
+    expect(p[0]).toMatchObject({ from: "main cancelled", to: "main sent" });
+  });
+  it("N5b: the main line's first version of the post is already the good one (a side branch did the failing): one finding, naming the merged branch", () => {
+    const p = outcomeWalkProblems([side(REFUSED), side("sent"), main("sent")]);
+    expect(p).toHaveLength(1);
+    expect(p[0].text).toBe(`R4: post ${ref}: outcome went from ${REFUSED} to sent, through a merged branch, with no typed reason in an incident entry`);
+  });
+  it("N5c: a failure that arrives from a merged branch while the main line already says sent needs the written reason too", () => {
+    const p = outcomeWalkProblems([main("sent"), side(REFUSED), main("sent", "main sent again")]);
+    expect(p).toHaveLength(1);
+    expect(p[0].text).toMatch(/outcome went from not_posted_platform_said_so to sent, through a merged branch/);
+    expect(p[0]).toMatchObject({ from: "main sent", to: "main sent again" });
+  });
+  it("N5d: it is said once: later good versions and later merged versions do not repeat it", () => {
+    const p = outcomeWalkProblems([side(REFUSED), side("cancelled"), main("cancelled"), main("sent"), main("sent"), side("sent"), main("sent")]);
+    expect(p).toHaveLength(1);
+  });
+  it("N5e: the written-reason route works for a failure that came from a side branch, and only for the right pair", () => {
+    const chain = [side(REFUSED), side("cancelled"), main("cancelled"), main("sent")];
+    expect(outcomeWalkProblems(chain, [row(REFUSED, "sent")])).toEqual([]);
+    expect(outcomeWalkProblems(chain, [row("cancelled", "sent")])).toHaveLength(1);
+    expect(outcomeWalkProblems(chain, [row(REFUSED, "sent", "short")])).toHaveLength(1);
+    expect(outcomeWalkProblems([side(REFUSED), side("sent"), main("sent")], [row(REFUSED, "sent")])).toEqual([]);
+  });
+  it("N5f: side versions alone report nothing, even refused -> sent inside the branch (the branch is judged where it joins the main line)", () => {
+    expect(outcomeWalkProblems([main("waiting"), side(REFUSED), side("sent")])).toEqual([]);
+  });
+  it("N5g: a side branch that never failed adds no memory: waiting -> cancelled on the branch, then sent, is no false alarm", () => {
+    expect(outcomeWalkProblems([side("waiting"), side("cancelled"), main("cancelled"), main("sent")])).toEqual([]);
+  });
+  it("N5h: a failure that is still the main line's last word needs no reason", () => {
+    expect(outcomeWalkProblems([side("waiting"), side(REFUSED), main(REFUSED)])).toEqual([]);
+  });
+  it("N5i: a side version R4 cannot read is skipped, and it does not hide the failures of the others", () => {
+    const unreadable = { label: "side ?", ledger: { lines: "no" }, side: true };
+    expect(outcomeWalkProblems([unreadable, main("cancelled"), main("sent")])).toEqual([]);
+    expect(outcomeWalkProblems([side(REFUSED), unreadable, main("cancelled"), main("sent")])).toHaveLength(1);
+  });
+  it("N5j: a side failure of ANOTHER post does not touch this one", () => {
+    const other = { label: "side other", ledger: at(REFUSED, "cccccccccccc"), side: true };
+    expect(outcomeWalkProblems([other, main("cancelled"), main("sent")])).toEqual([]);
+  });
+  it("it is wired into checkRecord: a history with side versions is walked, the label names the main-line versions, and a typed row lets it pass", () => {
+    const history = [side(REFUSED, "commit 1"), side("cancelled", "commit 2"), main("cancelled", "merge 3")];
+    const lines = [L({ ref, outcome: "sent", everFailed: true, tries: 1, path: ["refused"] })];
+    const refused = run(data(lines, [entry({ refs: [ref] })]), { history });
+    expect(refused.errors.filter((e: string) => e.startsWith("R4"))).toEqual([`R4: post ${ref}: outcome went from ${REFUSED} to sent, through cancelled, with no typed reason in an incident entry [merge 3 -> the file on disk]`]);
+    const written = run(data(lines, [entry({ refs: [ref], outcomeChanges: [row(REFUSED, "sent")] })]), { history });
+    expect(written.errors.filter((e: string) => e.startsWith("R4"))).toEqual([]);
+  });
+  it("a side version is never a neighbour: a smaller or older side ledger is not a rollback", () => {
+    const history = [main("cancelled", "merge 1"), { label: "side 2", ledger: ledgerOf([], { asOf: "2026-01-01T00:00:00.000Z" }), side: true }];
+    const lines = [L({ ref, outcome: "cancelled", everFailed: true, tries: 1, path: ["refused"] })];
+    expect(run(data(lines, [entry({ refs: [ref] })]), { history }).errors.filter((e: string) => e.startsWith("R4"))).toEqual([]);
+  });
+});
+
+// S-318 (the Skeptic's I2 in S-315): which failure opens the written-reason route. Today ANY failure the post had does; W16 (only the latest) and W17 (only the first)
+// both survived every test, because no test had a chain with two different failures. These pin the choice.
+describe("S-318 I2: with two different failures in the chain, a typed row from either of them opens the route, and only they do", () => {
+  const ref = "bbbbbbbbbbbb";
+  const chain = (outcomes: string[], changes: any[] = []) => outcomeWalkProblems(outcomes.map((o, i) => ({ label: `v${i}`, ledger: ledgerOf([L({ ref, outcome: o })]) })), changes);
+  const row = (from: string, to = "sent") => ({ ref, from, to, reason: "I pressed Post it now and it went out" });
+  const two = ["not_posted_platform_said_so", "cancelled", "missed", "cancelled", "sent"];
+
+  it("refused -> cancelled -> missed -> cancelled -> sent with no row is one finding", () => expect(chain(two)).toHaveLength(1));
+  it("a row from the FIRST failure opens it (a rule that listened only to the latest failure would refuse this)", () => expect(chain(two, [row("not_posted_platform_said_so")])).toEqual([]));
+  it("a row from the LATEST failure opens it (a rule that listened only to the first failure would refuse this)", () => expect(chain(two, [row("missed")])).toEqual([]));
+  it("a row from the in-between outcome, or to another good outcome, does not", () => {
+    expect(chain(two, [row("cancelled")])).toHaveLength(1);
+    expect(chain(two, [row("missed", "sent_confirmed_by_me")])).toHaveLength(1);
+  });
+  it("the same with a different pair of failures and a different in-between at the end", () => {
+    const outcomes = ["missed", "cancelled", "not_seen_may_be_live", "waiting", "sent"];
+    expect(chain(outcomes)).toHaveLength(1);
+    expect(chain(outcomes, [row("not_seen_may_be_live")])).toEqual([]);
+    expect(chain(outcomes, [row("missed")])).toEqual([]);
+  });
+});

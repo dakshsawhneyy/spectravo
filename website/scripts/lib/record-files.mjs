@@ -56,10 +56,15 @@ export function loadRecordFiles(websiteDir, dataDir = path.join(websiteDir, "src
 }
 
 /**
- * Every version of the ledger that the mainline (first-parent) history of git holds, oldest first (S-302 F1). R4 compares each version with the one before it,
- * and the newest with the file on disk, so a hand edit that was COMMITTED is still compared with the commit before it (the old check compared the file with
- * git HEAD, which after a commit is the edit itself). First-parent on purpose: a merged branch counts as one step, so its own commits are not a "rollback".
- * @returns {{ available: boolean, reason?: string, shallow: boolean, versions: { sha: string, ledger: any }[], problems: string[] }}
+ * Every version of the ledger that reached HEAD, in an order where a commit always comes after the commits it was built on (S-302 F1, S-318 N5).
+ * - The mainline (first-parent) versions (`side: false`) are what R4 compares step by step: each with the one before it, and the newest with the file on disk, so a
+ *   hand edit that was COMMITTED is still compared with the commit before it (the old check compared the file with git HEAD, which after a commit is the edit itself).
+ *   First-parent on purpose: a merged branch counts as one step, so its own commits are not a "rollback".
+ * - The other versions (`side: true`) are commits that changed the ledger but are not on the first-parent line: a merged side branch's own commits, or main's own
+ *   commits that a "foxtrot" merge (main merged INTO another branch, then main fast-forwarded to it) pushed off the first-parent line. They are never compared as
+ *   neighbours; they only feed R4's memory of what each post has gone through, because a failure recorded there is still a failure that reached main (S-315 N5).
+ *   A side commit that cannot be read is skipped: it is not a main-line step, and it has nothing to remember.
+ * @returns {{ available: boolean, reason?: string, shallow: boolean, versions: { sha: string, side: boolean, ledger: any }[], problems: string[] }}
  */
 export function ledgerHistory(dataDir, git = realGit) {
   const none = (reason) => ({ available: false, reason, shallow: false, versions: [], problems: [] });
@@ -77,19 +82,31 @@ export function ledgerHistory(dataDir, git = realGit) {
     if (/does not have any commits yet/.test(log.error ?? "")) return { available: true, shallow, versions: [], problems: [] };
     return none(`git could not list the ledger's history (${log.error ?? "git failed"})`);
   }
+  const lines = (out) => out.split("\n").map((s) => s.trim()).filter(Boolean);
+  const mainline = lines(log.stdout);
+  // every commit that changed the file, on any branch that reached HEAD (--full-history keeps both sides of a merge), and one order of all commits in which a
+  // commit comes after its ancestors (--topo-order), so a side version lands between the mainline versions it sits between
+  const everything = git(["log", "--full-history", "--format=%H", "--", "record-ledger.json"], dataDir);
+  const order = git(["rev-list", "--topo-order", "--reverse", "HEAD"], dataDir);
+  if (everything.status !== 0 || order.status !== 0) return none(`git could not list every commit that reached HEAD (${(everything.status !== 0 ? everything.error : order.error) ?? "git failed"})`);
+  const onMainline = new Set(mainline);
+  const wanted = new Set([...mainline, ...lines(everything.stdout)]);
+  const sequence = lines(order.stdout).filter((sha) => wanted.has(sha));
+  if (sequence.length !== wanted.size) return none("git listed a ledger commit that is not in the history it listed (the history changed while it was being read)");
   const versions = [];
   const problems = [];
   const bad = (sha) => problems.push(`commit ${sha.slice(0, 7)}: the ledger file is missing or not valid JSON (a deleted ledger is a rollback)`);
-  for (const sha of log.stdout.split("\n").map((s) => s.trim()).filter(Boolean)) {
+  for (const sha of sequence) {
+    const side = !onMainline.has(sha);
     const r = git(["show", `${sha}:./record-ledger.json`], dataDir);
     if (r.status !== 0) {
-      bad(sha);
+      if (!side) bad(sha);
       continue;
     }
     try {
-      versions.push({ sha, ledger: JSON.parse(r.stdout) });
+      versions.push({ sha, side, ledger: JSON.parse(r.stdout) });
     } catch {
-      bad(sha);
+      if (!side) bad(sha);
     }
   }
   return { available: true, shallow, versions, problems };
