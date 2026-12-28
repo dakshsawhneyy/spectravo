@@ -1,5 +1,5 @@
 // The report card's data checks as a command: `npm run check:record` (and the first part of `npm run check:export`). Everything in src/lib/record/gate.mjs,
-// with R4 run along the ledger's whole git history (S-302 F1), plus the second line of the privacy defence (scope 3.5, rule 3c): no raw export anywhere under website/.
+// with R4 run along the main line of the ledger's git history, and its outcome rule along every commit that reached HEAD (S-302 F1, S-318 N5, S-320 N6), plus the second line of the privacy defence (scope 3.5, rule 3c): no raw export anywhere under website/.
 import path from "node:path";
 import { checkRecord } from "../../src/lib/record/gate.mjs";
 import { compileBanned } from "../../src/lib/record/banned.mjs";

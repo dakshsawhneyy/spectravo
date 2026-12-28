@@ -52,7 +52,7 @@ export function checkRecord({ ledger, incidents, tags, checks, banned, headLedge
   if (incidents && Array.isArray(incidents.entries) && banned) {
     for (const [i, e] of incidents.entries.entries()) for (const s of stringsIn({ ...e, evidence: undefined, refs: undefined, outcomeChanges: undefined })) for (const h of findBanned(s, banned)) errors.push(`R8: incident ${i + 1} says "${h.said}" (${h.id}): ${h.why}`);
   }
-  // R4: the ledger only grows. Every version in the history is compared with the next one, and the newest with the file on disk: an edit that was
+  // R4: the ledger only grows. Every MAIN-LINE version in the history is compared with the next one, and the newest with the file on disk: an edit that was
   // committed is still compared with the commit before it (comparing only with git HEAD checks nothing once the edit IS git HEAD).
   // A version marked `side` (S-318 N5) is a commit from a merged branch, or one pushed off the first-parent line: it is not a neighbour of anything (a branch's
   // own commits are not a rollback), it only adds to what the outcome walk remembers.
